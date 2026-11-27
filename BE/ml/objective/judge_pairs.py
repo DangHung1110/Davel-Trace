@@ -44,6 +44,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('sheet', help='Audit sheet path; .pass1.md and .pass2.md must exist')
     parser.add_argument('labels')
+    parser.add_argument('--model', help='Claude CLI model alias or id (default: the CLI default)')
     args = parser.parse_args()
     cli = shutil.which('claude')
     if cli is None:
@@ -64,6 +65,7 @@ def main():
             raise FileExistsError(raw)
         command = [cli, '-p', '--output-format', 'json', '--tools', '',
                    '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
+                   *(['--model', args.model] if args.model else []),
                    '--disable-slash-commands', '--no-session-persistence',
                    '--setting-sources', '', '--system-prompt',
                    'You are an independent travel itinerary preference judge. '
@@ -86,7 +88,7 @@ def main():
         print(f'Claude pass {attempt}: {len(labels)} labels', flush=True)
     out.write_text(''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in all_labels), encoding='utf-8')
     Path(str(out) + '.provenance.json').write_text(json.dumps({
-        'judge': 'Claude CLI', **auth, 'independent_sessions': True, 'sessions': sessions,
+        'judge': 'Claude CLI', 'model_requested': args.model, **auth, 'independent_sessions': True, 'sessions': sessions,
         'runner_sha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}, indent=2), encoding='utf-8')
 
 

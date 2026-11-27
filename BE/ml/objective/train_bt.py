@@ -17,6 +17,9 @@ from BE.ml.objective.render_pairs import pair_hash
 POOL_LAMBDAS = (.1, .3, 1., 3., 10.)
 
 
+DOWNSTREAM_TOOLS = {'judge_pairs.py', 'train_bt.py', 'analyze_pairs.py'}
+
+
 def rows(path):
     return [json.loads(s) for s in Path(path).read_text(encoding='utf-8').splitlines() if s.strip()]
 
@@ -38,6 +41,8 @@ def validate_dataset(path, pairs, base):
     source_root = Path(meta['repo_root'])
     for source, digest in meta['hashes'].items():
         original = Path(source)
+        if original.name in DOWNSTREAM_TOOLS:
+            continue  # judge/train/analyze run after the pairs exist and cannot change them
         if original.is_relative_to(source_root):
             current = root / original.relative_to(source_root)
             # Training logic is not used to generate the frozen pairs; this CLI
@@ -270,7 +275,7 @@ def bootstrap_accuracy_difference(pairs, winners, base, learned, draws=2000, see
             'low': _percentile(values, .025), 'high': _percentile(values, .975)}
 
 
-def load_pool_labels(folder, pairs, allow_partial=False):
+def load_pool_labels(folder, pairs, allow_partial=False, labels_dir='labels'):
     """Map local chunk labels to global rows and validate every key against its pair."""
     folder = Path(folder)
     chunks = json.loads((folder / 'chunks.json').read_text(encoding='utf-8'))
@@ -289,7 +294,7 @@ def load_pool_labels(folder, pairs, allow_partial=False):
         if len(local_pairs) != count:
             raise ValueError('Pool chunk extends past pairs.jsonl')
         key_path = folder / 'keys' / f'{name}.md.key.json'
-        label_path = folder / 'labels' / f'{name}.labels.jsonl'
+        label_path = folder / labels_dir / f'{name}.labels.jsonl'
         key = json.loads(key_path.read_text(encoding='utf-8'))
         expected_key = {f'P{k}-{attempt}' for k in range(1, count + 1) for attempt in (1, 2)}
         if set(key) != expected_key:
@@ -396,7 +401,7 @@ def train_pool(kept, base, forced_freeze=()):
                          'bootstrap_95_ci': bootstrap}}
 
 
-def pool_main(batch_dir, out_weights, allow_partial=False, forced_freeze=()):
+def pool_main(batch_dir, out_weights, allow_partial=False, forced_freeze=(), labels_dir='labels'):
     folder = Path(batch_dir)
     pair_path = folder / 'pairs.jsonl'
     pairs = rows(pair_path)
@@ -406,7 +411,7 @@ def pool_main(batch_dir, out_weights, allow_partial=False, forced_freeze=()):
         raise ValueError('Pool training requires a frozen solution-pool dataset')
     if any(pair.get('split') not in ('train', 'validation', 'test') for pair in pairs):
         raise ValueError('Pool pair is missing its frozen split')
-    kept, votes = load_pool_labels(folder, pairs, allow_partial)
+    kept, votes = load_pool_labels(folder, pairs, allow_partial, labels_dir)
     consistency = consistency_report(pairs, votes, kept)
     learned, fit_report = train_pool(kept, base, forced_freeze)
     frozen = set(fit_report['frozen'])
@@ -460,6 +465,7 @@ def main():
     parser.add_argument('positional', nargs='*', help='Pilot mode: pairs labels out_weights')
     parser.add_argument('--pool', nargs=2, metavar=('BATCH_DIR', 'OUT_WEIGHTS'),
                         help='Train from a frozen pool batch')
+    parser.add_argument('--labels-dir', default='labels', help='Pool mode: label folder inside the batch (e.g. labels_opus)')
     parser.add_argument('--allow-partial', action='store_true',
                         help='Allow missing chunk/pair labels (pool mode only)')
     parser.add_argument('--freeze', nargs='*', default=[], metavar='COEFFICIENT',
@@ -477,7 +483,7 @@ def main():
         if unknown:
             parser.error(f'Unknown frozen coefficients: {sorted(unknown)}')
         try:
-            pool_main(args.pool[0], args.pool[1], args.allow_partial, args.freeze)
+            pool_main(args.pool[0], args.pool[1], args.allow_partial, args.freeze, args.labels_dir)
         except (ValueError, FileNotFoundError, KeyError) as exc:
             parser.error(str(exc))
         return
