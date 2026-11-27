@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import sys
 
 import pytest
 
@@ -42,6 +43,10 @@ def test_pool_chunk_offsets_and_pair_hashes(tmp_path):
     assert [(pair['id'], winner) for pair, winner in kept] == [('r1', 'base'), ('r2', 'base')]
     assert set(votes) == {0, 1}  # chunk02's local P1 maps to global pair 2.
     assert votes[1][1]['vote'] == votes[1][2]['vote'] == 'base'
+    report = train_bt.consistency_report(pairs, votes, kept)
+    assert report['overall']['kept'] == 2
+    assert report['by_split']['train']['kept'] == 1
+    assert report['by_split']['test']['kept'] == 1
 
     (tmp_path / 'labels' / 'chunk02.labels.jsonl').unlink()
     with pytest.raises(ValueError, match='Missing chunk labels'):
@@ -105,3 +110,59 @@ def test_pool_test_metrics_compare_predictions_with_actual_winner(monkeypatch):
     assert report['test']['v1']['accuracy'] == 1
     assert report['test']['learned']['accuracy'] == 1
     assert report['test']['accuracy_difference_learned_minus_v1'] == 0
+
+
+def test_multi_batch_loader_concatenates_and_rejects_repeated_requests(tmp_path, monkeypatch):
+    batch_dirs=[]
+    all_pairs=[]
+    for number, request_id in enumerate(('r1','r2'),1):
+        folder=tmp_path/f'batch{number}'
+        folder.mkdir()
+        pair=_pair(request_id,'train' if number==1 else 'test',float(number))
+        (folder/'pairs.jsonl').write_text(json.dumps(pair)+'\n',encoding='utf-8')
+        chunk=train_bt_test_chunk(folder,pair)
+        (folder/'chunks.json').write_text(json.dumps([chunk]),encoding='utf-8')
+        batch_dirs.append(folder)
+        all_pairs.append(pair)
+    ids={str(folder): [pair['id']] for folder,pair in zip(batch_dirs,all_pairs)}
+    monkeypatch.setattr(train_bt,'validate_dataset',
+                        lambda path, pairs, base: {'mode':'pool',
+                            'request_ids':ids[str(Path(path).parent)],
+                            'dataset_sha256':'synthetic'})
+
+    pairs, kept, votes, manifests=train_bt.load_pool_batches(
+        batch_dirs,['labels','labels'],False,objective.weights('v1'))
+    assert [p['id'] for p in pairs]==['r1','r2']
+    assert len(kept)==2 and set(votes)=={0,1}
+    assert len(manifests)==2
+
+    ids[str(batch_dirs[1])]=['r1']
+    with pytest.raises(ValueError,match='repeat across pool batches'):
+        train_bt.load_pool_batches(batch_dirs,['labels','labels'],False,objective.weights('v1'))
+
+
+def train_bt_test_chunk(folder,pair):
+    from BE.ml.objective.render_pairs import pair_hash
+    key={}
+    labels=[]
+    for attempt, side in ((1,'base'),(2,'perturbed')):
+        key[f'P1-{attempt}']={'id':pair['id'],'pair_sha256':pair_hash(pair),'left':side}
+        labels.append({'pair':1,'pass':attempt,'winner':'left' if side=='base' else 'right'})
+    (folder/'keys').mkdir()
+    (folder/'labels').mkdir()
+    (folder/'keys'/'chunk01.md.key.json').write_text(json.dumps(key),encoding='utf-8')
+    (folder/'labels'/'chunk01.labels.jsonl').write_text(
+        ''.join(json.dumps(label)+'\n' for label in labels),encoding='utf-8')
+    return {'name':'chunk01','global_pair_start':1,'pairs':1}
+
+
+def test_pool_batches_cli_forwards_multiple_batch_directories(monkeypatch):
+    seen={}
+    monkeypatch.setattr(sys,'argv',['train_bt.py','--pool-batches','batch1','batch2',
+                                   '--out','weights.json','--labels-dirs','labels','labels_opus'])
+    monkeypatch.setattr(train_bt,'pool_batches_main',
+                        lambda batches, out, partial, frozen, dirs:
+                        seen.update(batches=batches,out=out,partial=partial,frozen=frozen,dirs=dirs))
+    train_bt.main()
+    assert seen=={'batches':['batch1','batch2'],'out':'weights.json','partial':False,
+                  'frozen':[],'dirs':['labels','labels_opus']}

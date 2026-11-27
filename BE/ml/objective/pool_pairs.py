@@ -2,6 +2,7 @@
 import hashlib
 import itertools
 import json
+import math
 import multiprocessing as mp
 from pathlib import Path
 import statistics
@@ -27,6 +28,18 @@ def pilot_ids(data):
     if not ids:
         raise ValueError('No pilot manifests found; cannot freeze pilot exclusions')
     return ids, paths
+
+
+def select_batch_records(records, test_ids, pilot_request_ids, previous_request_ids, count):
+    test_ids, pilot_request_ids = set(test_ids), set(pilot_request_ids)
+    previous_request_ids = set(previous_request_ids)
+    after_id = max(pilot_request_ids | previous_request_ids)
+    excluded = test_ids | pilot_request_ids | previous_request_ids
+    todo = [r for r in sorted(records, key=lambda row: row['id'])
+            if r['id'] > after_id and r['id'] not in excluded][:count]
+    if len(todo) != count:
+        raise ValueError('Not enough eligible requests after previous batch')
+    return todo, after_id
 
 
 def collect(rec):
@@ -60,8 +73,11 @@ def collect(rec):
             'elapsed_s': round(time.monotonic() - start, 3)}
 
 
-def select_pairs(result, counts, provenance, split):
+def select_pairs(result, counts, provenance, split, min_abs_dj=.03, stats=None):
     from BE.ml.objective.train_bt import design
+    if not math.isfinite(min_abs_dj) or min_abs_dj < 0:
+        raise ValueError('min_abs_dj must be a finite nonnegative number')
+    stats = stats if stats is not None else {}
     candidates = []
     base = objective.weights('v1')
     for i, j in itertools.combinations(range(len(result['plans'])), 2):
@@ -78,6 +94,12 @@ def select_pairs(result, counts, provenance, split):
             continue
         pair['learnable_diff'] = dict(zip(gen.COEFS, diff))
         candidates.append(pair)
+    eligible = [p for p in candidates if abs(p['delta_j_v1']) >= min_abs_dj]
+    stats.update(candidate_pairs=len(candidates), eligible_pairs=len(eligible),
+                 skipped_by_min_abs_dj=bool(candidates) and not eligible)
+    if not eligible:
+        return []
+    candidates = eligible
     scales = {k: max((abs(p['learnable_diff'][k]) for p in candidates), default=0)
               for k in gen.COEFS}
     selected = []
@@ -106,11 +128,12 @@ def distribution(values):
             'p95': values[min(len(values)-1, int(.95 * len(values)))], 'max': values[-1]}
 
 
-def coverage(pairs, audits):
+def coverage(pairs, audits, min_abs_dj=.03, skipped_by_floor=0):
     all_plans = [p for a in audits for p in a['audits'] if p['has_plan']]
     shares = {k: sum(abs(p['learnable_diff'][k]) > 1e-8 for p in pairs) / max(1,len(pairs))
               for k in gen.COEFS}
     return {'requests': len(audits), 'pairs': len(pairs),
+            'min_abs_dj': min_abs_dj, 'requests_skipped_by_floor': skipped_by_floor,
             'pairs_per_split': dict(Counter(p['split'] for p in pairs)),
             'requests_per_split': dict(Counter(request_split(a['id']) for a in audits)),
             'feature_difference_share': shares,
@@ -127,7 +150,7 @@ def coverage(pairs, audits):
 
 def finish(folder, pairs, audits, meta):
     from BE.ml.objective.render_pairs import render
-    report = coverage(pairs, audits)
+    report = coverage(pairs, audits, meta['min_abs_dj'], meta['requests_skipped_by_floor'])
     (folder/'coverage.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
     (folder/'keys').mkdir(); (folder/'audit').mkdir()
     chunks=[]
@@ -138,9 +161,10 @@ def finish(folder, pairs, audits, meta):
         (folder/(name+'.md')).replace(folder/'audit'/(name+'.md'))
         chunks.append({'name':name,'global_pair_start':start+1,'pairs':min(50,len(pairs)-start)})
     (folder/'chunks.json').write_text(json.dumps(chunks,indent=2),encoding='utf-8')
-    text='# Batch 1: solution-pool preferences\n\n'+json.dumps(report,indent=2)+'\n\n'
+    text=f"# {meta.get('batch_name', 'Pool preference batch')}\n\n"+json.dumps(report,indent=2)+'\n\n'
     text+='Splits frozen before generation; no labels or training. Each chunk/pass is a fresh judge session. Keys in keys/, combined audit sheets in audit/. Local pair numbers restart per chunk; chunks.json maps to global rows. Do not merge labels without this mapping.\n'
     text+='Selection: relative 95% shown-J floor, pairwise Jaccard <=0.8, at most 6 plans and 3 pairs/request. Sensitivity differences are weighted derivatives of the 15 coefficients, scaled per request; greedy coverage penalizes already-covered coefficients. Zero-signal pairs dropped.\n'
+    text+=f"Batch floor: |ΔJ_v1| >= {meta['min_abs_dj']:.3f} U; requests skipped because all signal-bearing pairs fell below the floor: {meta['requests_skipped_by_floor']}.\n"
     text+='Pool enumeration reuses the existing planner (one pool request includes its internal nogood solves); timing is not a production benchmark. Pilot IDs and held-out IDs excluded. Low/negative J can yield a thin/empty relative-quality pool.\n'
     (folder/'README.md').write_text(text,encoding='utf-8')
     meta.update(complete=True,pairs_sha256=gen.file_hash(folder/'pairs.jsonl'),
@@ -151,22 +175,51 @@ def finish(folder, pairs, audits, meta):
     print('Total elapsed seconds:',meta['elapsed_s'],flush=True)
 
 
-def run(repo,data,test_ids,out,count='120',workers='2'):
+def run(repo,data,test_ids,out,count='120',workers='2',*options):
+    parsed={'min_abs_dj':.03,'exclude_manifest':None,'batch_name':'Pool preference batch'}
+    for i in range(0,len(options),2):
+        if i+1>=len(options) or options[i] not in ('--min-abs-dj','--exclude-manifest','--batch-name'):
+            raise ValueError('Pool options: --min-abs-dj N --exclude-manifest PATH --batch-name NAME')
+        key={'--min-abs-dj':'min_abs_dj','--exclude-manifest':'exclude_manifest',
+             '--batch-name':'batch_name'}[options[i]]
+        parsed[key]=options[i+1]
+    min_abs_dj=float(parsed['min_abs_dj'])
+    exclude_manifest=parsed['exclude_manifest']
+    batch_name=parsed['batch_name']
     count,workers=int(count),int(workers)
     if count<1 or workers<1: raise ValueError('Positive count/workers required')
+    if not math.isfinite(min_abs_dj) or min_abs_dj < 0:
+        raise ValueError('min_abs_dj must be a finite nonnegative number')
     out=Path(out).resolve(); folder=out.parent
     if out.exists() or Path(str(out)+'.manifest.json').exists():
         raise FileExistsError('Use a fresh batch path')
     excluded, pilot_paths=pilot_ids(data)
-    todo=[r for r in gen.records(data,test_ids,10**9) if r['id']>max(excluded)][:count]
-    if len(todo)!=count: raise ValueError('Not enough non-pilot requests')
+    test_excluded=set(json.loads(Path(test_ids).read_text(encoding='utf-8')))
+    batch1_ids=[]
+    after_id=max(excluded)
+    previous_hash=None
+    if exclude_manifest:
+        previous=json.loads(Path(exclude_manifest).read_text(encoding='utf-8'))
+        if not previous.get('complete') or previous.get('mode') != 'pool':
+            raise ValueError('Batch exclusion manifest must be a complete pool batch')
+        batch1_ids=previous.get('request_ids', [])
+        if not batch1_ids: raise ValueError('Exclusion manifest has no request_ids')
+        after_id=max(after_id,max(batch1_ids))
+        previous_hash=gen.file_hash(exclude_manifest)
+    all_records=gen.records(data,test_ids,10**9)
+    todo,after_id=select_batch_records(all_records,test_excluded,excluded,batch1_ids,count)
     meta=gen.manifest(repo,data,test_ids,todo,workers)
     meta.update(mode='pool',purpose='preference_batch_frozen_split',
                 splits={r['id']:request_split(r['id']) for r in todo},
                 excluded_pilot_ids=sorted(excluded),
                 pilot_manifest_hashes={str(p):gen.file_hash(p) for p in pilot_paths},
                 pool={'plans':6,'band':.95,'jaccard_ceiling':.8,'pairs_per_request':3},
-                selection='coverage_weighted_sensitivity_over_1_plus_abs_delta_j')
+                selection='coverage_weighted_sensitivity_over_1_plus_abs_delta_j',
+                min_abs_dj=min_abs_dj, requests_skipped_by_floor=0,
+                excluded_test_ids=sorted(test_excluded),
+                excluded_batch1_ids=sorted(batch1_ids),
+                batch1_manifest_sha256=previous_hash,
+                batch_name=batch_name, start_after_id=after_id)
     meta['dataset_sha256']=hashlib.sha256(json.dumps(meta,sort_keys=True).encode()).hexdigest()
     folder.mkdir(parents=True,exist_ok=True)
     meta_path=Path(str(out)+'.manifest.json')
@@ -177,11 +230,16 @@ def run(repo,data,test_ids,out,count='120',workers='2'):
             initargs=(repo,'v1:balanced',str(folder))) as pool, \
             out.open('x',encoding='utf-8') as fh, Path(str(out)+'.audit.jsonl').open('x',encoding='utf-8') as ah:
         for result in pool.imap(collect,todo):
-            chosen=select_pairs(result,counts,provenance,meta['splits'][result['id']])
+            selection_stats={}
+            chosen=select_pairs(result,counts,provenance,meta['splits'][result['id']],
+                                min_abs_dj,selection_stats)
+            meta['requests_skipped_by_floor'] += selection_stats['skipped_by_min_abs_dj']
             for pair in chosen: fh.write(json.dumps(pair,ensure_ascii=False)+'\n')
             fh.flush(); pairs.extend(chosen)
             audit={k:v for k,v in result.items() if k not in ('trip','plans')}
-            audit.update(plans_kept=len(result['plans']),pairs=len(chosen),split=meta['splits'][result['id']])
+            audit.update(plans_kept=len(result['plans']),pairs=len(chosen),
+                         split=meta['splits'][result['id']],
+                         skipped_by_min_abs_dj=selection_stats['skipped_by_min_abs_dj'])
             audits.append(audit); ah.write(json.dumps(audit)+'\n'); ah.flush()
             print(f"[{len(audits)}/{len(todo)}] {result['id']}: {len(result['plans'])} plans, {len(chosen)} pairs ({result['elapsed_s']}s)",flush=True)
     finish(folder,pairs,audits,meta)

@@ -1,4 +1,5 @@
 import hashlib
+import sys
 from collections import Counter
 from unittest.mock import patch
 
@@ -26,7 +27,7 @@ def test_pool_selection_split_and_coverage():
     for i in range(5):
         f=dict.fromkeys(objective.FEATURES,0.)
         f.update(value=5.,ride=float(i),state=i*.01)
-        plans.append({'view':{'stops':[],'totals':{}},'features':f,'j':5-i*.009})
+        plans.append({'view':{'stops':[],'totals':{}},'features':f,'j':5-i*.04})
     r={'id':'gv2-000100','trip':{},'plans':plans}
     counts=Counter()
     pairs=pp.select_pairs(r,counts,{},pp.request_split(r['id']))
@@ -39,6 +40,47 @@ def test_pool_selection_split_and_coverage():
     assert pp.select_pairs({**r,'plans':[plans[0],plans[0]]},Counter(),{},'train')==[]
     bucket=int(hashlib.sha256(('objective-bt-42:'+r['id']).encode()).hexdigest(),16)%10000
     assert pp.request_split(r['id'])==('train' if bucket<6000 else 'validation' if bucket<8000 else 'test')
+
+
+def test_pool_selection_minimum_abs_delta_j_floor():
+    plans=[]
+    for i, j in enumerate((5.,4.98,4.9,4.89)):
+        f=dict.fromkeys(objective.FEATURES,0.)
+        f.update(value=5.,ride=float(i),state=i*.01)
+        plans.append({'view':{'stops':[],'totals':{}},'features':f,'j':j})
+    result={'id':'gv2-000101','trip':{},'plans':plans}
+    stats={}
+    selected=pp.select_pairs(result,Counter(),{},'train',min_abs_dj=.05,stats=stats)
+    assert selected
+    assert all(abs(p['delta_j_v1']) >= .05 for p in selected)
+    assert not stats['skipped_by_min_abs_dj']
+
+    result['plans']=[{**p,'j':5.-i*.01} for i,p in enumerate(plans)]
+    stats={}
+    assert pp.select_pairs(result,Counter(),{},'train',min_abs_dj=.05,stats=stats)==[]
+    assert stats['candidate_pairs'] > 0 and stats['eligible_pairs'] == 0
+    assert stats['skipped_by_min_abs_dj']
+
+
+def test_batch2_ids_start_after_batch1_and_exclude_test_and_pilot():
+    records=[{'id':f'gv2-{i:06d}'} for i in range(1,11)]
+    selected,after=pp.select_batch_records(records,{'gv2-000006'},
+                                           {'gv2-000002','gv2-000004'},
+                                           {'gv2-000003','gv2-000005'},3)
+    assert after=='gv2-000005'
+    assert [r['id'] for r in selected]==['gv2-000007','gv2-000008','gv2-000009']
+
+
+def test_pool_generator_cli_forwards_floor_and_batch_exclusions(monkeypatch):
+    monkeypatch.setattr(sys,'argv',['gen_pairs.py','repo','data','test_ids','pairs.jsonl',
+                                   '120','2','--mode','pool','--min-abs-dj','.03',
+                                   '--exclude-manifest','batch1.manifest.json',
+                                   '--batch-name','Batch 2'])
+    with patch.object(pp,'run') as run:
+        gen.main()
+    assert run.call_args.args==('repo','data','test_ids','pairs.jsonl','120','2',
+                                '--min-abs-dj','.03','--exclude-manifest',
+                                'batch1.manifest.json','--batch-name','Batch 2')
 
 def test_pool_collection_filters_band_duplicates_and_failed_gate():
     def plan(ids,j,passed=True):

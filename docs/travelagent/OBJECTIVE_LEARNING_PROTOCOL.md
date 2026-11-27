@@ -146,5 +146,19 @@ chọn không xem nhãn; lưu raw features, weighted/normalized diff và ΔJ the
 cặp, số pair local bắt đầu lại mỗi chunk; chunks.json ánh xạ dòng toàn cục.
 Mỗi pass tự chứa đủ context và hai lịch, fresh session. Key ở keys/, phiếu gộp
 ở audit/. Không đưa key hoặc phiếu gộp cho judge. Không tạo nhãn trong batch.
-Trainer CLI pilot train/holdout từ chối batch pool để tránh ghi đè split chính thức;
-train/validation/test và chọn lambda vẫn là bước kế tiếp sau nhãn thật.
+Trainer pool dùng split train/validation/test đã đóng băng; CLI pilot train/holdout
+vẫn từ chối dữ liệu pool.
+
+## 9. Batch 2 — 28/11/2026
+
+Áp dụng floor `|ΔJ_v1| >= 0.03 U` trước coverage-greedy selection; nếu request có
+cặp có tín hiệu nhưng tất cả dưới floor thì bỏ cả request khỏi cặp. Ghi floor và
+số request bỏ qua vào manifest, coverage và README. Request batch 2 lấy theo thứ
+tự ID sau batch 1, loại test IDs, pilot IDs và toàn bộ batch 1 IDs; lưu từng tập
+loại trừ trong manifest.
+
+`train_bt.py --pool-batches DIR1 DIR2 ... --out WEIGHTS` xác thực riêng manifest
+mỗi batch, từ chối request ID lặp và ghép nhãn sau khi map từng chunk về dòng toàn
+cục. Có thể chỉ định nhãn bằng `--labels-dirs DIR1 DIR2 ...` nếu các batch dùng
+thư mục nhãn khác tên. Kết quả vẫn fit train-only, tune validation-only và mở test
+chỉ cho đánh giá.

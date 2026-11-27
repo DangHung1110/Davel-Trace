@@ -17,7 +17,7 @@ from BE.ml.objective.render_pairs import pair_hash
 POOL_LAMBDAS = (.1, .3, 1., 3., 10.)
 
 
-DOWNSTREAM_TOOLS = {'judge_pairs.py', 'train_bt.py', 'analyze_pairs.py'}
+DOWNSTREAM_TOOLS = {'judge_pairs.py', 'train_bt.py', 'analyze_pairs.py', 'pool_pairs.py'}
 
 
 def rows(path):
@@ -42,7 +42,9 @@ def validate_dataset(path, pairs, base):
     for source, digest in meta['hashes'].items():
         original = Path(source)
         if original.name in DOWNSTREAM_TOOLS:
-            continue  # judge/train/analyze run after the pairs exist and cannot change them
+            # Post-generation selection/judging/training tools cannot change the
+            # frozen pair rows; pairs_sha256 still authenticates their exact contents.
+            continue
         if original.is_relative_to(source_root):
             current = root / original.relative_to(source_root)
             # Training logic is not used to generate the frozen pairs; this CLI
@@ -346,7 +348,8 @@ def expected_key_to_pairs(count):
 
 
 def consistency_report(pairs, votes, kept):
-    kept_indices = {id(pair) for pair, _ in kept}
+    row_by_identity = {id(pair): index for index, pair in enumerate(pairs)}
+    kept_indices = {row_by_identity[id(pair)] for pair, _ in kept}
 
     def summarize(indices):
         ties = contradictions = complete = 0
@@ -373,6 +376,36 @@ def consistency_report(pairs, votes, kept):
         result['by_split'][split_name] = summarize([i for i, p in enumerate(pairs)
                                                     if p['split'] == split_name])
     return result
+
+
+def load_pool_batches(batch_dirs, labels_dirs, allow_partial, base):
+    if not batch_dirs or len(batch_dirs) != len(labels_dirs):
+        raise ValueError('Supply one labels directory for each pool batch')
+    pairs, kept, votes, manifests = [], [], {}, []
+    seen_requests = set()
+    for batch_dir, labels_dir in zip(batch_dirs, labels_dirs):
+        folder = Path(batch_dir)
+        pair_path = folder / 'pairs.jsonl'
+        batch_pairs = rows(pair_path)
+        meta = validate_dataset(pair_path, batch_pairs, base)
+        if meta.get('mode') != 'pool':
+            raise ValueError(f'Not a pool dataset: {pair_path}')
+        request_ids = set(meta.get('request_ids', []))
+        repeated = seen_requests & request_ids
+        if repeated:
+            raise ValueError(f'Request IDs repeat across pool batches: {sorted(repeated)[:5]}')
+        seen_requests.update(request_ids)
+        if any(pair.get('split') not in ('train', 'validation', 'test') for pair in batch_pairs):
+            raise ValueError(f'Pool pair is missing its frozen split: {pair_path}')
+        batch_kept, batch_votes = load_pool_labels(folder, batch_pairs, allow_partial, labels_dir)
+        offset = len(pairs)
+        votes.update({offset + index: value for index, value in batch_votes.items()})
+        pairs.extend(batch_pairs)
+        kept.extend(batch_kept)
+        manifests.append({'path': str(pair_path.resolve()),
+                          'dataset_sha256': meta['dataset_sha256'],
+                          'request_ids': len(request_ids), 'pairs': len(batch_pairs)})
+    return pairs, kept, votes, manifests
 
 
 def train_pool(kept, base, forced_freeze=()):
@@ -402,22 +435,22 @@ def train_pool(kept, base, forced_freeze=()):
 
 
 def pool_main(batch_dir, out_weights, allow_partial=False, forced_freeze=(), labels_dir='labels'):
-    folder = Path(batch_dir)
-    pair_path = folder / 'pairs.jsonl'
-    pairs = rows(pair_path)
+    return pool_batches_main([batch_dir], out_weights, allow_partial, forced_freeze,
+                             labels_dirs=[labels_dir])
+
+
+def pool_batches_main(batch_dirs, out_weights, allow_partial=False, forced_freeze=(), labels_dirs=None):
     base = objective.weights('v1')
-    meta = validate_dataset(pair_path, pairs, base)
-    if meta.get('mode') != 'pool':
-        raise ValueError('Pool training requires a frozen solution-pool dataset')
-    if any(pair.get('split') not in ('train', 'validation', 'test') for pair in pairs):
-        raise ValueError('Pool pair is missing its frozen split')
-    kept, votes = load_pool_labels(folder, pairs, allow_partial, labels_dir)
+    labels_dirs = labels_dirs or ['labels'] * len(batch_dirs)
+    pairs, kept, votes, manifests = load_pool_batches(batch_dirs, labels_dirs,
+                                                      allow_partial, base)
     consistency = consistency_report(pairs, votes, kept)
     learned, fit_report = train_pool(kept, base, forced_freeze)
     frozen = set(fit_report['frozen'])
     output = dict(base)
     output.update({k: learned[k] for k in COEFS if k not in frozen})
-    output['note'] = (f"Bradley-Terry trained from {folder.name}; consistent pairs "
+    batch_names = ','.join(Path(path).name for path in batch_dirs)
+    output['note'] = (f"Bradley-Terry trained from {batch_names}; consistent pairs "
                       f"train/validation/test={fit_report['train_pairs']}/"
                       f"{fit_report['validation_pairs']}/{fit_report['test_pairs']}; "
                       f"lambda={fit_report['lambda']}; frozen={','.join(sorted(frozen)) or 'none'}; "
@@ -444,7 +477,7 @@ def pool_main(batch_dir, out_weights, allow_partial=False, forced_freeze=(), lab
             'v1': base[name], 'learned': output[name],
             'ratio_to_v1': output[name] / base[name] if base[name] else None}
     report = {
-        'dataset': str(pair_path.resolve()), 'dataset_sha256': meta['dataset_sha256'],
+        'datasets': manifests,
         'pairs_total': len(pairs), 'consistent_pairs': len(kept),
         'consistency': consistency,
         'fitting': {k: fit_report[k] for k in ('train_pairs', 'validation_pairs', 'test_pairs',
@@ -465,7 +498,12 @@ def main():
     parser.add_argument('positional', nargs='*', help='Pilot mode: pairs labels out_weights')
     parser.add_argument('--pool', nargs=2, metavar=('BATCH_DIR', 'OUT_WEIGHTS'),
                         help='Train from a frozen pool batch')
+    parser.add_argument('--pool-batches', nargs='+', metavar='BATCH_DIR',
+                        help='Train from multiple frozen pool batches')
+    parser.add_argument('--out', help='Weights output path for --pool-batches')
     parser.add_argument('--labels-dir', default='labels', help='Pool mode: label folder inside the batch (e.g. labels_opus)')
+    parser.add_argument('--labels-dirs', nargs='+', metavar='LABELS_DIR',
+                        help='One label folder name per --pool-batches directory')
     parser.add_argument('--allow-partial', action='store_true',
                         help='Allow missing chunk/pair labels (pool mode only)')
     parser.add_argument('--freeze', nargs='*', default=[], metavar='COEFFICIENT',
@@ -474,6 +512,26 @@ def main():
     parser.add_argument('--holdout', type=float, default=0.25)
     parser.add_argument('--key', help='Renderer .md.key.json; otherwise auto-discover a unique sidecar')
     args = parser.parse_args()
+    if args.pool_batches:
+        if args.pool or args.positional:
+            parser.error('Do not combine --pool-batches with --pool or pilot positional arguments')
+        if not args.out:
+            parser.error('--pool-batches requires --out')
+        if args.labels_dir != 'labels':
+            parser.error('Use --labels-dirs with --pool-batches')
+        if args.labels_dirs and len(args.labels_dirs) != len(args.pool_batches):
+            parser.error('Provide exactly one --labels-dirs value per batch')
+        if args.regularization != 1.0 or args.holdout != .25 or args.key:
+            parser.error('--lambda, --holdout and --key apply only to pilot mode')
+        unknown = set(args.freeze) - set(COEFS)
+        if unknown:
+            parser.error(f'Unknown frozen coefficients: {sorted(unknown)}')
+        try:
+            pool_batches_main(args.pool_batches, args.out, args.allow_partial,
+                              args.freeze, args.labels_dirs)
+        except (ValueError, FileNotFoundError, KeyError) as exc:
+            parser.error(str(exc))
+        return
     if args.pool:
         if args.positional:
             parser.error('Do not combine --pool with pilot positional arguments')
@@ -487,8 +545,8 @@ def main():
         except (ValueError, FileNotFoundError, KeyError) as exc:
             parser.error(str(exc))
         return
-    if args.allow_partial or args.freeze:
-        parser.error('--allow-partial and --freeze require --pool')
+    if args.allow_partial or args.freeze or args.labels_dirs or args.out:
+        parser.error('--allow-partial, --freeze, --labels-dirs and --out require pool mode')
     if len(args.positional) != 3:
         parser.error('Pilot mode requires pairs labels out_weights')
     if args.regularization < 0 or not 0 < args.holdout < 1:
