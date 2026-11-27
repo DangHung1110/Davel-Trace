@@ -14,6 +14,8 @@ from BE.app.services import objective
 from BE.ml.objective.gen_pairs import COEFS, SCHEMA_VERSION, file_hash, weights_hash
 from BE.ml.objective.render_pairs import pair_hash
 
+POOL_LAMBDAS = (.1, .3, 1., 3., 10.)
+
 
 def rows(path):
     return [json.loads(s) for s in Path(path).read_text(encoding='utf-8').splitlines() if s.strip()]
@@ -38,6 +40,10 @@ def validate_dataset(path, pairs, base):
         original = Path(source)
         if original.is_relative_to(source_root):
             current = root / original.relative_to(source_root)
+            # Training logic is not used to generate the frozen pairs; this CLI
+            # must be able to evolve without invalidating their generation hashes.
+            if current.resolve() == Path(__file__).resolve():
+                continue
             if not current.is_file() or file_hash(current) != digest:
                 raise ValueError(f'Dataset code/data changed: {current}; regenerate this pilot')
     provenance = {k: meta[k] for k in ('feature_schema', 'a2_rule',
@@ -123,9 +129,15 @@ def loss_gradient(ratios, examples, base_values, regularization):
     return loss, grad
 
 
-def fit(examples, base, regularization=1.0):
+def fit(examples, base, regularization=1.0, frozen=()):
     if not examples:
         raise ValueError('No consistent training pairs')
+    frozen = set(frozen)
+    unknown = frozen - set(COEFS)
+    if unknown:
+        raise ValueError(f'Unknown frozen coefficients: {sorted(unknown)}')
+    examples = [(offset, [0. if k in frozen else v for k, v in zip(COEFS, x)])
+                for offset, x in examples]
     values = [base[k] for k in COEFS]
     try:
         from scipy.optimize import minimize
@@ -153,7 +165,8 @@ def fit(examples, base, regularization=1.0):
             if max(abs(a - b) for a, b in zip(trial, ratios)) < 1e-9:
                 break
             ratios = trial
-    return {**base, **{k: max(0.0, float(r * c)) for k, r, c in zip(COEFS, ratios, values)}}
+    return {**base, **{k: (base[k] if k in frozen else max(0.0, float(r * c)))
+                       for k, r, c in zip(COEFS, ratios, values)}}
 
 
 def split(data, holdout):
@@ -166,31 +179,326 @@ def split(data, holdout):
 
 
 def accuracy(examples, weights):
+    if not examples:
+        raise ValueError('Cannot compute accuracy without examples')
     return sum(offset + sum(weights[k] * v for k, v in zip(COEFS, x)) > 0
                for offset, x in examples) / len(examples)
 
 
+def _pair_logloss(pairs, winners, weights, base):
+    losses = []
+    for pair, winner in zip(pairs, winners):
+        offset, x = design(pair, 'base', base)
+        score = offset + sum(weights[k] * v for k, v in zip(COEFS, x))
+        signed = score if winner == 'base' else -score
+        losses.append(max(0., -signed) + math.log1p(math.exp(-abs(signed))))
+    if not losses:
+        raise ValueError('Cannot compute log-loss without consistent pairs')
+    return sum(losses) / len(losses)
+
+
+def coefficient_signal(pairs, base):
+    if not pairs:
+        raise ValueError('Cannot measure coefficient signal without training pairs')
+    designs = [design(pair, 'base', base)[1] for pair in pairs]
+    return {name: sum(abs(row[i]) > 1e-8 for row in designs) / len(designs)
+            for i, name in enumerate(COEFS)}
+
+
+def freeze_coefficients(shares, forced=()):
+    forced = set(forced)
+    unknown = forced - set(COEFS)
+    if unknown:
+        raise ValueError(f'Unknown frozen coefficients: {sorted(unknown)}')
+    return {k for k, share in shares.items() if share < .05} | forced
+
+
+def fit_pool(pairs, winners, base, frozen=(), lambdas=POOL_LAMBDAS):
+    """Select lambda on validation, fitting each candidate on train pairs only."""
+    if len(pairs) != len(winners):
+        raise ValueError('Pool pairs and winners must have the same length')
+    train = [(p, w) for p, w in zip(pairs, winners) if p['split'] == 'train']
+    validation = [(p, w) for p, w in zip(pairs, winners) if p['split'] == 'validation']
+    if not train or not validation:
+        raise ValueError('Consistent train and validation pairs are both required')
+    train_examples = [design(p, w, base) for p, w in train]
+    validation_pairs, validation_winners = zip(*validation)
+    scores = {}
+    for regularization in lambdas:
+        candidate = fit(train_examples, base, regularization, frozen=frozen)
+        scores[str(regularization)] = _pair_logloss(validation_pairs, validation_winners,
+                                                    candidate, base)
+    best_lambda = min(lambdas, key=lambda value: scores[str(value)])
+    learned = fit(train_examples, base, best_lambda, frozen=frozen)
+    return learned, best_lambda, scores
+
+
+def _percentile(sorted_values, fraction):
+    position = (len(sorted_values) - 1) * fraction
+    lower = int(position)
+    upper = min(lower + 1, len(sorted_values) - 1)
+    weight = position - lower
+    return sorted_values[lower] * (1 - weight) + sorted_values[upper] * weight
+
+
+def bootstrap_accuracy_difference(pairs, winners, base, learned, draws=2000, seed=42):
+    """Percentile CI for learned-minus-v1 accuracy, resampling request clusters."""
+    if len(pairs) != len(winners) or not pairs or draws < 1:
+        raise ValueError('Bootstrap requires paired test data and positive draws')
+    grouped = {}
+    for pair, winner in zip(pairs, winners):
+        grouped.setdefault(pair['id'], []).append((pair, winner))
+    ids = sorted(grouped)
+    if len(ids) < 2:
+        raise ValueError('Request bootstrap needs at least two test request IDs')
+
+    def difference(sampled_ids):
+        rows_ = [item for request_id in sampled_ids for item in grouped[request_id]]
+        base_correct = learned_correct = 0
+        for pair, winner in rows_:
+            offset, x = design(pair, 'base', base)
+            target = winner == 'base'
+            base_correct += ((offset + sum(base[k] * v for k, v in zip(COEFS, x)) > 0)
+                             == target)
+            learned_correct += ((offset + sum(learned[k] * v for k, v in zip(COEFS, x)) > 0)
+                                == target)
+        return (learned_correct - base_correct) / len(rows_)
+
+    rng = random.Random(seed)
+    values = sorted(difference([rng.choice(ids) for _ in ids]) for _ in range(draws))
+    return {'draws': draws, 'seed': seed, 'request_ids': len(ids),
+            'low': _percentile(values, .025), 'high': _percentile(values, .975)}
+
+
+def load_pool_labels(folder, pairs, allow_partial=False):
+    """Map local chunk labels to global rows and validate every key against its pair."""
+    folder = Path(folder)
+    chunks = json.loads((folder / 'chunks.json').read_text(encoding='utf-8'))
+    if not isinstance(chunks, list) or not chunks:
+        raise ValueError('Pool batch has no chunks')
+    expected_start = 1
+    labels, global_key = [], {}
+    for chunk in chunks:
+        name, start, count = chunk['name'], int(chunk['global_pair_start']), int(chunk['pairs'])
+        if not name.startswith('chunk') or not name[5:].isdigit():
+            raise ValueError(f'Invalid chunk name: {name}')
+        if start != expected_start or count < 1 or start + count - 1 > len(pairs):
+            raise ValueError('Pool chunk offsets are missing, overlapping or out of range')
+        expected_start += count
+        local_pairs = pairs[start - 1:start - 1 + count]
+        if len(local_pairs) != count:
+            raise ValueError('Pool chunk extends past pairs.jsonl')
+        key_path = folder / 'keys' / f'{name}.md.key.json'
+        label_path = folder / 'labels' / f'{name}.labels.jsonl'
+        key = json.loads(key_path.read_text(encoding='utf-8'))
+        expected_key = {f'P{k}-{attempt}' for k in range(1, count + 1) for attempt in (1, 2)}
+        if set(key) != expected_key:
+            raise ValueError(f'Chunk key is incomplete or unexpected: {name}')
+        for local, pair in enumerate(local_pairs, 1):
+            for attempt in (1, 2):
+                item = key[f'P{local}-{attempt}']
+                if (item.get('id') != pair.get('id')
+                        or item.get('pair_sha256') != pair_hash(pair)
+                        or item.get('left') not in ('base', 'perturbed')):
+                    raise ValueError(f'Chunk key does not match pair {name}:P{local}-{attempt}')
+                global_key[f'P{start + local - 1}-{attempt}'] = item
+        if not label_path.is_file():
+            if not allow_partial:
+                raise ValueError(f'Missing chunk labels: {label_path}')
+            continue
+        local_labels = rows(label_path)
+        seen = set()
+        expected_labels = expected_key_to_pairs(count)
+        for label in local_labels:
+            local, attempt = int(label['pair']), int(label['pass'])
+            token = (local, attempt)
+            if token not in expected_labels:
+                raise ValueError(f'Unexpected local pair/pass label in {name}: {token}')
+            if token in seen:
+                raise ValueError(f'Duplicate local pair/pass label in {name}: {token}')
+            seen.add(token)
+            mapped = {**label, 'pair': start + local - 1}
+            labels.append(mapped)
+        if not allow_partial and seen != expected_labels:
+            raise ValueError(f'Chunk labels are incomplete: {label_path}')
+    if expected_start != len(pairs) + 1:
+        raise ValueError('Chunks do not cover all pairs.jsonl rows')
+    kept = consistent(pairs, labels, global_key)
+    votes = {}
+    for label in labels:
+        index, attempt = int(label['pair']) - 1, int(label['pass'])
+        mapping = global_key[f"P{label['pair']}-{attempt}"]
+        left_vote = label['winner'] == 'left'
+        vote = ('tie' if label['winner'] == 'tie' else
+                mapping['left'] if left_vote else
+                ('perturbed' if mapping['left'] == 'base' else 'base'))
+        votes.setdefault(index, {})[attempt] = {'vote': vote, 'winner': label['winner']}
+    return kept, votes
+
+
+def expected_key_to_pairs(count):
+    return {(k, attempt) for k in range(1, count + 1) for attempt in (1, 2)}
+
+
+def consistency_report(pairs, votes, kept):
+    kept_indices = {id(pair) for pair, _ in kept}
+
+    def summarize(indices):
+        ties = contradictions = complete = 0
+        per_pass = {1: {'left': 0, 'decisive': 0}, 2: {'left': 0, 'decisive': 0}}
+        for index in indices:
+            pair_votes = votes.get(index, {})
+            values = [pair_votes[a]['vote'] for a in (1, 2) if a in pair_votes]
+            complete += len(pair_votes) == 2
+            ties += 'tie' in values
+            contradictions += (len(values) == 2 and 'tie' not in values and values[0] != values[1])
+            for attempt, item in pair_votes.items():
+                if item['winner'] != 'tie':
+                    per_pass[attempt]['decisive'] += 1
+                    per_pass[attempt]['left'] += item['winner'] == 'left'
+        n = len(indices)
+        return {'pairs': n, 'complete': complete, 'kept': sum(i in kept_indices for i in indices),
+                'ties': ties, 'contradictions': contradictions, 'incomplete': n - complete,
+                'left_vote_share': {str(attempt): (v['left'] / v['decisive']
+                                                   if v['decisive'] else None)
+                                    for attempt, v in per_pass.items()}}
+
+    result = {'overall': summarize(list(range(len(pairs)))), 'by_split': {}}
+    for split_name in ('train', 'validation', 'test'):
+        result['by_split'][split_name] = summarize([i for i, p in enumerate(pairs)
+                                                    if p['split'] == split_name])
+    return result
+
+
+def train_pool(kept, base, forced_freeze=()):
+    train = [(p, w) for p, w in kept if p['split'] == 'train']
+    validation = [(p, w) for p, w in kept if p['split'] == 'validation']
+    test = [(p, w) for p, w in kept if p['split'] == 'test']
+    if not train or not validation or not test:
+        raise ValueError('Consistent train, validation and test pairs are all required')
+    shares = coefficient_signal([p for p, _ in train], base)
+    frozen = freeze_coefficients(shares, forced_freeze)
+    learned, best_lambda, validation_scores = fit_pool(
+        [p for p, _ in kept], [w for _, w in kept], base, frozen=frozen)
+    test_pairs, test_winners = zip(*test)
+    test_examples = [design(p, winner, base) for p, winner in test]
+    base_metrics = {'accuracy': accuracy(test_examples, base),
+                    'log_loss': _pair_logloss(test_pairs, test_winners, base, base)}
+    learned_metrics = {'accuracy': accuracy(test_examples, learned),
+                       'log_loss': _pair_logloss(test_pairs, test_winners, learned, base)}
+    bootstrap = bootstrap_accuracy_difference(test_pairs, test_winners, base, learned)
+    return learned, {'lambda': best_lambda, 'validation_log_loss': validation_scores,
+                     'frozen': sorted(frozen), 'signal_share': shares,
+                     'train_pairs': len(train), 'validation_pairs': len(validation),
+                     'test_pairs': len(test), 'test': {'v1': base_metrics,
+                         'learned': learned_metrics,
+                         'accuracy_difference_learned_minus_v1': learned_metrics['accuracy'] - base_metrics['accuracy'],
+                         'bootstrap_95_ci': bootstrap}}
+
+
+def pool_main(batch_dir, out_weights, allow_partial=False, forced_freeze=()):
+    folder = Path(batch_dir)
+    pair_path = folder / 'pairs.jsonl'
+    pairs = rows(pair_path)
+    base = objective.weights('v1')
+    meta = validate_dataset(pair_path, pairs, base)
+    if meta.get('mode') != 'pool':
+        raise ValueError('Pool training requires a frozen solution-pool dataset')
+    if any(pair.get('split') not in ('train', 'validation', 'test') for pair in pairs):
+        raise ValueError('Pool pair is missing its frozen split')
+    kept, votes = load_pool_labels(folder, pairs, allow_partial)
+    consistency = consistency_report(pairs, votes, kept)
+    learned, fit_report = train_pool(kept, base, forced_freeze)
+    frozen = set(fit_report['frozen'])
+    output = dict(base)
+    output.update({k: learned[k] for k in COEFS if k not in frozen})
+    output['note'] = (f"Bradley-Terry trained from {folder.name}; consistent pairs "
+                      f"train/validation/test={fit_report['train_pairs']}/"
+                      f"{fit_report['validation_pairs']}/{fit_report['test_pairs']}; "
+                      f"lambda={fit_report['lambda']}; frozen={','.join(sorted(frozen)) or 'none'}; "
+                      'nonnegative coefficients, value anchored at v1; profile overrides unchanged.')
+    out_path = Path(out_weights)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(output, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+
+    explicit = set(forced_freeze)
+    coefficient_report = {}
+    frozen_reasons = {}
+    for name in COEFS:
+        share = fit_report['signal_share'][name]
+        reasons = []
+        if share < .05:
+            reasons.append('train design signal below 5%')
+        if name in explicit:
+            reasons.append('explicit --freeze')
+        if reasons:
+            frozen_reasons[name] = reasons
+        coefficient_report[name] = {
+            'train_nonzero_share': share, 'frozen': name in frozen,
+            'freeze_reasons': reasons,
+            'v1': base[name], 'learned': output[name],
+            'ratio_to_v1': output[name] / base[name] if base[name] else None}
+    report = {
+        'dataset': str(pair_path.resolve()), 'dataset_sha256': meta['dataset_sha256'],
+        'pairs_total': len(pairs), 'consistent_pairs': len(kept),
+        'consistency': consistency,
+        'fitting': {k: fit_report[k] for k in ('train_pairs', 'validation_pairs', 'test_pairs',
+                                                'lambda', 'validation_log_loss', 'frozen', 'signal_share')},
+        'coefficient_ratios': coefficient_report, 'test': fit_report['test'],
+        'weights_file': str(out_path.resolve()), 'allow_partial': allow_partial}
+    report_path = out_path.with_name('train_report.json')
+    report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+    print(json.dumps({'weights': str(out_path), 'report': str(report_path),
+                      'consistent_pairs': len(kept), 'frozen': frozen_reasons,
+                      'lambda': fit_report['lambda'], 'test': fit_report['test']},
+                     indent=2, ensure_ascii=False))
+    return report
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ('pairs', 'labels', 'out_weights'):
-        parser.add_argument(name)
+    parser.add_argument('positional', nargs='*', help='Pilot mode: pairs labels out_weights')
+    parser.add_argument('--pool', nargs=2, metavar=('BATCH_DIR', 'OUT_WEIGHTS'),
+                        help='Train from a frozen pool batch')
+    parser.add_argument('--allow-partial', action='store_true',
+                        help='Allow missing chunk/pair labels (pool mode only)')
+    parser.add_argument('--freeze', nargs='*', default=[], metavar='COEFFICIENT',
+                        help='Keep these coefficients at v1 in pool mode')
     parser.add_argument('--lambda', dest='regularization', type=float, default=1.0)
     parser.add_argument('--holdout', type=float, default=0.25)
     parser.add_argument('--key', help='Renderer .md.key.json; otherwise auto-discover a unique sidecar')
     args = parser.parse_args()
+    if args.pool:
+        if args.positional:
+            parser.error('Do not combine --pool with pilot positional arguments')
+        if args.regularization != 1.0 or args.holdout != .25 or args.key:
+            parser.error('--lambda, --holdout and --key apply only to pilot mode')
+        unknown = set(args.freeze) - set(COEFS)
+        if unknown:
+            parser.error(f'Unknown frozen coefficients: {sorted(unknown)}')
+        try:
+            pool_main(args.pool[0], args.pool[1], args.allow_partial, args.freeze)
+        except (ValueError, FileNotFoundError, KeyError) as exc:
+            parser.error(str(exc))
+        return
+    if args.allow_partial or args.freeze:
+        parser.error('--allow-partial and --freeze require --pool')
+    if len(args.positional) != 3:
+        parser.error('Pilot mode requires pairs labels out_weights')
     if args.regularization < 0 or not 0 < args.holdout < 1:
         parser.error('lambda must be nonnegative; holdout must be between zero and one')
-    keys = sorted({p.resolve() for directory in (Path(args.labels).parent, Path(args.pairs).parent)
+    pairs_path, labels_path, out_weights = args.positional
+    keys = sorted({p.resolve() for directory in (Path(labels_path).parent, Path(pairs_path).parent)
                    for p in directory.glob('*.md.key.json')})
     if not args.key and len(keys) != 1:
         parser.error('Supply --key when there is not exactly one renderer key beside labels/pairs')
     key = json.loads(Path(args.key or keys[0]).read_text(encoding='utf-8'))
-    pairs = rows(args.pairs)
+    pairs = rows(pairs_path)
     base = objective.weights('v1')
-    meta = validate_dataset(args.pairs, pairs, base)
+    meta = validate_dataset(pairs_path, pairs, base)
     if meta.get('mode') == 'pool':
         parser.error('Pool batches require frozen train/validation/test training; this CLI is pilot train/holdout only')
-    data = consistent(pairs, rows(args.labels), key)
+    data = consistent(pairs, rows(labels_path), key)
     train, held = split(data, args.holdout)
     learned = fit([design(p, w, base) for p, w in train], base, args.regularization)
     examples = [design(p, w, base) for p, w in held]
@@ -198,7 +506,7 @@ def main():
     for k in COEFS:
         print(f'{k}: {base[k]:.6g} -> {learned[k]:.6g} ({(learned[k] / base[k] - 1):+.1%})')
     learned['note'] = f'Bradley-Terry learned from {len(train)} consistent preference pairs; seed 42; lambda={args.regularization}; value anchor=1. Profile overrides unchanged.'
-    Path(args.out_weights).write_text(json.dumps(learned, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+    Path(out_weights).write_text(json.dumps(learned, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
 
 
 if __name__ == '__main__':

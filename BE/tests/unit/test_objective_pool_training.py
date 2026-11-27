@@ -1,0 +1,107 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from BE.app.services import objective
+from BE.ml.objective import train_bt
+from BE.ml.objective.gen_pairs import COEFS
+from BE.ml.objective.render_pairs import pair_hash
+
+
+def _pair(request_id, split, ride):
+    a = dict.fromkeys(objective.FEATURES, 0.)
+    b = dict.fromkeys(objective.FEATURES, 0.)
+    a['ride'] = ride
+    return {'id': request_id, 'split': split, 'trip': {}, 'fA': a, 'fB': b}
+
+
+def _chunk(folder, name, start, pairs):
+    key, labels = {}, []
+    for local, pair in enumerate(pairs, 1):
+        for attempt, side in ((1, 'base'), (2, 'perturbed')):
+            key[f'P{local}-{attempt}'] = {
+                'id': pair['id'], 'pair_sha256': pair_hash(pair), 'left': side}
+            labels.append({'pair': local, 'pass': attempt,
+                           'winner': 'left' if side == 'base' else 'right'})
+    (folder / 'keys').mkdir(exist_ok=True)
+    (folder / 'labels').mkdir(exist_ok=True)
+    (folder / 'keys' / f'{name}.md.key.json').write_text(json.dumps(key), encoding='utf-8')
+    (folder / 'labels' / f'{name}.labels.jsonl').write_text(
+        ''.join(json.dumps(row) + '\n' for row in labels), encoding='utf-8')
+    return {'name': name, 'global_pair_start': start, 'pairs': len(pairs)}
+
+
+def test_pool_chunk_offsets_and_pair_hashes(tmp_path):
+    pairs = [_pair('r1', 'train', 1.), _pair('r2', 'test', 2.)]
+    chunks = [_chunk(tmp_path, 'chunk01', 1, pairs[:1]),
+              _chunk(tmp_path, 'chunk02', 2, pairs[1:])]
+    (tmp_path / 'chunks.json').write_text(json.dumps(chunks), encoding='utf-8')
+
+    kept, votes = train_bt.load_pool_labels(tmp_path, pairs)
+    assert [(pair['id'], winner) for pair, winner in kept] == [('r1', 'base'), ('r2', 'base')]
+    assert set(votes) == {0, 1}  # chunk02's local P1 maps to global pair 2.
+    assert votes[1][1]['vote'] == votes[1][2]['vote'] == 'base'
+
+    (tmp_path / 'labels' / 'chunk02.labels.jsonl').unlink()
+    with pytest.raises(ValueError, match='Missing chunk labels'):
+        train_bt.load_pool_labels(tmp_path, pairs)
+    partial, _ = train_bt.load_pool_labels(tmp_path, pairs, allow_partial=True)
+    assert [pair['id'] for pair, _ in partial] == ['r1']
+
+
+def test_pool_freezing_uses_train_signal_and_explicit_freeze():
+    base = objective.weights('v1')
+    pairs = [_pair(f'r{i}', 'train', float(i)) for i in range(20)]
+    shares = train_bt.coefficient_signal(pairs, base)
+    assert shares['w_state'] == 0
+    frozen = train_bt.freeze_coefficients(shares, ('tau',))
+    assert 'w_state' in frozen and 'tau' in frozen
+    assert all(name in COEFS for name in frozen)
+
+
+def test_pool_fit_uses_train_only_and_validation_for_lambda(monkeypatch):
+    base = objective.weights('v1')
+    pairs = [_pair('train-id', 'train', 1.), _pair('validation-id', 'validation', 2.),
+             _pair('test-id', 'test', 900.)]
+    winners = ['base', 'base', 'perturbed']
+    expected_train = [train_bt.design(pairs[0], 'base', base)]
+    seen = []
+
+    def fake_fit(examples, weights, regularization, frozen=()):
+        seen.append((examples, regularization))
+        return dict(weights)
+
+    monkeypatch.setattr(train_bt, 'fit', fake_fit)
+    learned, selected, scores = train_bt.fit_pool(pairs, winners, base, frozen=('tau',))
+    assert len(seen) == len(train_bt.POOL_LAMBDAS) + 1
+    assert all(examples == expected_train for examples, _ in seen)
+    assert set(scores) == {str(value) for value in train_bt.POOL_LAMBDAS}
+    assert selected == train_bt.POOL_LAMBDAS[0]  # Equal validation loss: stable first choice.
+    assert learned == base
+
+
+def test_request_bootstrap_accuracy_interval_is_deterministic():
+    base = objective.weights('v1')
+    pairs = [_pair('r1', 'test', 1.), _pair('r1', 'test', 2.),
+             _pair('r2', 'test', 3.), _pair('r3', 'test', 4.)]
+    winners = ['base', 'perturbed', 'base', 'perturbed']
+    first = train_bt.bootstrap_accuracy_difference(pairs, winners, base, base, draws=200, seed=42)
+    second = train_bt.bootstrap_accuracy_difference(pairs, winners, base, base, draws=200, seed=42)
+    assert first == second
+    assert first['request_ids'] == 3
+    assert first['low'] == first['high'] == 0
+
+
+def test_pool_test_metrics_compare_predictions_with_actual_winner(monkeypatch):
+    base = objective.weights('v1')
+    pairs = [_pair('train-1', 'train', 5.), _pair('train-2', 'train', 8.),
+             _pair('validation-1', 'validation', 10.),
+             _pair('test-1', 'test', 12.), _pair('test-2', 'test', 15.)]
+    kept = [(pair, 'perturbed') for pair in pairs]
+    monkeypatch.setattr(train_bt, 'fit_pool', lambda *args, **kwargs: (dict(base), 1., {'1.0': 0.}))
+
+    _, report = train_bt.train_pool(kept, base)
+    assert report['test']['v1']['accuracy'] == 1
+    assert report['test']['learned']['accuracy'] == 1
+    assert report['test']['accuracy_difference_learned_minus_v1'] == 0

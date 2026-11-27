@@ -21,8 +21,9 @@ Chưa bật trọng số học được làm mặc định. Không thêm depende
   `objective-shown-v4-a2-pairs`, dataset schema 4. `rain` thay `fixed_cost` cũ;
   BT giữ `w_rain` ở v1 trong offset. `meal_far` chỉ đếm, không phạt; `wait` chỉ đo,
   giữ `w_wait=0` vì solver chưa tối ưu số hạng này. Vẫn học đúng 15 hệ số đã duyệt.
-- Trainer kiểm manifest hoàn tất, hash cặp, code/data/weights và provenance mỗi
-  cặp trước khi fit. Pilot schema 2/3 và dữ liệu human/gold khác schema bị từ chối;
+- Trainer kiểm manifest hoàn tất, hash cặp, code sinh cặp/data/weights và provenance
+  mỗi cặp trước khi fit (mã train không phải đầu vào sinh dữ liệu). Pilot schema 2/3
+  và dữ liệu human/gold khác schema bị từ chối;
   sinh lại theo baseline hiện tại, không điền feature thiếu bằng 0.
 - Trip context xuất đầy đủ, kể cả `avoid`, strict rules, giờ và thông tin xuất phát;
   judge thấy đúng yêu cầu đã dùng sinh lịch.
@@ -41,6 +42,15 @@ test quá nhỏ thì bổ sung request, không chuyển ID sau khi xem nhãn.
 Chỉ chọn lambda trên validation. Final test không dùng chọn lambda, rubric,
 feature, hoặc quyết định sửa model sau khi đã mở kết quả. Mọi bước tinh chỉnh
 sau đó cần bộ test mới chưa sử dụng.
+
+Pool batch: `train_bt.py --pool <batch_dir> <out_weights>` đọc manifest/split đã
+đóng băng, map nhãn P-local qua `chunks.json`, rồi kiểm id và pair hash với key.
+Thiếu chunk/nhãn là lỗi mặc định; `--allow-partial` chỉ dành cho batch đang chấm.
+Chỉ cặp có hai lượt đồng thuận, không tie mới vào BT. Hệ số có cột thiết kế khác
+0 ở dưới 5% cặp train (hoặc nêu trong `--freeze`) giữ nguyên v1. Fit train-only,
+chọn lambda theo validation log-loss; test chỉ báo accuracy/log-loss v1 và học,
+cùng CI 95% bootstrap 2,000 lần theo request ID, seed 42. Xuất weights và
+`train_report.json`; không cập nhật mặc định từ kết quả này.
 
 Kiểm tra dữ liệu cũ ngày 26/11: toàn bộ 259 dòng `eval_learned40.jsonl` thuộc
 259 held-out IDs, nên chỉ dùng đánh giá, không được cộng vào train. File
