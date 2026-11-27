@@ -48,6 +48,13 @@ def validate_dataset(path, pairs, base):
                 or pair.get('id') not in meta['request_ids']):
             raise ValueError('Pair provenance does not match its dataset manifest')
         design(pair, 'base', base)
+        if meta.get('mode') == 'pool':
+            from BE.ml.objective.pool_pairs import request_split
+            expected_split = request_split(pair['id'])
+            if (pair.get('split') != expected_split
+                    or meta.get('splits', {}).get(pair['id']) != expected_split
+                    or pair['id'] in meta.get('excluded_pilot_ids', [])):
+                raise ValueError('Pair split does not match frozen request assignment')
     return meta
 
 
@@ -180,7 +187,9 @@ def main():
     key = json.loads(Path(args.key or keys[0]).read_text(encoding='utf-8'))
     pairs = rows(args.pairs)
     base = objective.weights('v1')
-    validate_dataset(args.pairs, pairs, base)
+    meta = validate_dataset(args.pairs, pairs, base)
+    if meta.get('mode') == 'pool':
+        parser.error('Pool batches require frozen train/validation/test training; this CLI is pilot train/holdout only')
     data = consistent(pairs, rows(args.labels), key)
     train, held = split(data, args.holdout)
     learned = fit([design(p, w, base) for p, w in train], base, args.regularization)

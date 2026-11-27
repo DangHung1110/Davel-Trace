@@ -27,6 +27,9 @@ def analyze(path):
     base = objective.weights('v1')
     meta = validate_dataset(path, pairs, base)
     audit = load_audit(path, meta)
+    if meta.get('mode') == 'pool':
+        from BE.ml.objective.pool_pairs import coverage
+        return coverage(pairs, audit)
     features = {}
     for name in objective.FEATURES:
         values = [p[s].get(name, 0) for p in pairs for s in ('fA', 'fB')]

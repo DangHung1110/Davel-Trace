@@ -51,7 +51,7 @@ def records(data_dir, test_ids, count):
     return [found[k] for k in sorted(found)[:count]]
 
 
-def solve_plan(rec):
+def solve_plan(rec, pool_size=1):
     from BE.common import merged_into
     g = ev._G
     trip = {**rec['trip'], 'profile': rec['profile'], 'meals': True}
@@ -62,6 +62,7 @@ def solve_plan(rec):
     ranked = g['rank'].rank([g['by_id'][c['poi_id']] for c in found['candidates']],
                             {'budget': trip['budget']}, ctx)
     plan = g['profiles'].build_plan('balanced', trip, ranked, g['by_id'], g['cells'], ctx=ctx,
+                                   pool_size=pool_size,
                                    workers=1, timeout_s=60, deterministic_time=5, diagnose=False)
     return trip, plan
 
@@ -187,6 +188,16 @@ def manifest(repo, data, test_ids, todo, workers):
 
 
 def main():
+    if '--mode' in sys.argv:
+        index = sys.argv.index('--mode')
+        mode = sys.argv[index + 1]
+        del sys.argv[index:index + 2]
+        if mode == 'pool':
+            from BE.ml.objective.pool_pairs import run
+            run(*sys.argv[1:])
+            return
+        if mode != 'perturb':
+            raise ValueError('mode must be pool or perturb')
     repo, data, test_ids, out = map(os.path.abspath, sys.argv[1:5])
     count = int(sys.argv[5]) if len(sys.argv) > 5 else 40
     workers = int(sys.argv[6]) if len(sys.argv) > 6 else 1

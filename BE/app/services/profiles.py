@@ -1028,16 +1028,29 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
     if pool_size > 1 and out.get("pool"):
         built, dropped = [], 0
         for item in out["pool"]:
-            member = _assemble(item["activities"], out, trip, pois_by_id,
+            raw = item["activities"]
+            order = ([(a["poi_id"], b["poi_id"]) for a, b in zip(raw, raw[1:])]
+                     if spec is not None else [])
+            shown = _polished(raw, stubs_used, travel, trip, limits_used,
+                              order_prefs + order, pois_by_id, cells, ctx,
+                              j_of=_day_j if spec is not None else None)
+            member_out = {**out, "itinerary": {"activities": raw},
+                          "objective": item["objective"]}
+            member = _assemble(shown, member_out, trip, pois_by_id,
                                cells, ranked, tpl_name, limits, relaxed_step,
                                cafe_cap, ctx, prof, candidates, travel, scored=scored)
             if not member.get("passed"):
                 dropped += 1
                 continue
+            if spec is not None:
+                member["_context"].update(plan["_context"])
+                member["_features"] = _plan_features(
+                    member_out, member.get("activities") or [], stubs_used, travel,
+                    trip, spec, q, state_bands, state_scores, state_costs, limits_used)
             _add_lean_evidence(member, leans)
             member["profile"] = profile
             member["activity_match"] = _activity_match(
-                item["activities"], act_report, pois_by_id)
+                shown, act_report, pois_by_id)
             member["_objective"] = float(item.get("objective") or 0.0)
             built.append(member)
         plan["_pool_plans"] = built

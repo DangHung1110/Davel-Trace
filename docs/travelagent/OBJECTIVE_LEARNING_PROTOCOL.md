@@ -118,3 +118,23 @@ Dataset mới dùng schema 4, `objective-shown-v4-a2-pairs`,
 `a2_rule=all_restaurant_pairs`. Pilots schema 2/3, gồm `pilot_20261127_main_v3`,
 chỉ giữ lịch sử và bị trainer/analyzer từ chối; không tái dùng nhãn hoặc điền
 feature cũ. Smoke mới: `smoke_20261127_a2main/`.
+
+## 8. Batch 1 pool — 27/11/2026
+
+Task: `.claude_tasks/codex_task_batch1_pool.md`. Giữ mode perturb; `--mode pool`
+reuses pool enumeration của planner, tối đa 6 plan. Mỗi member cùng polish,
+gate và raw/shown feature với argmax; lọc shown J ≥ 95% best và mọi cặp stop-set
+Jaccard ≤0,8. Đây là một lời gọi pool, bên trong có các nogood solve sẵn có.
+
+Mọi request sau max pilot ID, loại test_ids; hash split mục 2 đóng trước khi giải.
+Tối đa 3 cặp/request: weighted derivative theo 15 hệ số (đúng food-tour overrides),
+chuẩn hóa bằng max abs diff mỗi hệ số trong request. Greedy chọn tổng normalized
+abs diff/(1+batch coverage count), chia (1+abs ΔJ_v1). Zero-signal bỏ. Chính sách
+chọn không xem nhãn; lưu raw features, weighted/normalized diff và ΔJ theo U.
+
+120 request, balanced, cap 40, deterministic_time 5, 2 process. Chunk tối đa 50
+cặp, số pair local bắt đầu lại mỗi chunk; chunks.json ánh xạ dòng toàn cục.
+Mỗi pass tự chứa đủ context và hai lịch, fresh session. Key ở keys/, phiếu gộp
+ở audit/. Không đưa key hoặc phiếu gộp cho judge. Không tạo nhãn trong batch.
+Trainer CLI pilot train/holdout từ chối batch pool để tránh ghi đè split chính thức;
+train/validation/test và chọn lambda vẫn là bước kế tiếp sau nhãn thật.
