@@ -353,3 +353,47 @@ def test_objective_training_refuses_old_or_nonfinite_features():
     pair['fA']['rain'] = float('nan')
     with pytest.raises(ValueError, match='nonfinite'):
         train_bt.design(pair, 'base', objective.weights('v1'))
+
+
+def test_wait_recompute_uses_shown_plans_without_mutating_any_batch_file():
+    pair = {'id': 'wait-recompute', 'trip': {
+                'start_time': '13:38', 'end_time': '21:00', 'meals': True,
+                'profile': {'party_type': 'couple', 'pace': 2}},
+            'A': {'stops': [
+                {'poi_id': 'museum', 'start': '13:38', 'end': '14:38'},
+                {'poi_id': 'dinner', 'start': '17:30', 'end': '19:00',
+                 'ride_min_from_prev': 10}]},
+            'B': {'stops': [
+                {'poi_id': 'museum', 'start': '16:18', 'end': '17:18'},
+                {'poi_id': 'dinner', 'start': '17:30', 'end': '19:00',
+                 'ride_min_from_prev': 10}]},
+            'fA': {'wait': 0.0}, 'fB': {'wait': 0.0}}
+    pois = {
+        'museum': {'poi_id': 'museum', 'cat': 'museum', 'name': 'Museum', 'visit_min': 60},
+        'dinner': {'poi_id': 'dinner', 'cat': 'restaurant', 'name': 'Dinner', 'visit_min': 90},
+    }
+    result = train_bt.recompute_wait_features([pair], pois)
+    assert result == {'pairs': 1, 'delta_wait_changed': 1}
+    assert pair['fA']['wait'] == 120
+    assert pair['fB']['wait'] == 0
+
+
+def test_wait_recompute_stops_when_a_shown_leg_is_missing():
+    pair = {'id': 'missing-leg', 'trip': {'start_time': '08:00', 'end_time': '18:00'},
+            'A': {'stops': [{'poi_id': 'museum', 'start': '09:00', 'end': '10:00'},
+                           {'poi_id': 'museum2', 'start': '11:00', 'end': '12:00'}]},
+            'B': {'stops': [{'poi_id': 'museum', 'start': '09:00', 'end': '10:00'},
+                           {'poi_id': 'museum2', 'start': '11:00', 'end': '12:00'}]},
+            'fA': {'wait': 0.0}, 'fB': {'wait': 0.0}}
+    pois = {pid: {'poi_id': pid, 'cat': 'museum', 'name': pid, 'visit_min': 60}
+            for pid in ('museum', 'museum2')}
+    import pytest
+    with pytest.raises(ValueError, match='invalid ride_min_from_prev'):
+        train_bt.recompute_wait_features([pair], pois)
+
+
+def test_wait_recompute_defaults_on_only_when_w_wait_is_learnable():
+    assert train_bt.resolve_recompute_wait(['w_wait']) is True
+    assert train_bt.resolve_recompute_wait(['tau']) is False
+    assert train_bt.resolve_recompute_wait(['w_wait'], False) is False
+    assert train_bt.resolve_recompute_wait([], True) is True

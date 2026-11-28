@@ -21,6 +21,16 @@ DOWNSTREAM_TOOLS = {'judge_pairs.py', 'train_bt.py', 'analyze_pairs.py', 'pool_p
 # These frozen pool batches were created with this recorded dispatcher revision;
 # current pool pair integrity is checked independently by pairs_sha256.
 FROZEN_POOL_DISPATCHERS = {'gen_pairs.py': {'8cc5bd7e1721c71c30491ce6284b98f79f1a0b9044177e48d176f31e35a23464'}}
+FROZEN_POOL_SOURCE_HASHES = {
+    'objective.py': {
+        '446afa7d24159a3eeff2245e9c0e5cac6a5712b3d334f1ac7fecb5d3579387d9',
+        'b134194c01f05ceff2ebfa13224eacfd54bb3df56f43068d9072eafcd3d58eba',
+    },
+    'optimizer.py': {
+        'b1751ad2af499b8720358aad65957e1eff2c6e8cd6e5bd56e4be1fac95c5d6c4',
+        'c2d7ec435f3666b93baf21219c51061960f1419314f756c712939f11d9b1a4ac',
+    },
+}
 
 
 def rows(path):
@@ -48,8 +58,9 @@ def validate_dataset(path, pairs, base):
             # Post-generation selection/judging/training tools cannot change the
             # frozen pair rows; pairs_sha256 still authenticates their exact contents.
             continue
-        if (meta.get('mode') in ('pool', 'ab')
-                and digest in FROZEN_POOL_DISPATCHERS.get(original.name, set())):
+        frozen_hashes = (FROZEN_POOL_DISPATCHERS.get(original.name, set())
+                         | FROZEN_POOL_SOURCE_HASHES.get(original.name, set()))
+        if meta.get('mode') in ('pool', 'ab') and digest in frozen_hashes:
             continue
         if original.is_relative_to(source_root):
             current = root / original.relative_to(source_root)
@@ -75,6 +86,65 @@ def validate_dataset(path, pairs, base):
                     or pair['id'] in meta.get('excluded_pilot_ids', [])):
                 raise ValueError('Pair split does not match frozen request assignment')
     return meta
+
+
+def recompute_wait_features(pairs, pois_by_id):
+    """Refresh shown-plan wait in memory; fail closed when a pair lacks provenance."""
+    from BE.app.services import templates
+    from BE.app.services.optimizer import poi_to_stub
+    from BE.common import deadline, to_min
+
+    changed = 0
+    for pair in pairs:
+        trip = pair.get('trip') or {}
+        profile = trip.get('profile') or {}
+        template = templates.select_template(profile) if profile else None
+        limits = (templates.template_constraints(template, trip) if template else
+                  templates.universal_constraints(trip))
+        rest = limits.get('rest_minutes') if limits.get('rest_after_lunch') else None
+        start_min = to_min(trip.get('start_time', '07:00'))
+        end_min = deadline(trip)
+        spec = objective.build_spec(trip, w=objective.weights('v1'), profile='balanced')
+        windows = objective.meal_windows(spec, start_min, end_min)
+        if any(not isinstance(pair.get(k), dict) or 'wait' not in pair[k]
+               for k in ('fA', 'fB')):
+            raise ValueError(f"Cannot recompute wait: missing stored feature vectors for {pair.get('id')}")
+        old_a, old_b = float(pair['fA']['wait']), float(pair['fB']['wait'])
+        if not math.isfinite(old_a) or not math.isfinite(old_b):
+            raise ValueError(f"Cannot recompute wait: nonfinite stored wait for {pair.get('id')}")
+        old_delta = old_a - old_b
+        updated = {}
+        for side in ('A', 'B'):
+            stops = (pair.get(side) or {}).get('stops')
+            if not isinstance(stops, list) or not stops:
+                raise ValueError(f"Cannot recompute wait: missing {side}.stops for {pair.get('id')}")
+            acts, stubs, travel = [], {}, {}
+            previous = None
+            for stop in stops:
+                pid = stop.get('poi_id')
+                poi = pois_by_id.get(pid)
+                if poi is None:
+                    raise ValueError(f"Cannot recompute wait: POI {pid!r} missing from snapshot for {pair.get('id')}")
+                if stop.get('start') is None or stop.get('end') is None:
+                    raise ValueError(f"Cannot recompute wait: missing shown start/end for {pair.get('id')}:{pid}")
+                acts.append({'poi_id': pid, 'start': stop['start'], 'end': stop['end']})
+                stubs[pid] = poi_to_stub(poi, trip, score=1.0)
+                if previous is not None:
+                    ride = stop.get('ride_min_from_prev')
+                    if not isinstance(ride, (int, float)) or not math.isfinite(ride) or ride < 0:
+                        raise ValueError(f"Cannot recompute wait: invalid ride_min_from_prev for {pair.get('id')}:{pid}")
+                    travel[(previous, pid)] = int(ride)
+                previous = pid
+            shown = objective.shown_acts(acts)
+            updated[side] = objective.idle_minutes(shown, stubs, travel, rest, windows)
+        new_delta = updated['A'] - updated['B']
+        changed += abs(old_delta - new_delta) > 1e-9
+        pair['fA']['wait'], pair['fB']['wait'] = updated['A'], updated['B']
+    return {'pairs': len(pairs), 'delta_wait_changed': changed}
+
+
+def resolve_recompute_wait(extra_coefs, requested=None):
+    return 'w_wait' in extra_coefs if requested is None else bool(requested)
 
 
 def consistent(pairs, labels, key):
@@ -503,7 +573,8 @@ def consistency_report(pairs, votes, kept):
     return result
 
 
-def load_pool_batches(batch_dirs, labels_dirs, allow_partial, base, allow_mixed_judges=False):
+def load_pool_batches(batch_dirs, labels_dirs, allow_partial, base, allow_mixed_judges=False,
+                      recompute_wait=False):
     if not batch_dirs or len(batch_dirs) != len(labels_dirs):
         raise ValueError('Supply one labels directory for each pool batch')
     pairs, kept, votes, manifests, label_models = [], [], {}, [], []
@@ -521,6 +592,11 @@ def load_pool_batches(batch_dirs, labels_dirs, allow_partial, base, allow_mixed_
                             if model != 'unknown'})
     if len(actual_models) > 1 and not allow_mixed_judges:
         raise ValueError(f'Pool batches mix judge models: {actual_models}')
+    _wait_pois = None
+    if recompute_wait:
+        from BE.eval.baselines import load_pois
+        snapshot = Path(__file__).resolve().parents[2] / 'data' / 'snapshots' / 'danang-v2'
+        _wait_pois = {poi['poi_id']: poi for poi in load_pois(snapshot)}
     seen_requests = set()
     for batch_dir, labels_dir in zip(batch_dirs, labels_dirs):
         folder = Path(batch_dir)
@@ -537,13 +613,20 @@ def load_pool_batches(batch_dirs, labels_dirs, allow_partial, base, allow_mixed_
         if any(pair.get('split') not in ('train', 'validation', 'test') for pair in batch_pairs):
             raise ValueError(f'Pool pair is missing its frozen split: {pair_path}')
         batch_kept, batch_votes = load_pool_labels(folder, batch_pairs, allow_partial, labels_dir)
+        wait_recompute = ({'enabled': True, **recompute_wait_features(batch_pairs, _wait_pois)}
+                          if recompute_wait else
+                          {'enabled': False, 'pairs': len(batch_pairs), 'delta_wait_changed': 0})
+        print(f"[train_bt] {folder.name}: Δwait changed "
+              f"{wait_recompute['delta_wait_changed']}/{wait_recompute['pairs']} pairs "
+              f"(recompute={'on' if recompute_wait else 'off'})", flush=True)
         offset = len(pairs)
         votes.update({offset + index: value for index, value in batch_votes.items()})
         pairs.extend(batch_pairs)
         kept.extend(batch_kept)
         manifests.append({'path': str(pair_path.resolve()),
                           'dataset_sha256': meta['dataset_sha256'],
-                          'request_ids': len(request_ids), 'pairs': len(batch_pairs)})
+                          'request_ids': len(request_ids), 'pairs': len(batch_pairs),
+                          'wait_recompute': wait_recompute})
     return pairs, kept, votes, manifests, label_models
 
 
@@ -821,24 +904,28 @@ def ablation_batches_main(batch_dirs, ablation_path, weights_path, labels_dirs=N
 
 
 def pool_main(batch_dir, out_weights, allow_partial=False, forced_freeze=(), labels_dir='labels',
-              allow_mixed_judges=False, extra_coefs=(), ablation_out=None):
+              allow_mixed_judges=False, extra_coefs=(), ablation_out=None,
+              recompute_wait=None):
     if ablation_out:
         return ablation_batches_main([batch_dir], ablation_out, out_weights,
                                      labels_dirs=[labels_dir], allow_mixed_judges=allow_mixed_judges)
     return pool_batches_main([batch_dir], out_weights, allow_partial, forced_freeze,
                              labels_dirs=[labels_dir], allow_mixed_judges=allow_mixed_judges,
-                             extra_coefs=extra_coefs)
+                             extra_coefs=extra_coefs, recompute_wait=recompute_wait)
 
 
 def pool_batches_main(batch_dirs, out_weights, allow_partial=False, forced_freeze=(), labels_dirs=None,
-                      allow_mixed_judges=False, extra_coefs=(), ablation_out=None):
+                      allow_mixed_judges=False, extra_coefs=(), ablation_out=None,
+                      recompute_wait=None):
     if ablation_out:
         return ablation_batches_main(batch_dirs, ablation_out, out_weights, labels_dirs,
                                      allow_mixed_judges)
     base = objective.weights('v1')
+    recompute_wait = resolve_recompute_wait(extra_coefs, recompute_wait)
     labels_dirs = labels_dirs or ['labels'] * len(batch_dirs)
     pairs, kept, votes, manifests, label_models = load_pool_batches(batch_dirs, labels_dirs,
-                                                                    allow_partial, base, allow_mixed_judges)
+                                                                    allow_partial, base, allow_mixed_judges,
+                                                                    recompute_wait)
     consistency = consistency_report(pairs, votes, kept)
     learned, fit_report = train_pool(kept, base, forced_freeze, extra_coefs)
     frozen = set(fit_report['frozen'])
@@ -880,7 +967,8 @@ def pool_batches_main(batch_dirs, out_weights, allow_partial=False, forced_freez
         'fitting': {k: fit_report[k] for k in ('train_pairs', 'validation_pairs', 'test_pairs',
                                                 'lambda', 'validation_log_loss', 'frozen', 'signal_share')},
         'coefficient_ratios': coefficient_report, 'test': fit_report['test'],
-        'weights_file': str(out_path.resolve()), 'allow_partial': allow_partial}
+        'weights_file': str(out_path.resolve()), 'allow_partial': allow_partial,
+        'wait_recompute_enabled': recompute_wait}
     report_path = out_path.with_name('train_report.json')
     report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
     print(json.dumps({'weights': str(out_path), 'report': str(report_path),
@@ -907,6 +995,12 @@ def main():
                         help='Allow labels from different actual judge models')
     parser.add_argument('--extra-coefs', nargs='+', default=[], metavar='COEFFICIENT',
                         help='Additional objective coefficients to learn (currently: w_wait)')
+    wait_group = parser.add_mutually_exclusive_group()
+    wait_group.add_argument('--recompute-wait', dest='recompute_wait', action='store_true', default=None,
+                            help='Recompute shown-plan wait in memory before fitting')
+    wait_group.add_argument('--no-recompute-wait', dest='recompute_wait', action='store_false',
+                            help='Use stored wait features (default when w_wait is not learnable)')
+    parser.set_defaults(recompute_wait=None)
     parser.add_argument('--ablation-out', help='Write frozen-split feature ablation JSON (pool-batches mode)')
     parser.add_argument('--freeze', nargs='*', default=[], metavar='COEFFICIENT',
                         help='Keep these coefficients at v1 in pool mode')
@@ -932,10 +1026,12 @@ def main():
             parser.error('Currently supported --extra-coefs: w_wait')
         if args.ablation_out and args.extra_coefs:
             parser.error('--extra-coefs is part of the ablation variants; omit it with --ablation-out')
+        if args.ablation_out and args.recompute_wait:
+            parser.error('--recompute-wait is for BT fitting, not feature ablation')
         try:
             pool_batches_main(args.pool_batches, args.out, args.allow_partial,
                               args.freeze, args.labels_dirs, args.allow_mixed_judges,
-                              args.extra_coefs, args.ablation_out)
+                              args.extra_coefs, args.ablation_out, args.recompute_wait)
         except (ValueError, FileNotFoundError, KeyError) as exc:
             parser.error(str(exc))
         return
@@ -951,7 +1047,8 @@ def main():
             parser.error('Currently supported --extra-coefs: w_wait')
         try:
             pool_main(args.pool[0], args.pool[1], args.allow_partial, args.freeze, args.labels_dir,
-                      args.allow_mixed_judges, args.extra_coefs, args.ablation_out)
+                      args.allow_mixed_judges, args.extra_coefs, args.ablation_out,
+                      args.recompute_wait)
         except (ValueError, FileNotFoundError, KeyError) as exc:
             parser.error(str(exc))
         return

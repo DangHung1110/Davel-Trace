@@ -58,6 +58,25 @@ def test_pool_chunk_offsets_and_pair_hashes(tmp_path):
     assert [pair['id'] for pair, _ in partial] == ['r1']
 
 
+def test_pool_loader_accepts_rechunked_chunk03_chunk04_offsets(tmp_path):
+    pairs = [_pair(f'r{i:02}', 'train', float(i)) for i in range(63)]
+    layouts = [('chunk01', 1, 50), ('chunk03', 51, 7), ('chunk04', 58, 6)]
+    chunks = []
+    (tmp_path / 'keys').mkdir()
+    for name, start, count in layouts:
+        key = {}
+        for local, pair in enumerate(pairs[start - 1:start - 1 + count], 1):
+            for attempt, side in ((1, 'base'), (2, 'perturbed')):
+                key[f'P{local}-{attempt}'] = {
+                    'id': pair['id'], 'pair_sha256': pair_hash(pair), 'left': side}
+        (tmp_path / 'keys' / f'{name}.md.key.json').write_text(json.dumps(key), encoding='utf-8')
+        chunks.append({'name': name, 'global_pair_start': start, 'pairs': count})
+    (tmp_path / 'chunks.json').write_text(json.dumps(chunks), encoding='utf-8')
+    kept, votes = train_bt.load_pool_labels(tmp_path, pairs, allow_partial=True)
+    assert kept == []
+    assert votes == {}
+
+
 def test_pool_freezing_uses_train_signal_and_explicit_freeze():
     base = objective.weights('v1')
     pairs = [_pair(f'r{i}', 'train', float(i)) for i in range(20)]
@@ -215,10 +234,10 @@ def test_pool_batches_cli_forwards_multiple_batch_directories(monkeypatch):
                                    '--out','weights.json','--labels-dirs','labels','labels_opus',
                                    '--allow-mixed-judges','--extra-coefs','w_wait'])
     monkeypatch.setattr(train_bt,'pool_batches_main',
-                        lambda batches, out, partial, frozen, dirs, mixed, extra, ablation:
+                        lambda batches, out, partial, frozen, dirs, mixed, extra, ablation, recompute:
                         seen.update(batches=batches,out=out,partial=partial,frozen=frozen,dirs=dirs,
-                                    mixed=mixed,extra=extra,ablation=ablation))
+                                    mixed=mixed,extra=extra,ablation=ablation,recompute=recompute))
     train_bt.main()
     assert seen=={'batches':['batch1','batch2'],'out':'weights.json','partial':False,
                   'frozen':[],'dirs':['labels','labels_opus'],'mixed':True,
-                  'extra':['w_wait'],'ablation':None}
+                  'extra':['w_wait'],'ablation':None,'recompute':None}
