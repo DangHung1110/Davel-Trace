@@ -27,11 +27,12 @@ def init(repo: str, config: str, model_dir: str):
     warnings.filterwarnings("ignore")
     from BE.eval import baselines as B
     from BE.common import load_matrix_cells
-    from BE.app.services import gate, profiles, rank, retrieval
+    from BE.app.services import gate, profiles, rank, retrieval, soft_rules
     snap = os.path.join("BE", "data", "snapshots", "danang-v2")
     pois = B.load_pois(snap)
     _G.update(profile_name=_G.get("profile_name"), pois=pois, by_id={p["poi_id"]: p for p in pois}, cells=load_matrix_cells(snap),
-              gate=gate, profiles=profiles, rank=rank, retrieval=retrieval, config=config)
+              gate=gate, profiles=profiles, rank=rank, retrieval=retrieval,
+              soft_rules=soft_rules, config=config)
 
 
 def solve(rec: dict) -> dict:
@@ -55,8 +56,36 @@ def solve(rec: dict) -> dict:
         itin = {"activities": [{"poi_id": p, "start": s, "end": e} for p, s, e in acts]}
         g = _G["gate"].report(itin, trip, _G["by_id"], _G["cells"])
         rep = {"passed": g["passed"], "failed": g["failed"], "soft_failed": g.get("soft_failed")}
+    features = ((plan.get("_features") or {}).get("shown") or {}).get("features") or {}
+    dinner_needed = _G["soft_rules"].covers_dinner(trip)
+    dinner_covered = dinner_needed and any(
+        _G["soft_rules"].poi_category(by_id.get(row[0])) == "restaurant"
+        and _G["soft_rules"].DINNER_REQUIRED[0] <= _G["profiles"].to_min(row[1])
+        < _G["soft_rules"].DINNER_REQUIRED[1]
+        for row in acts)
+    segments = {s["to_id"]: s["minutes"] for s in plan.get("segments") or []}
+    judge_stops = []
+    for activity in plan.get("activities") or []:
+        pid = activity["poi_id"]
+        poi = by_id.get(pid) or {}
+        judge_stops.append({
+            "poi_id": pid, "start": activity.get("start"), "end": activity.get("end"),
+            "name": poi.get("name_vi") or poi.get("name") or poi.get("name_en") or pid,
+            "category": _G["soft_rules"].poi_category(poi),
+            "zone": poi.get("zone") or poi.get("zone_id") or "",
+            "ride_min_from_prev": segments.get(pid, 0),
+            "fee": poi.get("fee_per_person") or poi.get("fee") or 0,
+        })
+    judge_plan = {"stops": judge_stops, "rest": (plan.get("template") or {}).get("rest_block"),
+                  "totals": {key: plan.get(key) for key in
+                             ("total_cost", "total_km", "total_min", "travel_min", "preference")}}
     return {"id": rec["id"], "config": _G["config"], "trip": trip, "teacher": rec["solution"],
             "teacher_elapsed": rec["elapsed_s"], "solution": acts, "gate": rep,
+            "features": features, "stops": len(acts),
+            "restaurants": sum(1 for row in acts
+                               if _G["soft_rules"].poi_category(by_id.get(row[0])) == "restaurant"),
+            "evening_day": dinner_needed, "dinner_covered": bool(dinner_covered),
+            "judge_plan": judge_plan,
             "pool": len((plan.get("_context") or {}).get("pois") or []),
             "elapsed": round(time.time() - t0, 2)}
 
