@@ -57,6 +57,23 @@ def solve(rec: dict) -> dict:
         g = _G["gate"].report(itin, trip, _G["by_id"], _G["cells"])
         rep = {"passed": g["passed"], "failed": g["failed"], "soft_failed": g.get("soft_failed")}
     features = ((plan.get("_features") or {}).get("shown") or {}).get("features") or {}
+    from BE.app.services import objective
+    ctx = plan.get("_context") or {}
+    gaps_over_60 = 0
+    if ctx.get("trip") and ctx.get("pois") is not None and ctx.get("travel") is not None:
+        shown = objective.shown_acts(plan.get("activities") or [])
+        from BE.app.services.optimizer import poi_to_stub
+        from BE.common import to_min
+        trip_ctx = ctx["trip"]
+        stubs = {p["poi_id"]: poi_to_stub(p, trip_ctx) for p in ctx["pois"]}
+        spec = objective.build_spec(trip_ctx)
+        start_min = to_min(trip_ctx.get("start_time", "07:00"))
+        end_min = to_min(trip_ctx.get("end_time", "20:00"))
+        windows = objective.meal_windows(spec, start_min, end_min)
+        gaps_over_60 = sum(
+            objective.idle_minutes([a, b], stubs, ctx["travel"],
+                                   ((plan.get("template") or {}).get("rest_block") or {}).get("minutes"), windows) > 60
+            for a, b in zip(shown, shown[1:]))
     dinner_needed = _G["soft_rules"].covers_dinner(trip)
     dinner_covered = dinner_needed and any(
         _G["soft_rules"].poi_category(by_id.get(row[0])) == "restaurant"
@@ -91,6 +108,7 @@ def solve(rec: dict) -> dict:
             "pace": ((trip.get("profile") or {}).get("pace") or
                      (trip.get("profile") or {}).get("tempo")),
             "midday_break_min": int(((plan.get("template") or {}).get("rest_block") or {}).get("minutes") or 0),
+            "gaps_over_60": gaps_over_60,
             "evening_day": dinner_needed, "dinner_covered": bool(dinner_covered),
             "judge_plan": judge_plan,
             "pool": len((plan.get("_context") or {}).get("pois") or []),
