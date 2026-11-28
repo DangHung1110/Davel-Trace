@@ -206,6 +206,8 @@ def _moment(value) -> tuple[date | None, time | None]:
         if clock.tzinfo is not None:
             clock = datetime.combine(date(2000, 1, 1), clock).astimezone(LOCAL_TZ).time()
         return None, clock.replace(tzinfo=None)
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"  # Python 3.10 fromisoformat lacks the ISO-8601 Z suffix.
     try:
         moment = datetime.fromisoformat(text)
     except ValueError:
