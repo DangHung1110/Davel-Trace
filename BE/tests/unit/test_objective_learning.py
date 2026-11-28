@@ -304,6 +304,20 @@ def test_objective_dataset_rejects_stale_or_mixed_provenance(tmp_path):
     sidecar.write_text(json.dumps(meta), encoding='utf-8')
     base = objective.weights('v1')
     assert train_bt.validate_dataset(path, [pair], base)['complete']
+    from BE.ml.objective.pool_pairs import request_split
+    pair['split'] = request_split(pair['id'])
+    meta.update(mode='ab', splits={pair['id']: pair['split']})
+    path.write_text(json.dumps(pair) + '\n', encoding='utf-8')
+    meta['pairs_sha256'] = gen_pairs.file_hash(path)
+    sidecar.write_text(json.dumps(meta), encoding='utf-8')
+    assert train_bt.validate_dataset(path, [pair], base)['mode'] == 'ab'
+    pair['split'] = 'test' if pair['split'] != 'test' else 'train'
+    with pytest.raises(ValueError, match='split'):
+        train_bt.validate_dataset(path, [pair], base)
+    pair['split'] = request_split(pair['id'])
+    path.write_text(json.dumps(pair) + '\n', encoding='utf-8')
+    meta['pairs_sha256'] = gen_pairs.file_hash(path)
+    sidecar.write_text(json.dumps(meta), encoding='utf-8')
     from BE.ml.objective.analyze_pairs import analyze
     audit_path = Path(str(path) + '.audit.jsonl')
     audit_path.write_text('{}\n', encoding='utf-8')

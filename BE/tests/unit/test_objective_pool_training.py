@@ -135,7 +135,7 @@ def test_multi_batch_loader_concatenates_and_rejects_repeated_requests(tmp_path,
         all_pairs.append(pair)
     ids={str(folder): [pair['id']] for folder,pair in zip(batch_dirs,all_pairs)}
     monkeypatch.setattr(train_bt,'validate_dataset',
-                        lambda path, pairs, base: {'mode':'pool',
+                        lambda path, pairs, base: {'mode':'ab' if Path(path).parent.name == 'batch2' else 'pool',
                             'request_ids':ids[str(Path(path).parent)],
                             'dataset_sha256':'synthetic'})
 

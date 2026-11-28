@@ -84,6 +84,13 @@ def solve(rec: dict) -> dict:
             "features": features, "stops": len(acts),
             "restaurants": sum(1 for row in acts
                                if _G["soft_rules"].poi_category(by_id.get(row[0])) == "restaurant"),
+            "museums": sum(1 for row in acts
+                           if _G["soft_rules"].poi_category(by_id.get(row[0])) == "museum"),
+            "cafes": sum(1 for row in acts
+                         if _G["soft_rules"].poi_category(by_id.get(row[0])) == "cafe"),
+            "pace": ((trip.get("profile") or {}).get("pace") or
+                     (trip.get("profile") or {}).get("tempo")),
+            "midday_break_min": int(((plan.get("template") or {}).get("rest_block") or {}).get("minutes") or 0),
             "evening_day": dinner_needed, "dinner_covered": bool(dinner_covered),
             "judge_plan": judge_plan,
             "pool": len((plan.get("_context") or {}).get("pois") or []),

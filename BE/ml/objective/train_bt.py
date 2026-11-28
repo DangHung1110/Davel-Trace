@@ -48,7 +48,7 @@ def validate_dataset(path, pairs, base):
             # Post-generation selection/judging/training tools cannot change the
             # frozen pair rows; pairs_sha256 still authenticates their exact contents.
             continue
-        if (meta.get('mode') == 'pool'
+        if (meta.get('mode') in ('pool', 'ab')
                 and digest in FROZEN_POOL_DISPATCHERS.get(original.name, set())):
             continue
         if original.is_relative_to(source_root):
@@ -67,7 +67,7 @@ def validate_dataset(path, pairs, base):
                 or pair.get('id') not in meta['request_ids']):
             raise ValueError('Pair provenance does not match its dataset manifest')
         design(pair, 'base', base)
-        if meta.get('mode') == 'pool':
+        if meta.get('mode') in ('pool', 'ab'):
             from BE.ml.objective.pool_pairs import request_split
             expected_split = request_split(pair['id'])
             if (pair.get('split') != expected_split
@@ -527,8 +527,8 @@ def load_pool_batches(batch_dirs, labels_dirs, allow_partial, base, allow_mixed_
         pair_path = folder / 'pairs.jsonl'
         batch_pairs = rows(pair_path)
         meta = validate_dataset(pair_path, batch_pairs, base)
-        if meta.get('mode') != 'pool':
-            raise ValueError(f'Not a pool dataset: {pair_path}')
+        if meta.get('mode') not in ('pool', 'ab'):
+            raise ValueError(f'Not a pool/ab dataset: {pair_path}')
         request_ids = set(meta.get('request_ids', []))
         repeated = seen_requests & request_ids
         if repeated:
@@ -971,7 +971,7 @@ def main():
     pairs = rows(pairs_path)
     base = objective.weights('v1')
     meta = validate_dataset(pairs_path, pairs, base)
-    if meta.get('mode') == 'pool':
+    if meta.get('mode') in ('pool', 'ab'):
         parser.error('Pool batches require frozen train/validation/test training; this CLI is pilot train/holdout only')
     data = consistent(pairs, rows(labels_path), key)
     train, held = split(data, args.holdout)
