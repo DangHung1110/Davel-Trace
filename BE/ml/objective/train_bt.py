@@ -110,7 +110,7 @@ def consistent(pairs, labels, key):
     return kept
 
 
-def design(pair, winner, base):
+def design(pair, winner, base, coefs=COEFS):
     # Taking objective_value differences keeps food-tour and profile overrides exact.
     for side in ('fA', 'fB'):
         if (set(pair[side]) != set(objective.FEATURES)
@@ -120,11 +120,11 @@ def design(pair, winner, base):
     delta = {k: pair['fA'][k] - pair['fB'][k] for k in objective.FEATURES}
     baseline = objective.objective_value(delta, spec)
     x = []
-    for name in COEFS:
+    for name in coefs:
         from dataclasses import replace
-        bumped = replace(spec, w={**spec.w, name: spec.w[name] + 1})
+        bumped = replace(spec, w={**spec.w, name: spec.w.get(name, 0.0) + 1})
         x.append(objective.objective_value(delta, bumped) - baseline)
-    offset = baseline - sum(base[k] * v for k, v in zip(COEFS, x))
+    offset = baseline - sum(base.get(k, 0.0) * v for k, v in zip(coefs, x))
     sign = 1 if winner == 'base' else -1
     return sign * offset, [sign * v for v in x]
 
@@ -182,6 +182,94 @@ def fit(examples, base, regularization=1.0, frozen=()):
                        for k, r, c in zip(COEFS, ratios, values)}}
 
 
+def _typical_scales(examples, names):
+    scales = {}
+    for i, name in enumerate(names):
+        values = sorted(abs(row[1][i]) for row in examples if abs(row[1][i]) > 1e-10)
+        if not values:
+            scales[name] = 1.0
+        elif len(values) % 2:
+            scales[name] = values[len(values) // 2]
+        else:
+            scales[name] = (values[len(values) // 2 - 1] + values[len(values) // 2]) / 2
+    return scales
+
+
+def fit_augmented(examples, base, objective_coefs, regularization=1.0, frozen=(),
+                  free_coefs=(), scales=None):
+    """Fit nonzero weights as ratios; zero-baseline and diagnostic terms additively."""
+    if not examples:
+        raise ValueError('No consistent training pairs')
+    objective_coefs, free_coefs = tuple(objective_coefs), tuple(free_coefs)
+    names = objective_coefs + free_coefs
+    if len(set(names)) != len(names):
+        raise ValueError('Coefficient names must be unique')
+    frozen = set(frozen)
+    if frozen - set(objective_coefs):
+        raise ValueError(f'Unknown frozen coefficients: {sorted(frozen - set(objective_coefs))}')
+    scales = dict(scales or _typical_scales(examples, names))
+    centers, factors, bounds = [], [], []
+    for name in names:
+        value = float(base.get(name, 0.0))
+        additive = name in free_coefs or value == 0
+        scale = float(scales.get(name, 1.0)) if additive else 1.0
+        if not math.isfinite(scale) or scale <= 0:
+            raise ValueError(f'Invalid feature scale for {name}')
+        centers.append(0.0 if additive else 1.0)
+        factors.append((1.0 / scale if additive else value)
+                       if name not in frozen else 0.0)
+        bounds.append((None, None) if name in free_coefs else (0.0, None))
+    params = list(centers)
+
+    def loss_gradient(values):
+        loss = regularization * sum((v - c) ** 2 for v, c in zip(values, centers))
+        grad = [2 * regularization * (v - c) for v, c in zip(values, centers)]
+        for offset, x in examples:
+            terms = [f * v for f, v in zip(factors, x)]
+            z = offset + sum(v * t for v, t in zip(values, terms))
+            loss += max(0.0, -z) + math.log1p(math.exp(-abs(z)))
+            p = math.exp(-abs(z))
+            wrong = p / (1 + p) if z >= 0 else 1 / (1 + p)
+            grad = [g - wrong * term for g, term in zip(grad, terms)]
+        return loss, grad
+
+    try:
+        from scipy.optimize import minimize
+    except ImportError:
+        minimize = None
+    if minimize and params:
+        result = minimize(loss_gradient, params, jac=True, method='L-BFGS-B', bounds=bounds,
+                          options={'maxiter': 2000})
+        if not result.success:
+            raise RuntimeError(result.message)
+        params = list(result.x)
+    elif params:
+        for _ in range(5000):
+            loss, grad = loss_gradient(params)
+            step = 1.0
+            for _ in range(60):
+                trial = [v - step * g for v, g in zip(params, grad)]
+                trial = [max(0.0, v) if bound[0] == 0 else v
+                         for v, bound in zip(trial, bounds)]
+                if loss_gradient(trial)[0] <= loss:
+                    break
+                step *= .5
+            if max(abs(a - b) for a, b in zip(trial, params)) < 1e-9:
+                break
+            params = trial
+    weights = dict(base)
+    free = {}
+    for i, name in enumerate(names):
+        if name in free_coefs:
+            free[name] = float(params[i] / scales[name])
+        else:
+            value = float(base.get(name, 0.0))
+            weights[name] = (value if name in frozen else
+                             float(params[i] / scales[name]) if value == 0 else
+                             max(0.0, float(params[i] * value)))
+    return {'weights': weights, 'free': free, 'scales': scales}
+
+
 def split(data, holdout):
     ids = sorted({pair['id'] for pair, _ in data})
     if len(ids) < 2:
@@ -191,18 +279,18 @@ def split(data, holdout):
     return ([p for p in data if p[0]['id'] not in held], [p for p in data if p[0]['id'] in held])
 
 
-def accuracy(examples, weights):
+def accuracy(examples, weights, coefs=COEFS):
     if not examples:
         raise ValueError('Cannot compute accuracy without examples')
-    return sum(offset + sum(weights[k] * v for k, v in zip(COEFS, x)) > 0
+    return sum(offset + sum(weights.get(k, 0.0) * v for k, v in zip(coefs, x)) > 0
                for offset, x in examples) / len(examples)
 
 
-def _pair_logloss(pairs, winners, weights, base):
+def _pair_logloss(pairs, winners, weights, base, coefs=COEFS):
     losses = []
     for pair, winner in zip(pairs, winners):
-        offset, x = design(pair, 'base', base)
-        score = offset + sum(weights[k] * v for k, v in zip(COEFS, x))
+        offset, x = design(pair, 'base', base, coefs)
+        score = offset + sum(weights.get(k, 0.0) * v for k, v in zip(coefs, x))
         signed = score if winner == 'base' else -score
         losses.append(max(0., -signed) + math.log1p(math.exp(-abs(signed))))
     if not losses:
@@ -210,23 +298,23 @@ def _pair_logloss(pairs, winners, weights, base):
     return sum(losses) / len(losses)
 
 
-def coefficient_signal(pairs, base):
+def coefficient_signal(pairs, base, coefs=COEFS):
     if not pairs:
         raise ValueError('Cannot measure coefficient signal without training pairs')
-    designs = [design(pair, 'base', base)[1] for pair in pairs]
+    designs = [design(pair, 'base', base, coefs)[1] for pair in pairs]
     return {name: sum(abs(row[i]) > 1e-8 for row in designs) / len(designs)
-            for i, name in enumerate(COEFS)}
+            for i, name in enumerate(coefs)}
 
 
-def freeze_coefficients(shares, forced=()):
+def freeze_coefficients(shares, forced=(), allowed=COEFS):
     forced = set(forced)
-    unknown = forced - set(COEFS)
+    unknown = forced - set(allowed)
     if unknown:
         raise ValueError(f'Unknown frozen coefficients: {sorted(unknown)}')
     return {k for k, share in shares.items() if share < .05} | forced
 
 
-def fit_pool(pairs, winners, base, frozen=(), lambdas=POOL_LAMBDAS):
+def fit_pool(pairs, winners, base, frozen=(), lambdas=POOL_LAMBDAS, extra_coefs=()):
     """Select lambda on validation, fitting each candidate on train pairs only."""
     if len(pairs) != len(winners):
         raise ValueError('Pool pairs and winners must have the same length')
@@ -234,15 +322,24 @@ def fit_pool(pairs, winners, base, frozen=(), lambdas=POOL_LAMBDAS):
     validation = [(p, w) for p, w in zip(pairs, winners) if p['split'] == 'validation']
     if not train or not validation:
         raise ValueError('Consistent train and validation pairs are both required')
-    train_examples = [design(p, w, base) for p, w in train]
+    coefs = tuple(COEFS) + tuple(extra_coefs)
+    if set(extra_coefs) - {'w_wait'}:
+        raise ValueError(f'Unsupported extra coefficients: {sorted(set(extra_coefs) - {"w_wait"})}')
+    train_examples = [design(p, w, base, coefs) for p, w in train]
     validation_pairs, validation_winners = zip(*validation)
     scores = {}
     for regularization in lambdas:
-        candidate = fit(train_examples, base, regularization, frozen=frozen)
+        candidate = (fit(train_examples, base, regularization, frozen=frozen)
+                     if not extra_coefs else
+                     fit_augmented(train_examples, base, coefs, regularization,
+                                   frozen=frozen)['weights'])
         scores[str(regularization)] = _pair_logloss(validation_pairs, validation_winners,
-                                                    candidate, base)
+                                                    candidate, base, coefs)
     best_lambda = min(lambdas, key=lambda value: scores[str(value)])
-    learned = fit(train_examples, base, best_lambda, frozen=frozen)
+    learned = (fit(train_examples, base, best_lambda, frozen=frozen)
+               if not extra_coefs else
+               fit_augmented(train_examples, base, coefs, best_lambda,
+                             frozen=frozen)['weights'])
     return learned, best_lambda, scores
 
 
@@ -254,7 +351,8 @@ def _percentile(sorted_values, fraction):
     return sorted_values[lower] * (1 - weight) + sorted_values[upper] * weight
 
 
-def bootstrap_accuracy_difference(pairs, winners, base, learned, draws=2000, seed=42):
+def bootstrap_accuracy_difference(pairs, winners, base, learned, draws=2000, seed=42,
+                                  coefs=COEFS):
     """Percentile CI for learned-minus-v1 accuracy, resampling request clusters."""
     if len(pairs) != len(winners) or not pairs or draws < 1:
         raise ValueError('Bootstrap requires paired test data and positive draws')
@@ -269,11 +367,11 @@ def bootstrap_accuracy_difference(pairs, winners, base, learned, draws=2000, see
         rows_ = [item for request_id in sampled_ids for item in grouped[request_id]]
         base_correct = learned_correct = 0
         for pair, winner in rows_:
-            offset, x = design(pair, 'base', base)
+            offset, x = design(pair, 'base', base, coefs)
             target = winner == 'base'
-            base_correct += ((offset + sum(base[k] * v for k, v in zip(COEFS, x)) > 0)
+            base_correct += ((offset + sum(base.get(k, 0.0) * v for k, v in zip(coefs, x)) > 0)
                              == target)
-            learned_correct += ((offset + sum(learned[k] * v for k, v in zip(COEFS, x)) > 0)
+            learned_correct += ((offset + sum(learned.get(k, 0.0) * v for k, v in zip(coefs, x)) > 0)
                                 == target)
         return (learned_correct - base_correct) / len(rows_)
 
@@ -449,24 +547,29 @@ def load_pool_batches(batch_dirs, labels_dirs, allow_partial, base, allow_mixed_
     return pairs, kept, votes, manifests, label_models
 
 
-def train_pool(kept, base, forced_freeze=()):
+def train_pool(kept, base, forced_freeze=(), extra_coefs=()):
     train = [(p, w) for p, w in kept if p['split'] == 'train']
     validation = [(p, w) for p, w in kept if p['split'] == 'validation']
     test = [(p, w) for p, w in kept if p['split'] == 'test']
     if not train or not validation or not test:
         raise ValueError('Consistent train, validation and test pairs are all required')
-    shares = coefficient_signal([p for p, _ in train], base)
-    frozen = freeze_coefficients(shares, forced_freeze)
+    coefs = tuple(COEFS) + tuple(extra_coefs)
+    if set(extra_coefs) - {'w_wait'}:
+        raise ValueError(f'Unsupported extra coefficients: {sorted(set(extra_coefs) - {"w_wait"})}')
+    shares = coefficient_signal([p for p, _ in train], base, coefs)
+    frozen = freeze_coefficients(shares, forced_freeze, allowed=coefs)
     learned, best_lambda, validation_scores = fit_pool(
-        [p for p, _ in kept], [w for _, w in kept], base, frozen=frozen)
+        [p for p, _ in kept], [w for _, w in kept], base, frozen=frozen,
+        extra_coefs=extra_coefs)
     test_pairs, test_winners = zip(*test)
-    test_examples = [design(p, winner, base) for p, winner in test]
-    base_metrics = {'accuracy': accuracy(test_examples, base),
-                    'log_loss': _pair_logloss(test_pairs, test_winners, base, base)}
-    learned_metrics = {'accuracy': accuracy(test_examples, learned),
-                       'log_loss': _pair_logloss(test_pairs, test_winners, learned, base)}
-    bootstrap = bootstrap_accuracy_difference(test_pairs, test_winners, base, learned)
+    test_examples = [design(p, winner, base, coefs) for p, winner in test]
+    base_metrics = {'accuracy': accuracy(test_examples, base, coefs),
+                    'log_loss': _pair_logloss(test_pairs, test_winners, base, base, coefs)}
+    learned_metrics = {'accuracy': accuracy(test_examples, learned, coefs),
+                       'log_loss': _pair_logloss(test_pairs, test_winners, learned, base, coefs)}
+    bootstrap = bootstrap_accuracy_difference(test_pairs, test_winners, base, learned, coefs=coefs)
     return learned, {'lambda': best_lambda, 'validation_log_loss': validation_scores,
+                     'learnable_coefs': list(coefs),
                      'frozen': sorted(frozen), 'signal_share': shares,
                      'train_pairs': len(train), 'validation_pairs': len(validation),
                      'test_pairs': len(test), 'test': {'v1': base_metrics,
@@ -475,23 +578,273 @@ def train_pool(kept, base, forced_freeze=()):
                          'bootstrap_95_ci': bootstrap}}
 
 
+DIAGNOSTIC_FEATURES = ('fee', 'end_slack', 'meals', 'stops')
+DIAGNOSTIC_SCALE = {'fee': 100_000.0, 'end_slack': 1.0, 'meals': 1.0, 'stops': 1.0}
+
+
+def _clock_minutes(value):
+    hour, minute = (int(part) for part in value.split(':', 1))
+    return hour * 60 + minute
+
+
+def diagnostic_values(pair, side):
+    plan = pair[side]
+    totals = plan['totals']
+    stops = plan.get('stops') or []
+    end = _clock_minutes(pair['trip']['end_time'])
+    last_end = _clock_minutes(stops[-1]['end']) if stops else _clock_minutes(pair['trip']['start_time'])
+    return {'fee': float(totals['fee_per_person']) / DIAGNOSTIC_SCALE['fee'],
+            'end_slack': float(end - last_end),
+            'meals': float(totals['meals']),
+            'stops': float(totals['stops'])}
+
+
+def diagnostic_design(pair, winner):
+    a, b = diagnostic_values(pair, 'A'), diagnostic_values(pair, 'B')
+    sign = 1 if winner == 'base' else -1
+    return [sign * (a[name] - b[name]) for name in DIAGNOSTIC_FEATURES]
+
+
+def sign_agreement(kept):
+    checks = {'less_waiting': 0, 'less_riding': 0, 'lower_fee': 0, 'more_meals': 0}
+    for pair, winner in kept:
+        chosen, other = ('A', 'B') if winner == 'base' else ('B', 'A')
+        chosen_totals, other_totals = pair[chosen]['totals'], pair[other]['totals']
+        chosen_ride = chosen_totals['ride_min'] + chosen_totals.get('return_ride_min', 0)
+        other_ride = other_totals['ride_min'] + other_totals.get('return_ride_min', 0)
+        checks['less_waiting'] += pair['f' + chosen]['wait'] < pair['f' + other]['wait']
+        checks['less_riding'] += chosen_ride < other_ride
+        checks['lower_fee'] += chosen_totals['fee_per_person'] < other_totals['fee_per_person']
+        checks['more_meals'] += chosen_totals['meals'] > other_totals['meals']
+    return {'decisive_consistent_pairs': len(kept),
+            'shares': {name: count / max(1, len(kept)) for name, count in checks.items()},
+            'counts': checks}
+
+
+def value_only_design(pair, winner, base):
+    w = dict(base)
+    for name in COEFS:
+        w[name] = 0.0
+    for name in ('w_rain', 'w_wait', 'meal_crowd_food_tour', 'dup_market_food_tour'):
+        if name in w:
+            w[name] = 0.0
+    spec = objective.build_spec(pair['trip'], w=w, profile='balanced')
+    delta = {k: pair['fA'][k] - pair['fB'][k] for k in objective.FEATURES}
+    offset = objective.objective_value(delta, spec)
+    sign = 1 if winner == 'base' else -1
+    return sign * offset, [sign * value for value in diagnostic_design(pair, 'base')]
+
+
+def _augmented_score(example, model, objective_coefs, free_coefs):
+    offset, x = example
+    names = tuple(objective_coefs) + tuple(free_coefs)
+    coefs = [model['weights'].get(k, 0.0) for k in objective_coefs]
+    coefs += [model['free'].get(k, 0.0) for k in free_coefs]
+    return offset + sum(w * v for w, v in zip(coefs, x))
+
+
+def fit_augmented_pool(kept, base, design_fn, objective_coefs, free_coefs=(), frozen=(),
+                       lambdas=POOL_LAMBDAS):
+    train = [(p, w) for p, w in kept if p['split'] == 'train']
+    validation = [(p, w) for p, w in kept if p['split'] == 'validation']
+    if not train or not validation:
+        raise ValueError('Consistent train and validation pairs are both required')
+    train_examples = [design_fn(p, w) for p, w in train]
+    scores = {}
+    for regularization in lambdas:
+        model = fit_augmented(train_examples, base, objective_coefs, regularization,
+                              frozen=frozen, free_coefs=free_coefs)
+        losses = []
+        for pair, winner in validation:
+            signed = _augmented_score(design_fn(pair, winner), model, objective_coefs, free_coefs)
+            losses.append(max(0.0, -signed) + math.log1p(math.exp(-abs(signed))))
+        scores[str(regularization)] = sum(losses) / len(losses)
+    best = min(lambdas, key=lambda value: scores[str(value)])
+    return (fit_augmented(train_examples, base, objective_coefs, best, frozen=frozen,
+                          free_coefs=free_coefs), best, scores)
+
+
+def _evaluate_ablation(kept, base, model, design_fn, objective_coefs, free_coefs=(), draws=2000):
+    test = [(p, w) for p, w in kept if p['split'] == 'test']
+    if not test:
+        raise ValueError('Ablation requires frozen test pairs')
+    by_request = {}
+    v1_scores, model_scores = [], []
+    for pair, winner in test:
+        example = design_fn(pair, winner)
+        score = _augmented_score(example, model, objective_coefs, free_coefs)
+        offset, x = design(pair, winner, base)
+        baseline = offset + sum(base[k] * v for k, v in zip(COEFS, x))
+        model_scores.append(score); v1_scores.append(baseline)
+        by_request.setdefault(pair['id'], []).append((baseline > 0, score > 0))
+    def metrics(scores):
+        return {'accuracy': sum(value > 0 for value in scores) / len(scores),
+                'log_loss': sum(max(0.0, -v) + math.log1p(math.exp(-abs(v)))
+                                for v in scores) / len(scores)}
+    rng = random.Random(42); ids = sorted(by_request); differences = []
+    if len(ids) < 2:
+        raise ValueError('Request bootstrap needs at least two test request IDs')
+    for _ in range(draws):
+        rows_ = [row for request_id in (rng.choice(ids) for _ in ids)
+                 for row in by_request[request_id]]
+        differences.append((sum(model_ok for _, model_ok in rows_)
+                            - sum(v1_ok for v1_ok, _ in rows_)) / len(rows_))
+    differences.sort()
+    return {'v1': metrics(v1_scores), 'model': metrics(model_scores),
+            'accuracy_difference_learned_minus_v1': metrics(model_scores)['accuracy'] - metrics(v1_scores)['accuracy'],
+            'bootstrap_95_ci': {'draws': draws, 'seed': 42, 'request_ids': len(ids),
+                                'low': _percentile(differences, .025),
+                                'high': _percentile(differences, .975)}}
+
+
+def _bootstrap_diagnostic_coefficients(kept, base, design_fn, objective_coefs,
+                                        free_coefs, frozen, regularization, draws=500):
+    grouped = {}
+    for pair, winner in kept:
+        if pair['split'] == 'train':
+            grouped.setdefault(pair['id'], []).append((pair, winner))
+    ids = sorted(grouped)
+    rng = random.Random(42)
+    samples = {name: [] for name in free_coefs}
+    for _ in range(draws):
+        sample = [row for request_id in (rng.choice(ids) for _ in ids)
+                  for row in grouped[request_id]]
+        examples = [design_fn(pair, winner) for pair, winner in sample]
+        model = fit_augmented(examples, base, objective_coefs, regularization,
+                              frozen=frozen, free_coefs=free_coefs)
+        for name in free_coefs:
+            samples[name].append(model['free'][name])
+    result = {}
+    for name, values in samples.items():
+        values.sort()
+        result[name] = {'estimate_from_full_train': None, 'low': _percentile(values, .025),
+                        'high': _percentile(values, .975)}
+    return result
+
+
+def _ablation_weight_file(path, base, model, coefs, frozen):
+    output = dict(base)
+    output.update({name: model['weights'][name] for name in coefs if name not in frozen})
+    output['note'] = 'BT ablation (b): current learnable set plus additive w_wait; diagnostic features excluded.'
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Path(path).write_text(json.dumps(output, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+    return output
+
+
+def ablation_batches_main(batch_dirs, ablation_path, weights_path, labels_dirs=None,
+                          allow_mixed_judges=False):
+    base = objective.weights('v1')
+    labels_dirs = labels_dirs or ['labels'] * len(batch_dirs)
+    pairs, kept, votes, manifests, label_models = load_pool_batches(
+        batch_dirs, labels_dirs, False, base, allow_mixed_judges)
+    if not kept:
+        raise ValueError('No consistent labelled pairs for ablation')
+    train_pairs = [p for p, _ in kept if p['split'] == 'train']
+    current_shares = coefficient_signal(train_pairs, base)
+    current_frozen = freeze_coefficients(current_shares)
+    wait_coefs = tuple(COEFS) + ('w_wait',)
+    wait_shares = coefficient_signal(train_pairs, base, wait_coefs)
+    wait_frozen = freeze_coefficients(wait_shares, allowed=wait_coefs)
+
+    a_weights, a_fit = train_pool(kept, base)
+    a_model = {'weights': a_weights, 'free': {}, 'scales': {}}
+    a_design = lambda p, w: design(p, w, base, COEFS)
+    a_test = _evaluate_ablation(kept, base, a_model, a_design, COEFS)
+
+    def objective_design_for(coefs):
+        return lambda p, w: design(p, w, base, coefs)
+
+    b_design = objective_design_for(wait_coefs)
+    b_model, b_lambda, b_scores = fit_augmented_pool(
+        kept, base, b_design, wait_coefs, frozen=wait_frozen)
+    b_test = _evaluate_ablation(kept, base, b_model, b_design, wait_coefs)
+
+    def combined_design(pair, winner):
+        offset, objective_x = design(pair, winner, base, wait_coefs)
+        return offset, objective_x + diagnostic_design(pair, winner)
+
+    diag_frozen = wait_frozen
+    c_model, c_lambda, c_scores = fit_augmented_pool(
+        kept, base, combined_design, wait_coefs, DIAGNOSTIC_FEATURES, diag_frozen)
+    c_test = _evaluate_ablation(kept, base, c_model, combined_design, wait_coefs,
+                                DIAGNOSTIC_FEATURES)
+
+    def value_only_diagnostic(pair, winner):
+        return value_only_design(pair, winner, base)
+
+    d_model, d_lambda, d_scores = fit_augmented_pool(
+        kept, base, value_only_diagnostic, (), DIAGNOSTIC_FEATURES)
+    d_test = _evaluate_ablation(kept, base, d_model, value_only_diagnostic, (), DIAGNOSTIC_FEATURES)
+
+    c_ci = _bootstrap_diagnostic_coefficients(kept, base, combined_design, wait_coefs,
+                                               DIAGNOSTIC_FEATURES, diag_frozen, c_lambda)
+    d_ci = _bootstrap_diagnostic_coefficients(kept, base, value_only_diagnostic, (),
+                                               DIAGNOSTIC_FEATURES, (), d_lambda)
+    for name in DIAGNOSTIC_FEATURES:
+        c_ci[name]['estimate_from_full_train'] = c_model['free'][name]
+        d_ci[name]['estimate_from_full_train'] = d_model['free'][name]
+
+    ablation = {
+        'datasets': manifests, 'label_models': label_models,
+        'pairs_total': len(pairs), 'consistent_pairs': len(kept),
+        'split_pairs': {split_name: sum(pair['split'] == split_name for pair, _ in kept)
+                        for split_name in ('train', 'validation', 'test')},
+        'variants': {
+            'a_current_learnable_set': {'lambda': a_fit['lambda'], 'validation_log_loss': a_fit['validation_log_loss'], 'test': a_test},
+            'b_plus_w_wait': {'lambda': b_lambda, 'validation_log_loss': b_scores, 'test': b_test,
+                              'w_wait': b_model['weights']['w_wait'],
+                              'additive_scale': b_model['scales']['w_wait']},
+            'c_plus_w_wait_and_diagnostics': {'lambda': c_lambda, 'validation_log_loss': c_scores,
+                'test': c_test, 'diagnostic_coefficients': c_ci,
+                'diagnostic_feature_scales': c_model['scales']},
+            'd_diagnostics_with_value_only': {'lambda': d_lambda, 'validation_log_loss': d_scores,
+                'test': d_test, 'diagnostic_coefficients': d_ci,
+                'diagnostic_feature_scales': d_model['scales']},
+        },
+        'diagnostic_feature_units': {'fee': '100k VND per person', 'end_slack': 'minutes',
+                                     'meals': 'count', 'stops': 'count'},
+        'diagnostic_coefficient_bootstrap': {'draws': 500, 'seed': 42,
+            'resampling_unit': 'train request ID', 'interval': 'percentile 95%'},
+        'sign_agreement': sign_agreement(kept),
+    }
+    saved = _ablation_weight_file(weights_path, base, b_model, wait_coefs, wait_frozen)
+    if set(saved) & set(DIAGNOSTIC_FEATURES):
+        raise AssertionError('Diagnostic feature leaked into objective weights')
+    Path(ablation_path).parent.mkdir(parents=True, exist_ok=True)
+    Path(ablation_path).write_text(json.dumps(ablation, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+    readme = ('# Objective feature ablation\n\n'
+              f"Same frozen request splits for {len(kept)} consistent pairs. Model (b) weights are in `{Path(weights_path).name}`; "
+              'diagnostic columns are free-sign analysis terms and are not written to that weights file. '
+              'Lambda is selected on validation; final metrics use the frozen test split.\n')
+    Path(ablation_path).with_name('README.md').write_text(readme, encoding='utf-8')
+    return ablation
+
+
 def pool_main(batch_dir, out_weights, allow_partial=False, forced_freeze=(), labels_dir='labels',
-              allow_mixed_judges=False):
+              allow_mixed_judges=False, extra_coefs=(), ablation_out=None):
+    if ablation_out:
+        return ablation_batches_main([batch_dir], ablation_out, out_weights,
+                                     labels_dirs=[labels_dir], allow_mixed_judges=allow_mixed_judges)
     return pool_batches_main([batch_dir], out_weights, allow_partial, forced_freeze,
-                             labels_dirs=[labels_dir], allow_mixed_judges=allow_mixed_judges)
+                             labels_dirs=[labels_dir], allow_mixed_judges=allow_mixed_judges,
+                             extra_coefs=extra_coefs)
 
 
 def pool_batches_main(batch_dirs, out_weights, allow_partial=False, forced_freeze=(), labels_dirs=None,
-                      allow_mixed_judges=False):
+                      allow_mixed_judges=False, extra_coefs=(), ablation_out=None):
+    if ablation_out:
+        return ablation_batches_main(batch_dirs, ablation_out, out_weights, labels_dirs,
+                                     allow_mixed_judges)
     base = objective.weights('v1')
     labels_dirs = labels_dirs or ['labels'] * len(batch_dirs)
     pairs, kept, votes, manifests, label_models = load_pool_batches(batch_dirs, labels_dirs,
                                                                     allow_partial, base, allow_mixed_judges)
     consistency = consistency_report(pairs, votes, kept)
-    learned, fit_report = train_pool(kept, base, forced_freeze)
+    learned, fit_report = train_pool(kept, base, forced_freeze, extra_coefs)
     frozen = set(fit_report['frozen'])
     output = dict(base)
-    output.update({k: learned[k] for k in COEFS if k not in frozen})
+    learned_coefs = tuple(COEFS) + tuple(extra_coefs)
+    output.update({k: learned[k] for k in learned_coefs if k not in frozen})
     batch_names = ','.join(Path(path).name for path in batch_dirs)
     output['note'] = (f"Bradley-Terry trained from {batch_names}; consistent pairs "
                       f"train/validation/test={fit_report['train_pairs']}/"
@@ -505,7 +858,7 @@ def pool_batches_main(batch_dirs, out_weights, allow_partial=False, forced_freez
     explicit = set(forced_freeze)
     coefficient_report = {}
     frozen_reasons = {}
-    for name in COEFS:
+    for name in learned_coefs:
         share = fit_report['signal_share'][name]
         reasons = []
         if share < .05:
@@ -517,8 +870,8 @@ def pool_batches_main(batch_dirs, out_weights, allow_partial=False, forced_freez
         coefficient_report[name] = {
             'train_nonzero_share': share, 'frozen': name in frozen,
             'freeze_reasons': reasons,
-            'v1': base[name], 'learned': output[name],
-            'ratio_to_v1': output[name] / base[name] if base[name] else None}
+            'v1': base.get(name, 0.0), 'learned': output[name],
+            'ratio_to_v1': output[name] / base[name] if base.get(name, 0.0) else None}
     report = {
         'datasets': manifests,
         'label_models': label_models,
@@ -552,6 +905,9 @@ def main():
                         help='Allow missing chunk/pair labels (pool mode only)')
     parser.add_argument('--allow-mixed-judges', action='store_true',
                         help='Allow labels from different actual judge models')
+    parser.add_argument('--extra-coefs', nargs='+', default=[], metavar='COEFFICIENT',
+                        help='Additional objective coefficients to learn (currently: w_wait)')
+    parser.add_argument('--ablation-out', help='Write frozen-split feature ablation JSON (pool-batches mode)')
     parser.add_argument('--freeze', nargs='*', default=[], metavar='COEFFICIENT',
                         help='Keep these coefficients at v1 in pool mode')
     parser.add_argument('--lambda', dest='regularization', type=float, default=1.0)
@@ -572,9 +928,14 @@ def main():
         unknown = set(args.freeze) - set(COEFS)
         if unknown:
             parser.error(f'Unknown frozen coefficients: {sorted(unknown)}')
+        if set(args.extra_coefs) - {'w_wait'}:
+            parser.error('Currently supported --extra-coefs: w_wait')
+        if args.ablation_out and args.extra_coefs:
+            parser.error('--extra-coefs is part of the ablation variants; omit it with --ablation-out')
         try:
             pool_batches_main(args.pool_batches, args.out, args.allow_partial,
-                              args.freeze, args.labels_dirs, args.allow_mixed_judges)
+                              args.freeze, args.labels_dirs, args.allow_mixed_judges,
+                              args.extra_coefs, args.ablation_out)
         except (ValueError, FileNotFoundError, KeyError) as exc:
             parser.error(str(exc))
         return
@@ -586,14 +947,17 @@ def main():
         unknown = set(args.freeze) - set(COEFS)
         if unknown:
             parser.error(f'Unknown frozen coefficients: {sorted(unknown)}')
+        if set(args.extra_coefs) - {'w_wait'}:
+            parser.error('Currently supported --extra-coefs: w_wait')
         try:
             pool_main(args.pool[0], args.pool[1], args.allow_partial, args.freeze, args.labels_dir,
-                      args.allow_mixed_judges)
+                      args.allow_mixed_judges, args.extra_coefs, args.ablation_out)
         except (ValueError, FileNotFoundError, KeyError) as exc:
             parser.error(str(exc))
         return
-    if args.allow_partial or args.allow_mixed_judges or args.freeze or args.labels_dirs or args.out:
-        parser.error('--allow-partial, --allow-mixed-judges, --freeze, --labels-dirs and --out require pool mode')
+    if (args.allow_partial or args.allow_mixed_judges or args.freeze or args.labels_dirs
+            or args.out or args.extra_coefs or args.ablation_out):
+        parser.error('Pool-only options require --pool or --pool-batches')
     if len(args.positional) != 3:
         parser.error('Pilot mode requires pairs labels out_weights')
     if args.regularization < 0 or not 0 < args.holdout < 1:

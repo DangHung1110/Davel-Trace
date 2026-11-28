@@ -89,6 +89,12 @@ def test_pool_fit_uses_train_only_and_validation_for_lambda(monkeypatch):
     assert learned == base
 
 
+def test_zero_baseline_wait_coefficient_uses_additive_nonnegative_fit():
+    base={'w_wait':0.0}
+    learned=train_bt.fit_augmented([(-2.0,[10.0])]*8,base,('w_wait',),regularization=.1)
+    assert learned['weights']['w_wait']>0
+
+
 def test_request_bootstrap_accuracy_interval_is_deterministic():
     base = objective.weights('v1')
     pairs = [_pair('r1', 'test', 1.), _pair('r1', 'test', 2.),
@@ -181,6 +187,16 @@ def test_pool_batches_refuse_mixed_label_models_before_loading_votes(tmp_path, m
     assert [row['models'] for row in loaded[4]]==[['claude-sonnet-5-5'],['claude-opus-5-5']]
 
 
+def test_diagnostic_coefficients_are_excluded_from_weights_file(tmp_path):
+    base=objective.weights('v1')
+    model=train_bt.fit_augmented([(0.0,[3.0])],base,(),free_coefs=('fee',),
+                                 scales={'fee':3.0})
+    out=train_bt._ablation_weight_file(tmp_path/'weights.json',base,model,(),())
+    saved=json.loads((tmp_path/'weights.json').read_text(encoding='utf-8'))
+    assert model['free']['fee']!=0
+    assert 'fee' not in out and 'fee' not in saved
+
+
 def test_label_model_uses_requested_alias_only_when_usage_missing(tmp_path):
     folder=tmp_path/'batch'
     label_dir=folder/'labels'
@@ -197,10 +213,12 @@ def test_pool_batches_cli_forwards_multiple_batch_directories(monkeypatch):
     seen={}
     monkeypatch.setattr(sys,'argv',['train_bt.py','--pool-batches','batch1','batch2',
                                    '--out','weights.json','--labels-dirs','labels','labels_opus',
-                                   '--allow-mixed-judges'])
+                                   '--allow-mixed-judges','--extra-coefs','w_wait'])
     monkeypatch.setattr(train_bt,'pool_batches_main',
-                        lambda batches, out, partial, frozen, dirs, mixed:
-                        seen.update(batches=batches,out=out,partial=partial,frozen=frozen,dirs=dirs,mixed=mixed))
+                        lambda batches, out, partial, frozen, dirs, mixed, extra, ablation:
+                        seen.update(batches=batches,out=out,partial=partial,frozen=frozen,dirs=dirs,
+                                    mixed=mixed,extra=extra,ablation=ablation))
     train_bt.main()
     assert seen=={'batches':['batch1','batch2'],'out':'weights.json','partial':False,
-                  'frozen':[],'dirs':['labels','labels_opus'],'mixed':True}
+                  'frozen':[],'dirs':['labels','labels_opus'],'mixed':True,
+                  'extra':['w_wait'],'ablation':None}
