@@ -44,7 +44,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('sheet', help='Audit sheet path; .pass1.md and .pass2.md must exist')
     parser.add_argument('labels')
-    parser.add_argument('--model', help='Claude CLI model alias or id (default: the CLI default)')
+    parser.add_argument('--model', default='sonnet', help='Claude CLI model alias or id (default: sonnet)')
     args = parser.parse_args()
     cli = shutil.which('claude')
     if cli is None:

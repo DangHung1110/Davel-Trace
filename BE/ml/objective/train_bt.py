@@ -343,6 +343,29 @@ def load_pool_labels(folder, pairs, allow_partial=False, labels_dir='labels'):
     return kept, votes
 
 
+def label_model_provenance(folder, labels_dir, chunks):
+    """Read judge sidecars only; refuse labels whose judging model is unknown or mixed."""
+    folder = Path(folder)
+    found = {}
+    for chunk in chunks:
+        name = chunk['name']
+        label_path = folder / labels_dir / f'{name}.labels.jsonl'
+        if not label_path.is_file():
+            continue
+        provenance_path = Path(str(label_path) + '.provenance.json')
+        if not provenance_path.is_file():
+            raise ValueError(f'Missing judge model provenance: {provenance_path}')
+        provenance = json.loads(provenance_path.read_text(encoding='utf-8'))
+        model = provenance.get('model_requested')
+        if not model:
+            raise ValueError(f'Judge model is not recorded: {provenance_path}')
+        found[name] = str(model)
+    models = set(found.values())
+    if len(models) > 1:
+        raise ValueError(f'Label folder mixes judge models: {folder / labels_dir}: {sorted(models)}')
+    return next(iter(models), 'no labels'), found
+
+
 def expected_key_to_pairs(count):
     return {(k, attempt) for k in range(1, count + 1) for attempt in (1, 2)}
 
@@ -381,7 +404,18 @@ def consistency_report(pairs, votes, kept):
 def load_pool_batches(batch_dirs, labels_dirs, allow_partial, base):
     if not batch_dirs or len(batch_dirs) != len(labels_dirs):
         raise ValueError('Supply one labels directory for each pool batch')
-    pairs, kept, votes, manifests = [], [], {}, []
+    pairs, kept, votes, manifests, label_models = [], [], {}, [], []
+    # Inspect every sidecar before loading labels, so mixed-model data is refused
+    # before any of its votes can enter the training set.
+    for batch_dir, labels_dir in zip(batch_dirs, labels_dirs):
+        folder = Path(batch_dir)
+        chunks = json.loads((folder / 'chunks.json').read_text(encoding='utf-8'))
+        model, chunks_by_name = label_model_provenance(folder, labels_dir, chunks)
+        label_models.append({'batch': str(folder.resolve()), 'label_folder': labels_dir,
+                             'model': model, 'chunks': chunks_by_name})
+    used_models = {item['model'] for item in label_models if item['model'] != 'no labels'}
+    if len(used_models) > 1:
+        raise ValueError(f'Pool batches mix judge models: {sorted(used_models)}')
     seen_requests = set()
     for batch_dir, labels_dir in zip(batch_dirs, labels_dirs):
         folder = Path(batch_dir)
@@ -405,7 +439,7 @@ def load_pool_batches(batch_dirs, labels_dirs, allow_partial, base):
         manifests.append({'path': str(pair_path.resolve()),
                           'dataset_sha256': meta['dataset_sha256'],
                           'request_ids': len(request_ids), 'pairs': len(batch_pairs)})
-    return pairs, kept, votes, manifests
+    return pairs, kept, votes, manifests, label_models
 
 
 def train_pool(kept, base, forced_freeze=()):
@@ -442,8 +476,8 @@ def pool_main(batch_dir, out_weights, allow_partial=False, forced_freeze=(), lab
 def pool_batches_main(batch_dirs, out_weights, allow_partial=False, forced_freeze=(), labels_dirs=None):
     base = objective.weights('v1')
     labels_dirs = labels_dirs or ['labels'] * len(batch_dirs)
-    pairs, kept, votes, manifests = load_pool_batches(batch_dirs, labels_dirs,
-                                                      allow_partial, base)
+    pairs, kept, votes, manifests, label_models = load_pool_batches(batch_dirs, labels_dirs,
+                                                                    allow_partial, base)
     consistency = consistency_report(pairs, votes, kept)
     learned, fit_report = train_pool(kept, base, forced_freeze)
     frozen = set(fit_report['frozen'])
@@ -478,6 +512,7 @@ def pool_batches_main(batch_dirs, out_weights, allow_partial=False, forced_freez
             'ratio_to_v1': output[name] / base[name] if base[name] else None}
     report = {
         'datasets': manifests,
+        'label_models': label_models,
         'pairs_total': len(pairs), 'consistent_pairs': len(kept),
         'consistency': consistency,
         'fitting': {k: fit_report[k] for k in ('train_pairs', 'validation_pairs', 'test_pairs',

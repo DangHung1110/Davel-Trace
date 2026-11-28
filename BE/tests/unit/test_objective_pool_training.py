@@ -30,6 +30,8 @@ def _chunk(folder, name, start, pairs):
     (folder / 'keys' / f'{name}.md.key.json').write_text(json.dumps(key), encoding='utf-8')
     (folder / 'labels' / f'{name}.labels.jsonl').write_text(
         ''.join(json.dumps(row) + '\n' for row in labels), encoding='utf-8')
+    (folder / 'labels' / f'{name}.labels.jsonl.provenance.json').write_text(
+        json.dumps({'model_requested': 'sonnet'}), encoding='utf-8')
     return {'name': name, 'global_pair_start': start, 'pairs': len(pairs)}
 
 
@@ -130,18 +132,19 @@ def test_multi_batch_loader_concatenates_and_rejects_repeated_requests(tmp_path,
                             'request_ids':ids[str(Path(path).parent)],
                             'dataset_sha256':'synthetic'})
 
-    pairs, kept, votes, manifests=train_bt.load_pool_batches(
+    pairs, kept, votes, manifests, label_models=train_bt.load_pool_batches(
         batch_dirs,['labels','labels'],False,objective.weights('v1'))
     assert [p['id'] for p in pairs]==['r1','r2']
     assert len(kept)==2 and set(votes)=={0,1}
     assert len(manifests)==2
+    assert [row['model'] for row in label_models]==['sonnet','sonnet']
 
     ids[str(batch_dirs[1])]=['r1']
     with pytest.raises(ValueError,match='repeat across pool batches'):
         train_bt.load_pool_batches(batch_dirs,['labels','labels'],False,objective.weights('v1'))
 
 
-def train_bt_test_chunk(folder,pair):
+def train_bt_test_chunk(folder,pair,model='sonnet'):
     from BE.ml.objective.render_pairs import pair_hash
     key={}
     labels=[]
@@ -153,7 +156,24 @@ def train_bt_test_chunk(folder,pair):
     (folder/'keys'/'chunk01.md.key.json').write_text(json.dumps(key),encoding='utf-8')
     (folder/'labels'/'chunk01.labels.jsonl').write_text(
         ''.join(json.dumps(label)+'\n' for label in labels),encoding='utf-8')
+    (folder/'labels'/'chunk01.labels.jsonl.provenance.json').write_text(
+        json.dumps({'model_requested':model}),encoding='utf-8')
     return {'name':'chunk01','global_pair_start':1,'pairs':1}
+
+
+def test_pool_batches_refuse_mixed_label_models_before_loading_votes(tmp_path, monkeypatch):
+    folders=[]
+    for i,model in enumerate(('sonnet','opus'),1):
+        folder=tmp_path/f'batch{i}'
+        folder.mkdir()
+        pair=_pair(f'r{i}','train',float(i))
+        (folder/'pairs.jsonl').write_text(json.dumps(pair)+'\n',encoding='utf-8')
+        chunk=train_bt_test_chunk(folder,pair,model)
+        (folder/'chunks.json').write_text(json.dumps([chunk]),encoding='utf-8')
+        folders.append(folder)
+    monkeypatch.setattr(train_bt,'validate_dataset',lambda *_:{'mode':'pool'})
+    with pytest.raises(ValueError,match='mix judge models'):
+        train_bt.load_pool_batches(folders,['labels','labels'],False,objective.weights('v1'))
 
 
 def test_pool_batches_cli_forwards_multiple_batch_directories(monkeypatch):
