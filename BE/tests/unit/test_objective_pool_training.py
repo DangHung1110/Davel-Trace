@@ -216,6 +216,23 @@ def test_diagnostic_coefficients_are_excluded_from_weights_file(tmp_path):
     assert 'fee' not in out and 'fee' not in saved
 
 
+def test_start_and_end_slack_diagnostic_uses_shown_schedule_edges():
+    pair = {
+        'trip': {'start_time': '08:00', 'end_time': '20:00'},
+        'A': {'totals': {'fee_per_person': 0, 'meals': 1, 'stops': 2},
+              'stops': [{'start': '09:15', 'end': '10:00'},
+                        {'start': '18:30', 'end': '19:00'}]},
+        'B': {'totals': {'fee_per_person': 0, 'meals': 1, 'stops': 2},
+              'stops': [{'start': '08:30', 'end': '09:00'},
+                        {'start': '19:30', 'end': '19:45'}]},
+    }
+    a = train_bt.diagnostic_values(pair, 'A')
+    b = train_bt.diagnostic_values(pair, 'B')
+    assert a['start_slack'] == 75 and a['end_slack'] == 60
+    assert b['start_slack'] == 30 and b['end_slack'] == 15
+    assert train_bt.diagnostic_design(pair, 'base') == [0, 45, 45, 0, 0]
+
+
 def test_label_model_uses_requested_alias_only_when_usage_missing(tmp_path):
     folder=tmp_path/'batch'
     label_dir=folder/'labels'

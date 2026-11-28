@@ -661,8 +661,9 @@ def train_pool(kept, base, forced_freeze=(), extra_coefs=()):
                          'bootstrap_95_ci': bootstrap}}
 
 
-DIAGNOSTIC_FEATURES = ('fee', 'end_slack', 'meals', 'stops')
-DIAGNOSTIC_SCALE = {'fee': 100_000.0, 'end_slack': 1.0, 'meals': 1.0, 'stops': 1.0}
+DIAGNOSTIC_FEATURES = ('fee', 'start_slack', 'end_slack', 'meals', 'stops')
+DIAGNOSTIC_SCALE = {'fee': 100_000.0, 'start_slack': 1.0, 'end_slack': 1.0,
+                    'meals': 1.0, 'stops': 1.0}
 
 
 def _clock_minutes(value):
@@ -674,9 +675,12 @@ def diagnostic_values(pair, side):
     plan = pair[side]
     totals = plan['totals']
     stops = plan.get('stops') or []
+    start = _clock_minutes(pair['trip']['start_time'])
     end = _clock_minutes(pair['trip']['end_time'])
-    last_end = _clock_minutes(stops[-1]['end']) if stops else _clock_minutes(pair['trip']['start_time'])
+    first_start = _clock_minutes(stops[0]['start']) if stops else start
+    last_end = _clock_minutes(stops[-1]['end']) if stops else start
     return {'fee': float(totals['fee_per_person']) / DIAGNOSTIC_SCALE['fee'],
+            'start_slack': float(first_start - start),
             'end_slack': float(end - last_end),
             'meals': float(totals['meals']),
             'stops': float(totals['stops'])}
@@ -819,7 +823,7 @@ def ablation_batches_main(batch_dirs, ablation_path, weights_path, labels_dirs=N
     base = objective.weights('v1')
     labels_dirs = labels_dirs or ['labels'] * len(batch_dirs)
     pairs, kept, votes, manifests, label_models = load_pool_batches(
-        batch_dirs, labels_dirs, False, base, allow_mixed_judges)
+        batch_dirs, labels_dirs, False, base, allow_mixed_judges, recompute_wait=True)
     if not kept:
         raise ValueError('No consistent labelled pairs for ablation')
     train_pairs = [p for p, _ in kept if p['split'] == 'train']
@@ -884,7 +888,8 @@ def ablation_batches_main(batch_dirs, ablation_path, weights_path, labels_dirs=N
                 'test': d_test, 'diagnostic_coefficients': d_ci,
                 'diagnostic_feature_scales': d_model['scales']},
         },
-        'diagnostic_feature_units': {'fee': '100k VND per person', 'end_slack': 'minutes',
+        'diagnostic_feature_units': {'fee': '100k VND per person', 'start_slack': 'minutes',
+                                     'end_slack': 'minutes',
                                      'meals': 'count', 'stops': 'count'},
         'diagnostic_coefficient_bootstrap': {'draws': 500, 'seed': 42,
             'resampling_unit': 'train request ID', 'interval': 'percentile 95%'},
