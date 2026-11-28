@@ -83,6 +83,7 @@ A2_RULE = "all_restaurant_pairs"
 FEATURES = ("value", "state", "rain", "repeat", "adjacent", "meal", "meal_crowd",
             "meal_far", "rest", "pace", "ride", "long_leg", "zone", "edge",
             "same_site", "umbrella", "market", "dish", "wait")
+MEAL_WAIT_EXEMPT_MAX = 30
 
 
 def mode() -> str:
@@ -493,17 +494,17 @@ def idle_minutes(acts: list[dict], stubs: dict, travel: dict,
     idle = 0.0
     for a, b in zip(acts, acts[1:]):
         destination = stubs[b["poi_id"]]
-        if (destination.restaurant and not destination.booking
-                and any(name in ("lunch", "dinner") and int(b["start"]) == lo
-                         for name, lo, _hi in meal_windows or [])):
-            continue
+        meal_open = (destination.restaurant and not destination.booking
+                     and any(name in ("lunch", "dinner") and int(b["start"]) == lo
+                             for name, lo, _hi in meal_windows or []))
         stub = stubs[a["poi_id"]]
         start = int(a["start"])
         duration = visit_minutes(a, stub)
         allowed = int(travel.get((a["poi_id"], b["poi_id"]), 0)) + STOP_OVERHEAD_MIN
         if rest_minutes and is_lunch(stub, start, duration):
             allowed = max(allowed, int(rest_minutes))
-        idle += max(0, int(b["start"]) - (start + duration) - allowed)
+        gap = max(0, int(b["start"]) - (start + duration) - allowed)
+        idle += max(0, gap - (MEAL_WAIT_EXEMPT_MAX if meal_open else 0))
     return idle
 
 

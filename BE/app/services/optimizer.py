@@ -541,9 +541,10 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
                 meal in ("lunch", "dinner") and start == lo
                 for meal, lo, _hi in objective_mod.meal_windows(
                     spec, trip.start_min, trip.end_min)))
-            if not meal_open:
-                gain -= spec.coef("w_wait") * max(
-                    0, start - last_start - last.visit_min - allowed)
+            gap = max(0, start - last_start - last.visit_min - allowed)
+            if meal_open:
+                gap = max(0, gap - objective_mod.MEAL_WAIT_EXEMPT_MAX)
+            gain -= spec.coef("w_wait") * gap
         k0s = objective_mod.sight_k0(spec, trip.start_min, trip.end_min)
         if k0s is not None:
             windows = objective_mod.main_meals(spec, trip.start_min, trip.end_min)
@@ -1027,7 +1028,7 @@ def _objective_v1_terms(m, spec, pois: list[StubPOI], ids: list[str], travel: di
                 m.Add(idle <= horizon * arc[(i, j)])
                 raw = t[j] - t[i] - dur[i] - ordinary
                 if j in meal_open_by_node:
-                    raw -= horizon * sum(meal_open_by_node[j])
+                    raw -= objective_mod.MEAL_WAIT_EXEMPT_MAX * sum(meal_open_by_node[j])
                 if rest_after_lunch and i in lunch_by_node:
                     discount = max(0, int(rest_after_lunch) - ordinary)
                     m.Add(idle >= raw - discount * lunch_by_node[i]).OnlyEnforceIf(arc[(i, j)])
