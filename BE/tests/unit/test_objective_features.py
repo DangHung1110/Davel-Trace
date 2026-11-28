@@ -140,11 +140,18 @@ class TestSiesta(unittest.TestCase):
 
 
 class TestIdlePenalty(unittest.TestCase):
-    def test_thirty_minute_gap_costs_thirty_times_w_wait(self):
+    def test_v2_candidate_b_changes_only_wait_and_tau(self):
+        v1 = objective.weights("v1")
+        candidate = objective.weights("v2_candidate_b")
+        self.assertEqual({k for k in v1 if k not in {"version", "note"}
+                          and v1[k] != candidate[k]}, {"w_wait", "tau"})
+        self.assertEqual(objective.mode(), "v1")
+
+    def test_forty_minute_unexplained_gap_costs_forty_times_w_wait(self):
         pois = [_poi("a", "history", "trung_tam", 4.0, visit=60,
                      windows=((8 * 60, 9 * 60),)),
                 _poi("b", "beach", "son_tra", 3.0, visit=60,
-                     windows=((9 * 60 + 52, 10 * 60 + 52),))]
+                     windows=((10 * 60 + 2, 11 * 60 + 2),))]
         travel = _travel(pois, same=0, cross=10)
         w = dict(objective.weights("v1"), w_wait=0.022800713704229123)
         spec = _spec(w=w)
@@ -153,10 +160,52 @@ class TestIdlePenalty(unittest.TestCase):
         acts = _acts_min(out)
         f = objective.features(acts, {p.poi_id: p for p in pois}, travel, spec,
                                8 * 60, 12 * 60)
-        self.assertEqual(f["wait"], 30)
+        self.assertEqual(f["wait"], 40)
         self.assertAlmostEqual(spec.coef("w_wait") * f["wait"],
-                               30 * spec.coef("w_wait"))
+                               40 * spec.coef("w_wait"))
         self.assertAlmostEqual(_model_j(out), objective.objective_value(f, spec), delta=0.01)
+
+    def test_pace_one_sixty_minute_midday_break_is_not_idle(self):
+        pois = [_poi("lunch", "", "trung_tam", 3.5, restaurant=True,
+                     windows=((11 * 60, 12 * 60),)),
+                _poi("temple", "religious", "trung_tam", 4.0,
+                     windows=((13 * 60, 14 * 60),))]
+        travel = _travel(pois, same=10, cross=10)
+        spec = _spec(pace=1, w={**objective.weights("v1"), "w_wait": 0.02})
+        out = _solve(pois, travel, spec, start=11 * 60, end=16 * 60,
+                     rest_after_lunch=60, must_visit=["lunch", "temple"])
+        acts = _acts_min(out)
+        f = objective.features(acts, {p.poi_id: p for p in pois}, travel, spec,
+                               11 * 60, 16 * 60, rest_minutes=60)
+        self.assertEqual(f["wait"], 0)
+        self.assertAlmostEqual(_model_j(out), objective.objective_value(f, spec), delta=0.01)
+
+    def test_main_meal_at_window_open_does_not_charge_prior_gap(self):
+        pois = [_poi("museum", "history", "trung_tam", 4.0, visit=60,
+                     windows=((15 * 60 + 28, 16 * 60 + 28),)),
+                _poi("dinner", "", "trung_tam", 3.5, restaurant=True,
+                     windows=((17 * 60 + 30, 21 * 60),))]
+        travel = _travel(pois, same=10, cross=10)
+        spec = _spec(w={**objective.weights("v1"), "w_wait": 0.02})
+        out = _solve(pois, travel, spec, start=15 * 60 + 28, end=21 * 60,
+                     must_visit=["museum", "dinner"])
+        f = objective.features(_acts_min(out), {p.poi_id: p for p in pois}, travel,
+                               spec, 15 * 60 + 28, 21 * 60)
+        self.assertEqual(f["wait"], 0)
+        self.assertAlmostEqual(_model_j(out), objective.objective_value(f, spec), delta=0.01)
+
+    def test_breakfast_window_open_is_not_a_main_meal_exemption(self):
+        pois = [_poi("museum", "history", "trung_tam", 4.0, visit=30,
+                     windows=((5 * 60 + 30, 6 * 60),)),
+                _poi("breakfast", "", "trung_tam", 3.5, restaurant=True,
+                     windows=((6 * 60 + 30, 8 * 60),))]
+        travel = _travel(pois, same=10, cross=10)
+        spec = _spec(breakfast=True)
+        acts = [{"poi_id": "museum", "start": 5 * 60 + 30},
+                {"poi_id": "breakfast", "start": 6 * 60 + 30}]
+        f = objective.features(acts, {p.poi_id: p for p in pois}, travel, spec,
+                               5 * 60 + 30, 10 * 60)
+        self.assertEqual(f["wait"], 8)
 
     def test_lunch_rest_is_not_charged_as_idle(self):
         pois = [_poi("museum", "history", "trung_tam", 4.4),
@@ -278,12 +327,12 @@ class TestIdleMinutes(unittest.TestCase):
         self.assertEqual(objective.idle_minutes(acts, stubs, travel, rest_minutes=60), 10)
         self.assertEqual(objective.idle_minutes(acts, stubs, travel), 48)
 
-    def test_waiting_is_measured_not_charged(self):
+    def test_meal_at_window_open_has_no_wait_feature(self):
         stubs, travel = self._day()
         spec = _spec()
         acts = [{"poi_id": "museum", "start": 9 * 60}, {"poi_id": "lunch", "start": 11 * 60}]
         f = objective.features(acts, stubs, travel, spec, 8 * 60, 18 * 60)
-        self.assertEqual(f["wait"], 38)
+        self.assertEqual(f["wait"], 0)
         self.assertEqual(spec.coef("w_wait"), 0.0)
         self.assertEqual(objective.objective_value(f, spec),
                          objective.objective_value({**f, "wait": 0.0}, spec))

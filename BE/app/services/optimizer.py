@@ -537,8 +537,13 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
             if (rest_after_lunch and objective_mod.is_lunch(
                     last, last_start, last.visit_min)):
                 allowed = max(allowed, int(rest_after_lunch))
-            gain -= spec.coef("w_wait") * max(
-                0, start - last_start - last.visit_min - allowed)
+            meal_open = (poi.restaurant and not poi.booking and any(
+                meal in ("lunch", "dinner") and start == lo
+                for meal, lo, _hi in objective_mod.meal_windows(
+                    spec, trip.start_min, trip.end_min)))
+            if not meal_open:
+                gain -= spec.coef("w_wait") * max(
+                    0, start - last_start - last.visit_min - allowed)
         k0s = objective_mod.sight_k0(spec, trip.start_min, trip.end_min)
         if k0s is not None:
             windows = objective_mod.main_meals(spec, trip.start_min, trip.end_min)
@@ -997,6 +1002,18 @@ def _objective_v1_terms(m, spec, pois: list[StubPOI], ids: list[str], travel: di
                     lunch_by_node[i] = _window_hits(
                         m, t, visit, i, LUNCH_REQUIRED[0], LUNCH_REQUIRED[1],
                         "wait_lunch", (spans or {}).get(i))
+        meal_open_by_node = {}
+        for j in range(1, n + 1):
+            poi = pois[j - 1]
+            if poi.restaurant and not poi.booking:
+                for meal, lo, _hi in objective_mod.meal_windows(spec, trip.start_min, tmax):
+                    if meal not in ("lunch", "dinner"):
+                        continue
+                    hit = m.NewBoolVar(f"wait_{meal}_open_{j}")
+                    m.Add(t[j] == lo).OnlyEnforceIf(hit)
+                    m.Add(t[j] != lo).OnlyEnforceIf(hit.Not())
+                    m.Add(hit <= visit[j])
+                    meal_open_by_node.setdefault(j, []).append(hit)
         horizon = max(0, tmax - trip.start_min)
         for i in range(1, n + 1):
             for j in range(1, n + 1):
@@ -1009,6 +1026,8 @@ def _objective_v1_terms(m, spec, pois: list[StubPOI], ids: list[str], travel: di
                 idle = m.NewIntVar(0, horizon, f"idle_{i}_{j}")
                 m.Add(idle <= horizon * arc[(i, j)])
                 raw = t[j] - t[i] - dur[i] - ordinary
+                if j in meal_open_by_node:
+                    raw -= horizon * sum(meal_open_by_node[j])
                 if rest_after_lunch and i in lunch_by_node:
                     discount = max(0, int(rest_after_lunch) - ordinary)
                     m.Add(idle >= raw - discount * lunch_by_node[i]).OnlyEnforceIf(arc[(i, j)])

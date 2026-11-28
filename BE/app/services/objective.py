@@ -482,7 +482,8 @@ def is_lunch(stub, start: int, duration: int | None = None) -> bool:
 
 
 def idle_minutes(acts: list[dict], stubs: dict, travel: dict,
-                 rest_minutes: int | None = None) -> float:
+                 rest_minutes: int | None = None,
+                 meal_windows: list[tuple[str, int, int]] | None = None) -> float:
     """Minutes a finished day stands idle between two stops: the gap beyond the ride
     and the `STOP_OVERHEAD_MIN` the solver reserves after each stop. After lunch on a
     day with a siesta the rest is not idle (the gap may run to `rest_minutes`). The
@@ -491,6 +492,11 @@ def idle_minutes(acts: list[dict], stubs: dict, travel: dict,
 
     idle = 0.0
     for a, b in zip(acts, acts[1:]):
+        destination = stubs[b["poi_id"]]
+        if (destination.restaurant and not destination.booking
+                and any(name in ("lunch", "dinner") and int(b["start"]) == lo
+                         for name, lo, _hi in meal_windows or [])):
+            continue
         stub = stubs[a["poi_id"]]
         start = int(a["start"])
         duration = visit_minutes(a, stub)
@@ -606,7 +612,8 @@ def features(acts: list[dict], stubs: dict, travel: dict, spec: Spec,
     # T11
     f.update(duplicate_counts([stubs[p] for p in order]))
     # Idle minutes between stops. v1 keeps w_wait at zero; learned candidates can charge it.
-    f["wait"] = idle_minutes(acts, stubs, travel, rest_minutes)
+    f["wait"] = idle_minutes(acts, stubs, travel, rest_minutes,
+                              meal_windows(spec, start_min, end_min))
     return f
 
 
