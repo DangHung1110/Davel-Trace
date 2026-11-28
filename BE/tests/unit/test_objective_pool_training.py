@@ -31,7 +31,8 @@ def _chunk(folder, name, start, pairs):
     (folder / 'labels' / f'{name}.labels.jsonl').write_text(
         ''.join(json.dumps(row) + '\n' for row in labels), encoding='utf-8')
     (folder / 'labels' / f'{name}.labels.jsonl.provenance.json').write_text(
-        json.dumps({'model_requested': 'sonnet'}), encoding='utf-8')
+        json.dumps({'model_requested': 'opus',
+                    'sessions': [{'model_usage': {'claude-sonnet-5-5': {}}}]}), encoding='utf-8')
     return {'name': name, 'global_pair_start': start, 'pairs': len(pairs)}
 
 
@@ -137,7 +138,7 @@ def test_multi_batch_loader_concatenates_and_rejects_repeated_requests(tmp_path,
     assert [p['id'] for p in pairs]==['r1','r2']
     assert len(kept)==2 and set(votes)=={0,1}
     assert len(manifests)==2
-    assert [row['model'] for row in label_models]==['sonnet','sonnet']
+    assert [row['models'] for row in label_models]==[['claude-sonnet-5-5']]*2
 
     ids[str(batch_dirs[1])]=['r1']
     with pytest.raises(ValueError,match='repeat across pool batches'):
@@ -157,7 +158,7 @@ def train_bt_test_chunk(folder,pair,model='sonnet'):
     (folder/'labels'/'chunk01.labels.jsonl').write_text(
         ''.join(json.dumps(label)+'\n' for label in labels),encoding='utf-8')
     (folder/'labels'/'chunk01.labels.jsonl.provenance.json').write_text(
-        json.dumps({'model_requested':model}),encoding='utf-8')
+        json.dumps({'sessions':[{'model_usage':{f'claude-{model}-5-5':{}}}]}),encoding='utf-8')
     return {'name':'chunk01','global_pair_start':1,'pairs':1}
 
 
@@ -171,18 +172,35 @@ def test_pool_batches_refuse_mixed_label_models_before_loading_votes(tmp_path, m
         chunk=train_bt_test_chunk(folder,pair,model)
         (folder/'chunks.json').write_text(json.dumps([chunk]),encoding='utf-8')
         folders.append(folder)
-    monkeypatch.setattr(train_bt,'validate_dataset',lambda *_:{'mode':'pool'})
+    monkeypatch.setattr(train_bt,'validate_dataset',lambda _path,pairs,_base:{
+        'mode':'pool','request_ids':[p['id'] for p in pairs],'dataset_sha256':'synthetic'})
     with pytest.raises(ValueError,match='mix judge models'):
         train_bt.load_pool_batches(folders,['labels','labels'],False,objective.weights('v1'))
+    loaded=train_bt.load_pool_batches(folders,['labels','labels'],False,objective.weights('v1'),
+                                      allow_mixed_judges=True)
+    assert [row['models'] for row in loaded[4]]==[['claude-sonnet-5-5'],['claude-opus-5-5']]
+
+
+def test_label_model_uses_requested_alias_only_when_usage_missing(tmp_path):
+    folder=tmp_path/'batch'
+    label_dir=folder/'labels'
+    label_dir.mkdir(parents=True)
+    label=(label_dir/'chunk01.labels.jsonl')
+    label.write_text('',encoding='utf-8')
+    sidecar=Path(str(label)+'.provenance.json')
+    sidecar.write_text(json.dumps({'model_requested':'sonnet'}),encoding='utf-8')
+    models,_=train_bt.label_model_provenance(folder,'labels',[{'name':'chunk01'}])
+    assert models==['sonnet']
 
 
 def test_pool_batches_cli_forwards_multiple_batch_directories(monkeypatch):
     seen={}
     monkeypatch.setattr(sys,'argv',['train_bt.py','--pool-batches','batch1','batch2',
-                                   '--out','weights.json','--labels-dirs','labels','labels_opus'])
+                                   '--out','weights.json','--labels-dirs','labels','labels_opus',
+                                   '--allow-mixed-judges'])
     monkeypatch.setattr(train_bt,'pool_batches_main',
-                        lambda batches, out, partial, frozen, dirs:
-                        seen.update(batches=batches,out=out,partial=partial,frozen=frozen,dirs=dirs))
+                        lambda batches, out, partial, frozen, dirs, mixed:
+                        seen.update(batches=batches,out=out,partial=partial,frozen=frozen,dirs=dirs,mixed=mixed))
     train_bt.main()
     assert seen=={'batches':['batch1','batch2'],'out':'weights.json','partial':False,
-                  'frozen':[],'dirs':['labels','labels_opus']}
+                  'frozen':[],'dirs':['labels','labels_opus'],'mixed':True}

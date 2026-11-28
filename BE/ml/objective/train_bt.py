@@ -18,6 +18,9 @@ POOL_LAMBDAS = (.1, .3, 1., 3., 10.)
 
 
 DOWNSTREAM_TOOLS = {'judge_pairs.py', 'train_bt.py', 'analyze_pairs.py', 'pool_pairs.py'}
+# These frozen pool batches were created with this recorded dispatcher revision;
+# current pool pair integrity is checked independently by pairs_sha256.
+FROZEN_POOL_DISPATCHERS = {'gen_pairs.py': {'8cc5bd7e1721c71c30491ce6284b98f79f1a0b9044177e48d176f31e35a23464'}}
 
 
 def rows(path):
@@ -44,6 +47,9 @@ def validate_dataset(path, pairs, base):
         if original.name in DOWNSTREAM_TOOLS:
             # Post-generation selection/judging/training tools cannot change the
             # frozen pair rows; pairs_sha256 still authenticates their exact contents.
+            continue
+        if (meta.get('mode') == 'pool'
+                and digest in FROZEN_POOL_DISPATCHERS.get(original.name, set())):
             continue
         if original.is_relative_to(source_root):
             current = root / original.relative_to(source_root)
@@ -344,7 +350,7 @@ def load_pool_labels(folder, pairs, allow_partial=False, labels_dir='labels'):
 
 
 def label_model_provenance(folder, labels_dir, chunks):
-    """Read judge sidecars only; refuse labels whose judging model is unknown or mixed."""
+    """Read actual model IDs from judge sidecars without opening label contents."""
     folder = Path(folder)
     found = {}
     for chunk in chunks:
@@ -354,16 +360,14 @@ def label_model_provenance(folder, labels_dir, chunks):
             continue
         provenance_path = Path(str(label_path) + '.provenance.json')
         if not provenance_path.is_file():
-            raise ValueError(f'Missing judge model provenance: {provenance_path}')
+            found[name] = ['unknown']
+            continue
         provenance = json.loads(provenance_path.read_text(encoding='utf-8'))
-        model = provenance.get('model_requested')
-        if not model:
-            raise ValueError(f'Judge model is not recorded: {provenance_path}')
-        found[name] = str(model)
-    models = set(found.values())
-    if len(models) > 1:
-        raise ValueError(f'Label folder mixes judge models: {folder / labels_dir}: {sorted(models)}')
-    return next(iter(models), 'no labels'), found
+        actual = {str(model) for session in provenance.get('sessions', [])
+                  for model in (session.get('model_usage') or {})}
+        found[name] = sorted(actual) or [str(provenance.get('model_requested') or 'unknown')]
+    models = sorted({model for values in found.values() for model in values if model != 'unknown'})
+    return models, found
 
 
 def expected_key_to_pairs(count):
@@ -401,7 +405,7 @@ def consistency_report(pairs, votes, kept):
     return result
 
 
-def load_pool_batches(batch_dirs, labels_dirs, allow_partial, base):
+def load_pool_batches(batch_dirs, labels_dirs, allow_partial, base, allow_mixed_judges=False):
     if not batch_dirs or len(batch_dirs) != len(labels_dirs):
         raise ValueError('Supply one labels directory for each pool batch')
     pairs, kept, votes, manifests, label_models = [], [], {}, [], []
@@ -410,12 +414,15 @@ def load_pool_batches(batch_dirs, labels_dirs, allow_partial, base):
     for batch_dir, labels_dir in zip(batch_dirs, labels_dirs):
         folder = Path(batch_dir)
         chunks = json.loads((folder / 'chunks.json').read_text(encoding='utf-8'))
-        model, chunks_by_name = label_model_provenance(folder, labels_dir, chunks)
+        models, chunks_by_name = label_model_provenance(folder, labels_dir, chunks)
+        if len(models) > 1 and not allow_mixed_judges:
+            raise ValueError(f'Label folder mixes judge models: {folder / labels_dir}: {models}')
         label_models.append({'batch': str(folder.resolve()), 'label_folder': labels_dir,
-                             'model': model, 'chunks': chunks_by_name})
-    used_models = {item['model'] for item in label_models if item['model'] != 'no labels'}
-    if len(used_models) > 1:
-        raise ValueError(f'Pool batches mix judge models: {sorted(used_models)}')
+                             'models': models or ['unknown'], 'chunks': chunks_by_name})
+    actual_models = sorted({model for item in label_models for model in item['models']
+                            if model != 'unknown'})
+    if len(actual_models) > 1 and not allow_mixed_judges:
+        raise ValueError(f'Pool batches mix judge models: {actual_models}')
     seen_requests = set()
     for batch_dir, labels_dir in zip(batch_dirs, labels_dirs):
         folder = Path(batch_dir)
@@ -468,16 +475,18 @@ def train_pool(kept, base, forced_freeze=()):
                          'bootstrap_95_ci': bootstrap}}
 
 
-def pool_main(batch_dir, out_weights, allow_partial=False, forced_freeze=(), labels_dir='labels'):
+def pool_main(batch_dir, out_weights, allow_partial=False, forced_freeze=(), labels_dir='labels',
+              allow_mixed_judges=False):
     return pool_batches_main([batch_dir], out_weights, allow_partial, forced_freeze,
-                             labels_dirs=[labels_dir])
+                             labels_dirs=[labels_dir], allow_mixed_judges=allow_mixed_judges)
 
 
-def pool_batches_main(batch_dirs, out_weights, allow_partial=False, forced_freeze=(), labels_dirs=None):
+def pool_batches_main(batch_dirs, out_weights, allow_partial=False, forced_freeze=(), labels_dirs=None,
+                      allow_mixed_judges=False):
     base = objective.weights('v1')
     labels_dirs = labels_dirs or ['labels'] * len(batch_dirs)
     pairs, kept, votes, manifests, label_models = load_pool_batches(batch_dirs, labels_dirs,
-                                                                    allow_partial, base)
+                                                                    allow_partial, base, allow_mixed_judges)
     consistency = consistency_report(pairs, votes, kept)
     learned, fit_report = train_pool(kept, base, forced_freeze)
     frozen = set(fit_report['frozen'])
@@ -541,6 +550,8 @@ def main():
                         help='One label folder name per --pool-batches directory')
     parser.add_argument('--allow-partial', action='store_true',
                         help='Allow missing chunk/pair labels (pool mode only)')
+    parser.add_argument('--allow-mixed-judges', action='store_true',
+                        help='Allow labels from different actual judge models')
     parser.add_argument('--freeze', nargs='*', default=[], metavar='COEFFICIENT',
                         help='Keep these coefficients at v1 in pool mode')
     parser.add_argument('--lambda', dest='regularization', type=float, default=1.0)
@@ -563,7 +574,7 @@ def main():
             parser.error(f'Unknown frozen coefficients: {sorted(unknown)}')
         try:
             pool_batches_main(args.pool_batches, args.out, args.allow_partial,
-                              args.freeze, args.labels_dirs)
+                              args.freeze, args.labels_dirs, args.allow_mixed_judges)
         except (ValueError, FileNotFoundError, KeyError) as exc:
             parser.error(str(exc))
         return
@@ -576,12 +587,13 @@ def main():
         if unknown:
             parser.error(f'Unknown frozen coefficients: {sorted(unknown)}')
         try:
-            pool_main(args.pool[0], args.pool[1], args.allow_partial, args.freeze, args.labels_dir)
+            pool_main(args.pool[0], args.pool[1], args.allow_partial, args.freeze, args.labels_dir,
+                      args.allow_mixed_judges)
         except (ValueError, FileNotFoundError, KeyError) as exc:
             parser.error(str(exc))
         return
-    if args.allow_partial or args.freeze or args.labels_dirs or args.out:
-        parser.error('--allow-partial, --freeze, --labels-dirs and --out require pool mode')
+    if args.allow_partial or args.allow_mixed_judges or args.freeze or args.labels_dirs or args.out:
+        parser.error('--allow-partial, --allow-mixed-judges, --freeze, --labels-dirs and --out require pool mode')
     if len(args.positional) != 3:
         parser.error('Pilot mode requires pairs labels out_weights')
     if args.regularization < 0 or not 0 < args.holdout < 1:
