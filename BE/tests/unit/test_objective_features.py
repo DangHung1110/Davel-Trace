@@ -139,6 +139,59 @@ class TestSiesta(unittest.TestCase):
         self.assertEqual(f["rest"], 0.0)
 
 
+class TestIdlePenalty(unittest.TestCase):
+    def test_thirty_minute_gap_costs_thirty_times_w_wait(self):
+        pois = [_poi("a", "history", "trung_tam", 4.0, visit=60,
+                     windows=((8 * 60, 9 * 60),)),
+                _poi("b", "beach", "son_tra", 3.0, visit=60,
+                     windows=((9 * 60 + 52, 10 * 60 + 52),))]
+        travel = _travel(pois, same=0, cross=10)
+        w = dict(objective.weights("v1"), w_wait=0.022800713704229123)
+        spec = _spec(w=w)
+        out = _solve(pois, travel, spec, start=8 * 60, end=12 * 60,
+                     must_visit=["a", "b"])
+        acts = _acts_min(out)
+        f = objective.features(acts, {p.poi_id: p for p in pois}, travel, spec,
+                               8 * 60, 12 * 60)
+        self.assertEqual(f["wait"], 30)
+        self.assertAlmostEqual(spec.coef("w_wait") * f["wait"],
+                               30 * spec.coef("w_wait"))
+        self.assertAlmostEqual(_model_j(out), objective.objective_value(f, spec), delta=0.01)
+
+    def test_lunch_rest_is_not_charged_as_idle(self):
+        pois = [_poi("museum", "history", "trung_tam", 4.4),
+                _poi("lunch", "", "trung_tam", 3.5, restaurant=True, windows=MEALS),
+                _poi("temple", "religious", "trung_tam", 4.0)]
+        travel = _travel(pois, same=10, cross=10)
+        spec = _spec(w={**objective.weights("v1"), "w_wait": 0.02})
+        out = _solve(pois, travel, spec, rest_after_lunch=60,
+                     must_visit=["museum", "lunch", "temple"])
+        acts = _acts_min(out)
+        f = objective.features(acts, {p.poi_id: p for p in pois}, travel, spec,
+                               8 * 60, 18 * 60, rest_minutes=60)
+        self.assertTrue(objective.rest_taken(acts, {p.poi_id: p for p in pois},
+                                             spec, 60))
+        self.assertAlmostEqual(_model_j(out), objective.objective_value(f, spec), delta=0.01)
+
+    def test_v1_zero_wait_weight_keeps_fixed_plans(self):
+        for start, end, must in ((8 * 60, 18 * 60, ["museum"]),
+                                 (8 * 60, 18 * 60, ["museum", "lunch"]),
+                                 (8 * 60, 21 * 60, ["museum", "lunch", "dinner"])):
+            pois = [_poi("museum", "history", "trung_tam", 4.4),
+                    _poi("lunch", "", "trung_tam", 3.5, restaurant=True,
+                         windows=MEALS),
+                    _poi("dinner", "", "trung_tam", 3.4, restaurant=True,
+                         windows=MEALS)]
+            travel = _travel(pois)
+            w = objective.weights("v1")
+            with_term = _solve(pois, travel, _spec(w=w), start=start, end=end,
+                               must_visit=must)
+            without_key = _solve(pois, travel, _spec(w={k: v for k, v in w.items()
+                                                         if k != "w_wait"}),
+                                 start=start, end=end, must_visit=must)
+            self.assertEqual(_acts_min(with_term), _acts_min(without_key))
+
+
 class TestMealPairs(unittest.TestCase):
     def test_lunch_and_dinner_pay_what_the_solver_charges(self):
         pois = [

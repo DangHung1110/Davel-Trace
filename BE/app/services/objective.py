@@ -18,8 +18,7 @@ term of one objective, so a plan may break it when that is worth the cost:
        + w_edge * sum q_ij a_ij                 T10 PATM transition bonus
        - sum_k sigma_k d_k                      T11 near-duplicates: same site, area +
                                                 stop inside it, 2nd market, same dish
-       - w_wait * idle minutes                  measured only: w_wait is 0 in v1 and the
-                                                solver has no such term (`features`)
+       - w_wait * idle minutes                  T12; zero in v1, learned in candidate
 
 T3 is submodular: the first stop of a group is free, every further one costs
 more than the one before. All weights are in units of U, the top candidate score
@@ -606,8 +605,7 @@ def features(acts: list[dict], stubs: dict, travel: dict, spec: Spec,
     f["state"], f["rain"] = state_terms(acts, stubs, bands, state_scores, state_costs)
     # T11
     f.update(duplicate_counts([stubs[p] for p in order]))
-    # Idle minutes between stops: measured, not optimised (w_wait 0 in v1), so a pilot
-    # can tell whether a judge minds the wait before J charges it.
+    # Idle minutes between stops. v1 keeps w_wait at zero; learned candidates can charge it.
     f["wait"] = idle_minutes(acts, stubs, travel, rest_minutes)
     return f
 

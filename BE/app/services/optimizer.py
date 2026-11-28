@@ -531,6 +531,14 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
         for attr, kind in (("site", "same_site"), ("substitute", "market"), ("dish", "dish")):
             if getattr(poi, attr) and (attr, getattr(poi, attr)) in seated_keys:
                 gain -= spec.duplicate(kind)
+        if last is not None and spec.coef("w_wait") > 0 and hint:
+            last_start = hint[-1][1]
+            allowed = leg + STOP_OVERHEAD_MIN
+            if (rest_after_lunch and objective_mod.is_lunch(
+                    last, last_start, last.visit_min)):
+                allowed = max(allowed, int(rest_after_lunch))
+            gain -= spec.coef("w_wait") * max(
+                0, start - last_start - last.visit_min - allowed)
         k0s = objective_mod.sight_k0(spec, trip.start_min, trip.end_min)
         if k0s is not None:
             windows = objective_mod.main_meals(spec, trip.start_min, trip.end_min)
@@ -909,10 +917,10 @@ def _hint_dup_kinds(spec) -> frozenset:
 
 
 def _objective_v1_terms(m, spec, pois: list[StubPOI], ids: list[str], travel: dict,
-                        trip: StubTrip, t: dict, visit: dict, arc: dict, unit: float,
+                        trip: StubTrip, t: dict, dur: dict, visit: dict, arc: dict, unit: float,
                         slot_hits: dict, a1_hard: bool, rest_taken, tmax: int,
-                        spans: dict | None = None):
-    """Objective v1 terms T3-T9 (BE/app/services/objective.py), as one linear expression.
+                        spans: dict | None = None, rest_after_lunch: int | None = None):
+    """Objective v1 terms T3-T12 (BE/app/services/objective.py), as one linear expression.
 
     Every coefficient is a weight in U times `unit * 1000`, the scale of the value
     term (`sco * 1000`), rounded to an integer like the rest of the model.
@@ -970,6 +978,43 @@ def _objective_v1_terms(m, spec, pois: list[StubPOI], ids: list[str], travel: di
                 cost += gamma * spec.beta(pois[i - 1].group)
             if cost:
                 expr -= k(cost) * arc[(i, j)]
+    # T12: idle between consecutive stops, matching objective.idle_minutes. Arc
+    # timing already guarantees non-negative ordinary slack; after lunch, the
+    # configured rest allowance reduces that slack, floored at zero.
+    w_wait = spec.coef("w_wait")
+    if w_wait > 0:
+        from BE.app.services.soft_rules import LUNCH_REQUIRED, MEAL_SLOTS
+
+        lunch_by_node = {}
+        if rest_after_lunch:
+            for i in range(1, n + 1):
+                poi = pois[i - 1]
+                if poi.booking:
+                    lunch_by_node[i] = _overlap_hits(
+                        m, t, dur, visit, i, MEAL_SLOTS[0][0], MEAL_SLOTS[0][1],
+                        "wait_lunch")
+                elif poi.restaurant:
+                    lunch_by_node[i] = _window_hits(
+                        m, t, visit, i, LUNCH_REQUIRED[0], LUNCH_REQUIRED[1],
+                        "wait_lunch", (spans or {}).get(i))
+        horizon = max(0, tmax - trip.start_min)
+        for i in range(1, n + 1):
+            for j in range(1, n + 1):
+                if i == j:
+                    continue
+                minutes = travel.get((ids[i - 1], ids[j - 1]))
+                if minutes is None:  # that arc is already forbidden by the model
+                    continue
+                ordinary = int(minutes) + STOP_OVERHEAD_MIN
+                idle = m.NewIntVar(0, horizon, f"idle_{i}_{j}")
+                m.Add(idle <= horizon * arc[(i, j)])
+                raw = t[j] - t[i] - dur[i] - ordinary
+                if rest_after_lunch and i in lunch_by_node:
+                    discount = max(0, int(rest_after_lunch) - ordinary)
+                    m.Add(idle >= raw - discount * lunch_by_node[i]).OnlyEnforceIf(arc[(i, j)])
+                else:
+                    m.Add(idle >= raw).OnlyEnforceIf(arc[(i, j)])
+                expr -= k(w_wait) * idle
     # T5: a meal in each meal window the day spans.
     bonus = spec.w.get("meal_bonus") or {}
     meal_scale = spec.coef("meal_scale")
@@ -1618,8 +1663,9 @@ def optimize(pois: list[StubPOI], travel: dict[tuple[str, str], int],
                                        offset=dur[i] * frac[0] // frac[1])
                     obj += delta * hit
     if objective is not None:
-        obj += _objective_v1_terms(m, objective, pois, ids, travel, trip, t, visit, arc,
-                                   unit, slot_hits, a1_hard, rest_taken, tmax, spans)
+        obj += _objective_v1_terms(m, objective, pois, ids, travel, trip, t, dur, visit, arc,
+                                   unit, slot_hits, a1_hard, rest_taken, tmax, spans,
+                                   rest_after_lunch)
     m.Maximize(obj)
 
     # Deterministic initial solution (see _greedy_hint): keeps the harness's
