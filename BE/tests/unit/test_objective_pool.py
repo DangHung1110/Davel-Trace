@@ -62,6 +62,23 @@ def test_pool_selection_minimum_abs_delta_j_floor():
     assert stats['skipped_by_min_abs_dj']
 
 
+def test_pool_floor_uses_centre_j_and_keeps_both_deltas():
+    plans=[]
+    for i in range(4):
+        f=dict.fromkeys(objective.FEATURES,0.)
+        f.update(value=5.,ride=float(i),state=i*.01)
+        plans.append({'view':{'stops':[],'totals':{}},'features':f,'j':5-i*.01,
+                      'j_v1':5-i*.1,'j_centre':5-i*.01})
+    result={'id':'gv2-000102','trip':{},'plans':plans}
+    stats={}
+    assert pp.select_pairs(result,Counter(),{},'train',.05,stats)==[]
+    assert stats['skipped_by_min_abs_dj']
+    result['plans']=[{**p,'j_centre':p['j_v1']} for p in plans]
+    selected=pp.select_pairs(result,Counter(),{},'train',.05,{})
+    assert selected and all(abs(p['delta_j_centre'])>=.05 for p in selected)
+    assert all(abs(p['delta_j_v1'])>=.05 for p in selected)
+
+
 def test_batch2_ids_start_after_batch1_and_exclude_test_and_pilot():
     records=[{'id':f'gv2-{i:06d}'} for i in range(1,11)]
     selected,after=pp.select_batch_records(records,{'gv2-000006'},
@@ -81,6 +98,25 @@ def test_pool_generator_cli_forwards_floor_and_batch_exclusions(monkeypatch):
     assert run.call_args.args==('repo','data','test_ids','pairs.jsonl','120','2',
                                 '--min-abs-dj','.03','--exclude-manifest',
                                 'batch1.manifest.json','--batch-name','Batch 2')
+
+
+def test_perturb_frozen_generator_cli_forwards_mode_options(monkeypatch):
+    monkeypatch.setattr(sys,'argv',['gen_pairs.py','repo','data','test_ids','pairs.jsonl',
+                                   '120','2','--mode','perturb-frozen','--coefs','meal_scale,rest_scale',
+                                   '--center-weights','centre.json','--bonus-factor','2.5'])
+    with patch.object(pp,'run') as run:
+        gen.main()
+    assert run.call_args.args==('repo','data','test_ids','pairs.jsonl','120','2',
+        '--coefs','meal_scale,rest_scale','--center-weights','centre.json',
+        '--bonus-factor','2.5','--sampling-mode','perturb-frozen')
+
+
+def test_batch_selection_excludes_union_of_previous_batches():
+    records=[{'id':f'gv2-{i:06d}'} for i in range(1,12)]
+    selected,after=pp.select_batch_records(records,set(),{'gv2-000002'},
+        {'gv2-000003','gv2-000005','gv2-000007'},2)
+    assert after=='gv2-000007'
+    assert [r['id'] for r in selected]==['gv2-000008','gv2-000009']
 
 def test_pool_collection_filters_band_duplicates_and_failed_gate():
     def plan(ids,j,passed=True):

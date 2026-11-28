@@ -196,8 +196,12 @@ def main():
             from BE.ml.objective.pool_pairs import run
             run(*sys.argv[1:])
             return
+        if mode == 'perturb-frozen':
+            from BE.ml.objective.pool_pairs import run
+            run(*sys.argv[1:], '--sampling-mode', 'perturb-frozen')
+            return
         if mode != 'perturb':
-            raise ValueError('mode must be pool or perturb')
+            raise ValueError('mode must be pool, perturb, or perturb-frozen')
     repo, data, test_ids, out = map(os.path.abspath, sys.argv[1:5])
     count = int(sys.argv[5]) if len(sys.argv) > 5 else 40
     workers = int(sys.argv[6]) if len(sys.argv) > 6 else 1
