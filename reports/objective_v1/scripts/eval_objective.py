@@ -18,10 +18,13 @@ _G: dict = {}
 def init(repo: str, config: str, model_dir: str):
     os.environ["DAVEL_SOLVER_CANDIDATES"] = "40"
     os.environ.pop("DAVEL_LEARNED_FILTER", None)
-    mode, _, prof = config.partition(":")
+    os.chdir(repo)
+    if os.path.isfile(config):  # Windows drive paths contain a colon too.
+        mode, prof = config, ""
+    else:
+        mode, _, prof = config.partition(":")
     os.environ["DAVEL_OBJECTIVE"] = mode
     _G["profile_name"] = prof or "balanced"
-    os.chdir(repo)
     sys.path.insert(0, repo)
     import warnings
     warnings.filterwarnings("ignore")
@@ -58,12 +61,25 @@ def solve(rec: dict) -> dict:
         rep = {"passed": g["passed"], "failed": g["failed"], "soft_failed": g.get("soft_failed")}
     features = ((plan.get("_features") or {}).get("shown") or {}).get("features") or {}
     from BE.app.services import objective
+    from BE.app.services.soft_rules import LUNCH_REQUIRED
+    from BE.common import to_min
+    start_min = to_min(trip.get("start_time", "07:00"))
+    end_min = to_min(trip.get("end_time", "20:00"))
+    lunch_needed = (bool(trip.get("meals")) and start_min <= LUNCH_REQUIRED[0]
+                    and end_min >= LUNCH_REQUIRED[1])
+    lunch_covered = (not lunch_needed or any(
+        _G["soft_rules"].poi_category(by_id.get(row[0])) == "restaurant"
+        and LUNCH_REQUIRED[0] <= to_min(row[1]) < LUNCH_REQUIRED[1]
+        for row in acts) or any(
+            _G["soft_rules"].poi_category(by_id.get(row[0])) != "restaurant"
+            and to_min(row[1]) <= LUNCH_REQUIRED[0]
+            and to_min(row[2]) >= LUNCH_REQUIRED[1]
+            and to_min(row[2]) - to_min(row[1]) >= 300 for row in acts))
     ctx = plan.get("_context") or {}
     gaps_over_60 = 0
     if ctx.get("trip") and ctx.get("pois") is not None and ctx.get("travel") is not None:
         shown = objective.shown_acts(plan.get("activities") or [])
         from BE.app.services.optimizer import poi_to_stub
-        from BE.common import to_min
         trip_ctx = ctx["trip"]
         stubs = {p["poi_id"]: poi_to_stub(p, trip_ctx) for p in ctx["pois"]}
         spec = objective.build_spec(trip_ctx)
@@ -109,7 +125,10 @@ def solve(rec: dict) -> dict:
                      (trip.get("profile") or {}).get("tempo")),
             "midday_break_min": int(((plan.get("template") or {}).get("rest_block") or {}).get("minutes") or 0),
             "gaps_over_60": gaps_over_60,
+            "lunch_needed": lunch_needed, "lunch_covered": bool(lunch_covered),
             "evening_day": dinner_needed, "dinner_covered": bool(dinner_covered),
+            "solver_status": ((plan.get("_features") or {}).get("status")),
+            "infeasible_by": plan.get("infeasible_by"),
             "judge_plan": judge_plan,
             "pool": len((plan.get("_context") or {}).get("pois") or []),
             "elapsed": round(time.time() - t0, 2)}
@@ -120,15 +139,25 @@ def main():
     workers = int(sys.argv[6]) if len(sys.argv) > 6 else 2
     limit = int(sys.argv[7]) if len(sys.argv) > 7 else 10 ** 9
     model_dir = os.path.dirname(os.path.abspath(test_ids))
-    wanted = set(json.load(open(test_ids)))
+    if str(test_ids).lower().endswith('.jsonl'):
+        wanted = {json.loads(line)['id'] for line in open(test_ids, encoding='utf-8')
+                  if line.strip()}
+    else:
+        wanted = set(json.load(open(test_ids, encoding='utf-8')))
     recs = {}
-    for f in glob.glob(os.path.join(data_dir, "**", "teacher_*.jsonl"), recursive=True):
+    record_file = os.path.isfile(data_dir)
+    sources = ([data_dir] if record_file else
+               glob.glob(os.path.join(data_dir, "**", "teacher_*.jsonl"), recursive=True))
+    for f in sources:
         for line in open(f, encoding="utf-8"):
             try:
                 r = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if r.get("id") in wanted and "error" not in r and r["solution"]:
+            if (r.get("id") in wanted and "error" not in r
+                    and (r.get("solution") or record_file) and r.get("trip")):
+                r.setdefault('profile', (r.get('trip') or {}).get('profile') or {})
+                r.setdefault('elapsed_s', 0.0)
                 recs[r["id"]] = r
     todo = sorted(recs.values(), key=lambda r: r["id"])[:limit]
     print(f"[eval] {config}: {len(todo)} held-out requests", flush=True)

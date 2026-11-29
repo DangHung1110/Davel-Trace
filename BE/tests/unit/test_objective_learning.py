@@ -343,6 +343,25 @@ def test_objective_dataset_rejects_stale_or_mixed_provenance(tmp_path):
             train_bt.validate_dataset(path, [pair], base)
 
 
+def test_objective_dataset_accepts_frozen_v5_feature_schema(tmp_path):
+    root = Path(__file__).resolve().parents[3]
+    ids = tmp_path / 'ids.json'
+    ids.write_text('[]', encoding='utf-8')
+    meta = gen_pairs.manifest(root, tmp_path, ids, [{'id': 'gv2-old-v5'}], 1)
+    meta.update(schema_version=5, feature_schema=train_bt.LEGACY_MEAL_END_FEATURE_SCHEMA,
+                features=list(train_bt.LEGACY_MEAL_END_FEATURES), complete=True)
+    context = {k: meta[k] for k in ('feature_schema', 'a2_rule',
+                                   'baseline_weights_sha256', 'dataset_sha256')}
+    features = dict.fromkeys(train_bt.LEGACY_MEAL_END_FEATURES, 0.0)
+    pair = {'schema_version': 5, 'id': 'gv2-old-v5', 'trip': {}, 'context': context,
+            'fA': dict(features), 'fB': dict(features)}
+    path = tmp_path / 'pairs-v5.jsonl'
+    path.write_text(json.dumps(pair) + '\n', encoding='utf-8')
+    meta['pairs_sha256'] = gen_pairs.file_hash(path)
+    Path(str(path) + '.manifest.json').write_text(json.dumps(meta), encoding='utf-8')
+    assert train_bt.validate_dataset(path, [pair], objective.weights('v1'))['schema_version'] == 5
+
+
 def test_objective_training_refuses_old_or_nonfinite_features():
     import pytest
     pair = {'trip': {}, 'fA': dict.fromkeys(objective.FEATURES, 0.),
@@ -410,6 +429,16 @@ def test_design_accepts_frozen_v4_features_and_new_start_slack():
     _, x = train_bt.design(pair, 'base', base, ('w_start',))
     assert x == [0.0]
     pair['fA']['start_slack'] = 120.0
+    pair['fB']['start_slack'] = 0.0
+    _, x = train_bt.design(pair, 'base', base, ('w_start',))
+    assert x == [-120.0]
+
+
+def test_design_accepts_frozen_v5_features_with_start_slack():
+    base = objective.weights('v1')
+    old = {name: 0.0 for name in train_bt.LEGACY_MEAL_END_FEATURES}
+    old['start_slack'] = 120.0
+    pair = {'trip': {}, 'fA': dict(old), 'fB': dict(old)}
     pair['fB']['start_slack'] = 0.0
     _, x = train_bt.design(pair, 'base', base, ('w_start',))
     assert x == [-120.0]
