@@ -12,12 +12,34 @@ E starts from v2_candidate_d2. The new `meal_required` key applies only to a req
 | gold | e | 30 | 100.0% (10) | n/a | 6.3 | 0 | 5.20 | 37.4 | 0.0 | 0.0 | 3/1/0/0 | 0.00 | 100.0% | 23.20/105.81 | 0/12; 1 empty |
 | savings | v1 | 30 | 100.0% (14) | 87.5% (8) | 34.1 | 1 | 6.00 | 35.0 | 37.6 | 11.3 | 0/0/0/2 | 0.00 | 100.0% | 16.32/31.40 | 0 empty; timeout not logged |
 | savings | d2 | 30 | 100.0% (14) | 62.5% (8) | 69.3 | 9 | 5.97 | 37.4 | 0.0 | 1.3 | 0/0/0/2 | 0.00 | 100.0% | 20.94/27.18 | 0 empty; timeout not logged |
-| savings | e | 30 | 100.0% (14) | 100.0% (8) | 8.3 | 0 | 5.67 | 55.5 | 0.0 | 1.9 | 2/2/0/2 | 0.03 | 100.0% | 26.09/40.39 | 0/20; 0 empty |
+| savings | e (fixed profile) | 30 | 100.0% (14) | 87.5% (8) | 36.4 | 4 | 6.07 | 53.5 | 0.8 | 3.8 | 0/1/0/4 | 0.00 | 100.0% | 21.62/30.09 | 0/24; 0 empty |
 | experience | v1 | 30 | 100.0% (14) | 87.5% (8) | 34.4 | 2 | 5.17 | 50.9 | 8.5 | 4.5 | 2/0/0/3 | 0.00 | 100.0% | 19.46/28.03 | 0 empty; timeout not logged |
 | experience | d2 | 30 | 100.0% (14) | 87.5% (8) | 62.6 | 7 | 5.07 | 39.8 | 0.0 | 2.8 | 3/0/0/2 | 0.03 | 100.0% | 19.88/26.82 | 0 empty; timeout not logged |
-| experience | e | 30 | 100.0% (14) | 100.0% (8) | 8.3 | 0 | 5.67 | 55.5 | 0.0 | 1.9 | 2/2/0/2 | 0.03 | 100.0% | 23.69/32.59 | 0/20; 0 empty |
+| experience | e (fixed profile) | 30 | 100.0% (14) | 100.0% (8) | 15.8 | 1 | 5.37 | 61.4 | 1.0 | 4.1 | 4/1/0/3 | 0.03 | 100.0% | 18.87/25.57 | 0/19; 0 empty |
 
-Prior v1/D2 files did not persist solver statuses, so their timeout counts are not logged. Empty-plan counts are still reported. E records infeasible, timeout and empty-plan counts directly.
+Prior v1/D2 files did not persist solver statuses, so their timeout counts are not logged. Empty-plan counts are still reported. E records infeasible, timeout and empty-plan counts directly. The original E savings/experience rows above were replaced after finding that the file-path parser dropped `:profile` and ran both suites as balanced. Corrected outputs are `savings_v2_candidate_e_fixed.jsonl` and `experience_v2_candidate_e_fixed.jsonl`; v1 and D2 rows were configured with `v1:savings` / `v1:experience` and `v2_candidate_d2:savings` / `v2_candidate_d2:experience`, respectively. Both suites use the same 30 IDs and identical trip payloads between savings and experience; plans differ because their profile objectives differ.
+
+## Profile parsing fix
+
+`eval_objective.py` now splits a profile suffix after an existing weights file, including Windows paths such as `C:/.../v2_candidate_e.json:savings`. The plain file path still defaults to balanced, while named objective strings retain the `name:profile` form. Regression tests cover both profile forms and the no-suffix default.
+
+## Repeat investigation
+
+The held-out E repeat counts (café/museum/market/viewpoint: 17/21/3/5) are from the balanced run, not the profile suites. Five examples from that held-out run:
+
+| Request | Repeated POIs |
+|---|---|
+| gv2-000003 | Bảo tàng Điêu khắc Chăm Đà Nẵng; Bảo Tàng Đà Nẵng |
+| gv2-000091 | Lapin Bakery & Dessert Cafe; XLIII Specialty Coffee |
+| gv2-000113 | Đỉnh Bà Nà; Cầu Vàng |
+| gv2-000272 | Hoi An Roastery; Cargo Club Cafe & Restaurant; Nghé Coffee Hội An |
+| gv2-000295 | Chợ Hàn; Chợ Đêm Sơn Trà |
+
+The objective groups separate POIs by dwell kind (both museums map to `history`), and the per-group repeat term is soft: the next high-scoring stop can still outweigh its repeat cost. `w_end` can increase the value of filling otherwise unused time, making such a stop competitive; the meal penalty has no direct repeat-group term. With the correct savings/experience profiles, the same repeats are lower: savings 0/1/0/4 and experience 4/1/0/3, versus v1 0/0/0/2 and 2/0/0/3, and D2 0/0/0/2 and 3/0/0/2. No weights were changed. A candidate fix is to raise E's per-day same-group penalty for history, café, and viewpoint (by increasing only those `beta` values or a separate E-only repeat scale); this should trade some same-group repeats for other groups or fewer stops, while potentially increasing slack/ride. A 20-request ablation was not run because each corrected 30-request profile suite took several minutes on this low-RAM runner, so that additional solver experiment was not cheap.
+
+## Solver timeout meaning
+
+The eval call gives CP-SAT a 60 s wall-clock guard and `det_time=5.0`; with deterministic mode enabled, ordinary search stops at that 5.0 deterministic-time budget. `feasible-timeout` means a feasible incumbent was returned without proving optimality inside that search budget; it is not infeasibility. On the first 20 held-out IDs, v1 returned `feasible-timeout` for 10/20 and `optimal` for 10/20 (median elapsed 12.18 s, p95 20.57 s). E's full held-out run recorded 132/259 `feasible-timeout`; both variants hit the deterministic search budget, while the 60 s wall guard is a separate cap.
 
 ## Previous blind v1 wins against D2 (46)
 
