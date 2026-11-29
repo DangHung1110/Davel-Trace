@@ -373,9 +373,12 @@ def test_wait_recompute_uses_shown_plans_without_mutating_any_batch_file():
         'dinner': {'poi_id': 'dinner', 'cat': 'restaurant', 'name': 'Dinner', 'visit_min': 90},
     }
     result = train_bt.recompute_wait_features([pair], pois)
-    assert result == {'pairs': 1, 'delta_wait_changed': 1}
+    assert result == {'pairs': 1, 'delta_wait_changed': 1,
+                      'delta_start_slack_changed': 1}
     assert pair['fA']['wait'] == 120
     assert pair['fB']['wait'] == 0
+    assert pair['fA']['start_slack'] == 0
+    assert pair['fB']['start_slack'] == 160
 
 
 def test_wait_recompute_stops_when_a_shown_leg_is_missing():
@@ -394,6 +397,19 @@ def test_wait_recompute_stops_when_a_shown_leg_is_missing():
 
 def test_wait_recompute_defaults_on_only_when_w_wait_is_learnable():
     assert train_bt.resolve_recompute_wait(['w_wait']) is True
+    assert train_bt.resolve_recompute_wait(['w_start']) is True
     assert train_bt.resolve_recompute_wait(['tau']) is False
     assert train_bt.resolve_recompute_wait(['w_wait'], False) is False
     assert train_bt.resolve_recompute_wait([], True) is True
+
+
+def test_design_accepts_frozen_v4_features_and_new_start_slack():
+    base = objective.weights('v1')
+    old = {name: 0.0 for name in train_bt.LEGACY_START_FEATURES}
+    pair = {'trip': {}, 'fA': dict(old), 'fB': dict(old)}
+    _, x = train_bt.design(pair, 'base', base, ('w_start',))
+    assert x == [0.0]
+    pair['fA']['start_slack'] = 120.0
+    pair['fB']['start_slack'] = 0.0
+    _, x = train_bt.design(pair, 'base', base, ('w_start',))
+    assert x == [-120.0]

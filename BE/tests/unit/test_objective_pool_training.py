@@ -249,7 +249,7 @@ def test_pool_batches_cli_forwards_multiple_batch_directories(monkeypatch):
     seen={}
     monkeypatch.setattr(sys,'argv',['train_bt.py','--pool-batches','batch1','batch2',
                                    '--out','weights.json','--labels-dirs','labels','labels_opus',
-                                   '--allow-mixed-judges','--extra-coefs','w_wait'])
+                                   '--allow-mixed-judges','--extra-coefs','w_wait,w_start'])
     monkeypatch.setattr(train_bt,'pool_batches_main',
                         lambda batches, out, partial, frozen, dirs, mixed, extra, ablation, recompute:
                         seen.update(batches=batches,out=out,partial=partial,frozen=frozen,dirs=dirs,
@@ -257,4 +257,4 @@ def test_pool_batches_cli_forwards_multiple_batch_directories(monkeypatch):
     train_bt.main()
     assert seen=={'batches':['batch1','batch2'],'out':'weights.json','partial':False,
                   'frozen':[],'dirs':['labels','labels_opus'],'mixed':True,
-                  'extra':['w_wait'],'ablation':None,'recompute':None}
+                  'extra':['w_wait','w_start'],'ablation':None,'recompute':None}

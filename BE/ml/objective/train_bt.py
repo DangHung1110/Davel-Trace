@@ -15,12 +15,17 @@ from BE.ml.objective.gen_pairs import COEFS, SCHEMA_VERSION, file_hash, weights_
 from BE.ml.objective.render_pairs import pair_hash
 
 POOL_LAMBDAS = (.1, .3, 1., 3., 10.)
+LEGACY_START_FEATURE_SCHEMA = 'objective-shown-v4-a2-pairs'
+LEGACY_START_FEATURES = tuple(name for name in objective.FEATURES if name != 'start_slack')
 
 
 DOWNSTREAM_TOOLS = {'judge_pairs.py', 'train_bt.py', 'analyze_pairs.py', 'pool_pairs.py'}
 # These frozen pool batches were created with this recorded dispatcher revision;
 # current pool pair integrity is checked independently by pairs_sha256.
-FROZEN_POOL_DISPATCHERS = {'gen_pairs.py': {'8cc5bd7e1721c71c30491ce6284b98f79f1a0b9044177e48d176f31e35a23464'}}
+FROZEN_POOL_DISPATCHERS = {'gen_pairs.py': {
+    '8cc5bd7e1721c71c30491ce6284b98f79f1a0b9044177e48d176f31e35a23464',
+    '585992a87095a15f20776e98e075f688b7570f360e3a310a98bb46997dc63225',
+}}
 FROZEN_POOL_SOURCE_HASHES = {
     'objective.py': {
         '446afa7d24159a3eeff2245e9c0e5cac6a5712b3d334f1ac7fecb5d3579387d9',
@@ -46,7 +51,13 @@ def validate_dataset(path, pairs, base):
     expected = {'schema_version': SCHEMA_VERSION, 'feature_schema': objective.FEATURE_SCHEMA,
                 'a2_rule': objective.A2_RULE, 'features': list(objective.FEATURES),
                 'baseline_weights_sha256': weights_hash(base)}
-    if any(meta.get(k) != v for k, v in expected.items()):
+    current_schema = all(meta.get(k) == v for k, v in expected.items())
+    legacy_schema = (meta.get('schema_version') == 4
+                     and meta.get('feature_schema') == LEGACY_START_FEATURE_SCHEMA
+                     and meta.get('a2_rule') == objective.A2_RULE
+                     and meta.get('features') == list(LEGACY_START_FEATURES)
+                     and meta.get('baseline_weights_sha256') == weights_hash(base))
+    if not current_schema and not legacy_schema:
         raise ValueError('Incompatible dataset schema/objective/weights; regenerate this pilot')
     if not meta.get('complete') or meta.get('pairs_sha256') != file_hash(path):
         raise ValueError('Dataset is incomplete or its contents do not match the manifest')
@@ -73,7 +84,7 @@ def validate_dataset(path, pairs, base):
     provenance = {k: meta[k] for k in ('feature_schema', 'a2_rule',
                                       'baseline_weights_sha256', 'dataset_sha256')}
     for pair in pairs:
-        if (pair.get('schema_version') != SCHEMA_VERSION
+        if (pair.get('schema_version') != meta.get('schema_version')
                 or any((pair.get('context') or {}).get(k) != v for k, v in provenance.items())
                 or pair.get('id') not in meta['request_ids']):
             raise ValueError('Pair provenance does not match its dataset manifest')
@@ -94,7 +105,7 @@ def recompute_wait_features(pairs, pois_by_id):
     from BE.app.services.optimizer import poi_to_stub
     from BE.common import deadline, to_min
 
-    changed = 0
+    changed = start_changed = 0
     for pair in pairs:
         trip = pair.get('trip') or {}
         profile = trip.get('profile') or {}
@@ -113,6 +124,10 @@ def recompute_wait_features(pairs, pois_by_id):
         if not math.isfinite(old_a) or not math.isfinite(old_b):
             raise ValueError(f"Cannot recompute wait: nonfinite stored wait for {pair.get('id')}")
         old_delta = old_a - old_b
+        old_start = {side: pair[f'f{side}'].get('start_slack') for side in ('A', 'B')}
+        if any(value is not None and not math.isfinite(float(value))
+               for value in old_start.values()):
+            raise ValueError(f"Cannot recompute start_slack: nonfinite stored value for {pair.get('id')}")
         updated = {}
         for side in ('A', 'B'):
             stops = (pair.get(side) or {}).get('stops')
@@ -137,14 +152,23 @@ def recompute_wait_features(pairs, pois_by_id):
                 previous = pid
             shown = objective.shown_acts(acts)
             updated[side] = objective.idle_minutes(shown, stubs, travel, rest, windows)
+            updated[f'{side}_start_slack'] = max(0, int(shown[0]['start']) - start_min)
         new_delta = updated['A'] - updated['B']
         changed += abs(old_delta - new_delta) > 1e-9
-        pair['fA']['wait'], pair['fB']['wait'] = updated['A'], updated['B']
-    return {'pairs': len(pairs), 'delta_wait_changed': changed}
+        old_start_delta = (None if any(value is None for value in old_start.values()) else
+                           float(old_start['A']) - float(old_start['B']))
+        new_start_delta = updated['A_start_slack'] - updated['B_start_slack']
+        start_changed += (old_start_delta is None
+                          or abs(old_start_delta - new_start_delta) > 1e-9)
+        for side in ('A', 'B'):
+            pair[f'f{side}']['wait'] = updated[side]
+            pair[f'f{side}']['start_slack'] = updated[f'{side}_start_slack']
+    return {'pairs': len(pairs), 'delta_wait_changed': changed,
+            'delta_start_slack_changed': start_changed}
 
 
 def resolve_recompute_wait(extra_coefs, requested=None):
-    return 'w_wait' in extra_coefs if requested is None else bool(requested)
+    return bool({'w_wait', 'w_start'} & set(extra_coefs)) if requested is None else bool(requested)
 
 
 def consistent(pairs, labels, key):
@@ -182,12 +206,14 @@ def consistent(pairs, labels, key):
 
 def design(pair, winner, base, coefs=COEFS):
     # Taking objective_value differences keeps food-tour and profile overrides exact.
+    features = {}
     for side in ('fA', 'fB'):
-        if (set(pair[side]) != set(objective.FEATURES)
+        if (set(pair[side]) not in (set(objective.FEATURES), set(LEGACY_START_FEATURES))
                 or any(not math.isfinite(v) for v in pair[side].values())):
             raise ValueError('Incompatible/nonfinite features; regenerate with the current schema')
+        features[side] = {**pair[side], 'start_slack': float(pair[side].get('start_slack', 0.0))}
     spec = objective.build_spec(pair['trip'], w=base, profile='balanced')
-    delta = {k: pair['fA'][k] - pair['fB'][k] for k in objective.FEATURES}
+    delta = {k: features['fA'][k] - features['fB'][k] for k in objective.FEATURES}
     baseline = objective.objective_value(delta, spec)
     x = []
     for name in coefs:
@@ -393,8 +419,8 @@ def fit_pool(pairs, winners, base, frozen=(), lambdas=POOL_LAMBDAS, extra_coefs=
     if not train or not validation:
         raise ValueError('Consistent train and validation pairs are both required')
     coefs = tuple(COEFS) + tuple(extra_coefs)
-    if set(extra_coefs) - {'w_wait'}:
-        raise ValueError(f'Unsupported extra coefficients: {sorted(set(extra_coefs) - {"w_wait"})}')
+    if set(extra_coefs) - {'w_wait', 'w_start'}:
+        raise ValueError(f'Unsupported extra coefficients: {sorted(set(extra_coefs) - {"w_wait", "w_start"})}')
     train_examples = [design(p, w, base, coefs) for p, w in train]
     validation_pairs, validation_winners = zip(*validation)
     scores = {}
@@ -617,7 +643,9 @@ def load_pool_batches(batch_dirs, labels_dirs, allow_partial, base, allow_mixed_
                           if recompute_wait else
                           {'enabled': False, 'pairs': len(batch_pairs), 'delta_wait_changed': 0})
         print(f"[train_bt] {folder.name}: Δwait changed "
-              f"{wait_recompute['delta_wait_changed']}/{wait_recompute['pairs']} pairs "
+              f"{wait_recompute['delta_wait_changed']}/{wait_recompute['pairs']} pairs; "
+              f"Δstart_slack changed "
+              f"{wait_recompute.get('delta_start_slack_changed', 0)}/{wait_recompute['pairs']} pairs "
               f"(recompute={'on' if recompute_wait else 'off'})", flush=True)
         offset = len(pairs)
         votes.update({offset + index: value for index, value in batch_votes.items()})
@@ -637,8 +665,8 @@ def train_pool(kept, base, forced_freeze=(), extra_coefs=()):
     if not train or not validation or not test:
         raise ValueError('Consistent train, validation and test pairs are all required')
     coefs = tuple(COEFS) + tuple(extra_coefs)
-    if set(extra_coefs) - {'w_wait'}:
-        raise ValueError(f'Unsupported extra coefficients: {sorted(set(extra_coefs) - {"w_wait"})}')
+    if set(extra_coefs) - {'w_wait', 'w_start'}:
+        raise ValueError(f'Unsupported extra coefficients: {sorted(set(extra_coefs) - {"w_wait", "w_start"})}')
     shares = coefficient_signal([p for p, _ in train], base, coefs)
     frozen = freeze_coefficients(shares, forced_freeze, allowed=coefs)
     learned, best_lambda, validation_scores = fit_pool(
@@ -999,12 +1027,12 @@ def main():
     parser.add_argument('--allow-mixed-judges', action='store_true',
                         help='Allow labels from different actual judge models')
     parser.add_argument('--extra-coefs', nargs='+', default=[], metavar='COEFFICIENT',
-                        help='Additional objective coefficients to learn (currently: w_wait)')
+                        help='Additional objective coefficients (w_wait, w_start; comma or space separated)')
     wait_group = parser.add_mutually_exclusive_group()
     wait_group.add_argument('--recompute-wait', dest='recompute_wait', action='store_true', default=None,
-                            help='Recompute shown-plan wait in memory before fitting')
+                            help='Recompute shown-plan wait/start_slack in memory before fitting')
     wait_group.add_argument('--no-recompute-wait', dest='recompute_wait', action='store_false',
-                            help='Use stored wait features (default when w_wait is not learnable)')
+                            help='Use stored features (default when neither w_wait nor w_start is learnable)')
     parser.set_defaults(recompute_wait=None)
     parser.add_argument('--ablation-out', help='Write frozen-split feature ablation JSON (pool-batches mode)')
     parser.add_argument('--freeze', nargs='*', default=[], metavar='COEFFICIENT',
@@ -1013,6 +1041,7 @@ def main():
     parser.add_argument('--holdout', type=float, default=0.25)
     parser.add_argument('--key', help='Renderer .md.key.json; otherwise auto-discover a unique sidecar')
     args = parser.parse_args()
+    args.extra_coefs = [name for item in args.extra_coefs for name in item.split(',') if name]
     if args.pool_batches:
         if args.pool or args.positional:
             parser.error('Do not combine --pool-batches with --pool or pilot positional arguments')
@@ -1027,8 +1056,8 @@ def main():
         unknown = set(args.freeze) - set(COEFS)
         if unknown:
             parser.error(f'Unknown frozen coefficients: {sorted(unknown)}')
-        if set(args.extra_coefs) - {'w_wait'}:
-            parser.error('Currently supported --extra-coefs: w_wait')
+        if set(args.extra_coefs) - {'w_wait', 'w_start'}:
+            parser.error('Currently supported --extra-coefs: w_wait,w_start')
         if args.ablation_out and args.extra_coefs:
             parser.error('--extra-coefs is part of the ablation variants; omit it with --ablation-out')
         if args.ablation_out and args.recompute_wait:
@@ -1048,8 +1077,8 @@ def main():
         unknown = set(args.freeze) - set(COEFS)
         if unknown:
             parser.error(f'Unknown frozen coefficients: {sorted(unknown)}')
-        if set(args.extra_coefs) - {'w_wait'}:
-            parser.error('Currently supported --extra-coefs: w_wait')
+        if set(args.extra_coefs) - {'w_wait', 'w_start'}:
+            parser.error('Currently supported --extra-coefs: w_wait,w_start')
         try:
             pool_main(args.pool[0], args.pool[1], args.allow_partial, args.freeze, args.labels_dir,
                       args.allow_mixed_judges, args.extra_coefs, args.ablation_out,
