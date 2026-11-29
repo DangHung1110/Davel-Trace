@@ -29,6 +29,22 @@ def test_objective_plan_features():
     assert objective.plan_features({}) is None
 
 
+def test_candidate_e2_only_adds_main_meal_rule_to_d2_without_end_term():
+    root = Path(__file__).resolve().parents[3]
+    d2 = json.loads((root / "BE/app/services/objective_weights/v2_candidate_d2.json")
+                    .read_text(encoding="utf-8"))
+    e2 = json.loads((root / "BE/app/services/objective_weights/v2_candidate_e2.json")
+                    .read_text(encoding="utf-8"))
+    assert e2["version"] == "v2_candidate_e2"
+    assert e2["meal_required"] is True
+    assert e2["meal_missing_penalty"] == 100.0
+    assert e2["w_end"] == 0
+    changed = {"version", "note", "meal_required", "meal_missing_penalty", "w_end"}
+    assert {key: value for key, value in e2.items() if key not in changed} == {
+        key: value for key, value in d2.items() if key not in changed
+    }
+
+
 def test_objective_training_recovers_ranking():
     rng = random.Random(12)
     base = objective.weights('v1')
