@@ -517,7 +517,9 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
         last = pois[node_of[previous] - 1] if previous is not None else None
         if last is None and spec.coef("w_start") > 0:
             gain -= spec.coef("w_start") * max(0, start - trip.start_min)
-        if spec.coef("w_end") > 0:
+        w_end = spec.coef("w_end")
+        w_end_hinge = spec.coef("w_end_hinge")
+        if w_end > 0 or w_end_hinge > 0:
             old_return = (int(travel.get((previous, trip.origin_id), 0) or 0)
                           if previous and trip.origin_id else 0)
             new_return = (int(travel.get((poi.poi_id, trip.origin_id), 0) or 0)
@@ -527,7 +529,11 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
             new_end = start + poi.visit_min + new_return
             old_slack = max(0, trip.end_min - old_end) if previous else 0
             new_slack = max(0, trip.end_min - new_end)
-            gain += spec.coef("w_end") * (old_slack - new_slack)
+            gain += w_end * (old_slack - new_slack)
+            if w_end_hinge > 0:
+                threshold = objective_mod.end_hinge_threshold(spec)
+                gain += w_end_hinge * (max(0, old_slack - threshold)
+                                       - max(0, new_slack - threshold))
         if last is not None or trip.origin_id:
             gain -= objective_mod.arc_cost(spec, leg, last.zone if last else "", poi.zone)
             if last is not None and poi.group and poi.group == last.group:
@@ -1064,9 +1070,11 @@ def _objective_v1_terms(m, spec, pois: list[StubPOI], ids: list[str], travel: di
             m.Add(slack >= t[j] - trip.start_min - horizon * (1 - first))
             expr -= k(w_start) * slack
     w_end = spec.coef("w_end")
-    if w_end > 0:
+    w_end_hinge = spec.coef("w_end_hinge")
+    if w_end > 0 or w_end_hinge > 0:
         horizon = max(0, tmax - trip.start_min)
         origin = trip.origin_id or None
+        threshold = objective_mod.end_hinge_threshold(spec)
         for i in range(1, n + 1):
             last = arc[(i, 0)]
             return_min = int(travel.get((ids[i - 1], origin), 0) or 0) if origin else 0
@@ -1074,7 +1082,12 @@ def _objective_v1_terms(m, spec, pois: list[StubPOI], ids: list[str], travel: di
             m.Add(slack <= horizon * last)
             m.Add(slack >= trip.end_min - t[i] - dur[i] - return_min
                   - horizon * (1 - last))
-            expr -= k(w_end) * slack
+            if w_end > 0:
+                expr -= k(w_end) * slack
+            if w_end_hinge > 0:
+                excess = m.NewIntVar(0, horizon, f"end_slack_hinge_{i}")
+                m.AddMaxEquality(excess, [slack - threshold, 0])
+                expr -= k(w_end_hinge) * excess
 
     if spec.w.get("meal_required") and spec.meals_requested:
         from BE.app.services.soft_rules import ALL_DAY_MIN, LUNCH_REQUIRED, MEAL_SLOTS

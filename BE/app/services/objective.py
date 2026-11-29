@@ -80,12 +80,12 @@ FOOD_TOUR_WORDS = ("food tour", "an uong", "am thuc", "an vat", "an het", "tour 
 
 # The terms of J that `features` reads off a finished day (the learner's columns).
 # Rain has its own weight; meal_far is diagnostic only.
-FEATURE_SCHEMA = "objective-shown-v6-meal-end-slack"
+FEATURE_SCHEMA = "objective-shown-v7-meal-overlap-end-hinge"
 A2_RULE = "all_restaurant_pairs"
 FEATURES = ("value", "state", "rain", "repeat", "adjacent", "meal", "meal_crowd",
             "meal_far", "rest", "pace", "ride", "long_leg", "zone", "edge",
             "same_site", "umbrella", "market", "dish", "wait", "start_slack",
-            "meal_missing", "end_slack")
+            "meal_missing", "end_slack", "end_slack_hinge")
 MEAL_WAIT_EXEMPT_MAX = 30
 
 
@@ -416,11 +416,30 @@ def main_meals(spec: Spec, start_min: int, end_min: int) -> int:
 
 
 def required_main_meals(spec: Spec, start_min: int, end_min: int) -> list[tuple[str, int, int]]:
-    """Main meal windows fully covered by a requested-meals day with the rule enabled."""
+    """Requested main meals that are covered or have a usable configured overlap."""
     if not spec.w.get("meal_required") or not spec.meals_requested:
         return []
-    return [(name, lo, hi) for name, lo, hi in meal_windows(spec, start_min, end_min)
-            if name in ("lunch", "dinner") and start_min <= lo and end_min >= hi]
+    minimum = max(0, int(spec.w.get("meal_required_min_overlap", 0) or 0))
+    required = []
+    for name, lo, hi in meal_windows(spec, start_min, end_min):
+        if name not in ("lunch", "dinner"):
+            continue
+        if start_min <= lo and end_min >= hi:
+            required.append((name, lo, hi))
+            continue
+        overlap = min(end_min, hi) - max(start_min, lo)
+        # Sixty minutes is the smallest useful meal block. Model hit constraints
+        # still require the chosen restaurant's whole visit to fit its hours.
+        if minimum >= 60 and overlap >= minimum:
+            required.append((name, lo, hi))
+    return required
+
+
+def end_hinge_threshold(spec: Spec) -> int:
+    """Slack minutes left free before E3's late-day hinge starts charging."""
+    if spec.pace == 1:
+        return 180
+    return max(0, int(spec.w.get("end_hinge_min", 120) or 0))
 
 
 def paced_stops(sights: int, meals: int, spec: Spec, start_min: int, end_min: int) -> int:
@@ -635,6 +654,7 @@ def features(acts: list[dict], stubs: dict, travel: dict, spec: Spec,
         last = acts[-1]
         return_min = int(travel.get((last["poi_id"], origin_id), 0) or 0) if origin_id else 0
         f["end_slack"] = max(0, end_min - ends[last["poi_id"]] - return_min)
+    f["end_slack_hinge"] = max(0, f["end_slack"] - end_hinge_threshold(spec))
     f["meal_missing"] = 0.0
     for meal, lo, hi in required_main_meals(spec, start_min, end_min):
         served = False
@@ -672,6 +692,7 @@ def objective_value(f: dict, spec: Spec) -> float:
             - spec.coef("w_wait") * f.get("wait", 0.0)
             - spec.coef("w_start") * f.get("start_slack", 0.0)
             - spec.coef("w_end") * f.get("end_slack", 0.0)
+            - spec.coef("w_end_hinge") * f.get("end_slack_hinge", 0.0)
             - spec.coef("meal_missing_penalty") * f.get("meal_missing", 0.0))
 
 

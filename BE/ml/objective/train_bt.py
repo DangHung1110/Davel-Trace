@@ -16,11 +16,15 @@ from BE.ml.objective.render_pairs import pair_hash
 
 POOL_LAMBDAS = (.1, .3, 1., 3., 10.)
 LEGACY_MEAL_END_FEATURE_SCHEMA = 'objective-shown-v5-start-slack'
+LEGACY_END_HINGE_FEATURE_SCHEMA = 'objective-shown-v6-meal-end-slack'
+LEGACY_END_HINGE_FEATURES = tuple(name for name in objective.FEATURES
+                                  if name != 'end_slack_hinge')
 LEGACY_MEAL_END_FEATURES = tuple(name for name in objective.FEATURES
-                                 if name not in ('meal_missing', 'end_slack'))
+                                 if name not in ('meal_missing', 'end_slack', 'end_slack_hinge'))
 LEGACY_START_FEATURE_SCHEMA = 'objective-shown-v4-a2-pairs'
 LEGACY_START_FEATURES = tuple(name for name in objective.FEATURES
-                              if name not in ('start_slack', 'meal_missing', 'end_slack'))
+                               if name not in ('start_slack', 'meal_missing', 'end_slack',
+                                               'end_slack_hinge'))
 
 
 DOWNSTREAM_TOOLS = {'judge_pairs.py', 'train_bt.py', 'analyze_pairs.py', 'pool_pairs.py'}
@@ -66,7 +70,13 @@ def validate_dataset(path, pairs, base):
                               and meta.get('a2_rule') == objective.A2_RULE
                               and meta.get('features') == list(LEGACY_MEAL_END_FEATURES)
                               and meta.get('baseline_weights_sha256') == weights_hash(base))
-    if not current_schema and not legacy_schema and not legacy_meal_end_schema:
+    legacy_end_hinge_schema = (meta.get('schema_version') == 6
+                               and meta.get('feature_schema') == LEGACY_END_HINGE_FEATURE_SCHEMA
+                               and meta.get('a2_rule') == objective.A2_RULE
+                               and meta.get('features') == list(LEGACY_END_HINGE_FEATURES)
+                               and meta.get('baseline_weights_sha256') == weights_hash(base))
+    if (not current_schema and not legacy_schema and not legacy_meal_end_schema
+            and not legacy_end_hinge_schema):
         raise ValueError('Incompatible dataset schema/objective/weights; regenerate this pilot')
     if not meta.get('complete') or meta.get('pairs_sha256') != file_hash(path):
         raise ValueError('Dataset is incomplete or its contents do not match the manifest')
@@ -217,13 +227,14 @@ def design(pair, winner, base, coefs=COEFS):
     # Taking objective_value differences keeps food-tour and profile overrides exact.
     features = {}
     for side in ('fA', 'fB'):
-        if (set(pair[side]) not in (set(objective.FEATURES), set(LEGACY_MEAL_END_FEATURES),
-                                    set(LEGACY_START_FEATURES))
+        if (set(pair[side]) not in (set(objective.FEATURES), set(LEGACY_END_HINGE_FEATURES),
+                                    set(LEGACY_MEAL_END_FEATURES), set(LEGACY_START_FEATURES))
                 or any(not math.isfinite(v) for v in pair[side].values())):
             raise ValueError('Incompatible/nonfinite features; regenerate with the current schema')
         features[side] = {**pair[side], 'start_slack': float(pair[side].get('start_slack', 0.0)),
                           'meal_missing': float(pair[side].get('meal_missing', 0.0)),
-                          'end_slack': float(pair[side].get('end_slack', 0.0))}
+                          'end_slack': float(pair[side].get('end_slack', 0.0)),
+                          'end_slack_hinge': float(pair[side].get('end_slack_hinge', 0.0))}
     spec = objective.build_spec(pair['trip'], w=base, profile='balanced')
     delta = {k: features['fA'][k] - features['fB'][k] for k in objective.FEATURES}
     baseline = objective.objective_value(delta, spec)

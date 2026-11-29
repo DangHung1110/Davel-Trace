@@ -423,6 +423,7 @@ class TestCandidateE(unittest.TestCase):
         spec = objective.build_spec({"meals": True, "start_time": "08:00",
                                      "end_time": "22:00"}, w=objective.weights("v1"))
         self.assertEqual(spec.coef("w_end"), 0)
+        self.assertEqual(spec.coef("w_end_hinge"), 0)
         self.assertEqual(spec.coef("meal_missing_penalty"), 0)
         self.assertEqual(objective.required_main_meals(spec, 8 * 60, 22 * 60), [])
 
@@ -442,6 +443,75 @@ class TestCandidateE(unittest.TestCase):
         legacy = _spec(w=base, meals_requested=True)
         unchanged = objective.features(acts, {"museum": museum}, {}, legacy, 8 * 60, 18 * 60)
         self.assertEqual(unchanged["meal_missing"], 0)
+
+    def test_e3_requires_meal_on_a_sixty_minute_partial_window_only(self):
+        e3 = _spec(w={**objective.weights("v1"), "meal_required": True,
+                      "meal_required_min_overlap": 60,
+                      "meal_missing_penalty": 100.0}, meals_requested=True)
+        self.assertEqual(objective.required_main_meals(e3, 7 * 60, 12 * 60),
+                         [("lunch", 11 * 60, 13 * 60)])
+        self.assertEqual(objective.required_main_meals(e3, 7 * 60, 11 * 60 + 30), [])
+        self.assertEqual(objective.required_main_meals(e3, 13 * 60, 18 * 60), [])
+
+        # E2 does not carry the overlap key, so partial windows keep old behavior.
+        e2 = _spec(w={**objective.weights("v1"), "meal_required": True,
+                      "meal_missing_penalty": 100.0}, meals_requested=True)
+        self.assertEqual(objective.required_main_meals(e2, 7 * 60, 12 * 60), [])
+
+    def test_short_day_meal_penalty_and_available_lunch_match_solver(self):
+        spec = _spec(w={**objective.weights("v1"), "meal_required": True,
+                        "meal_required_min_overlap": 60,
+                        "meal_missing_penalty": 100.0}, meals_requested=True)
+        museum = _poi("museum", "history", "center", 4)
+        out = _solve([museum], {}, spec, start=7 * 60, end=12 * 60)
+        f = objective.features(_acts_min(out), {"museum": museum}, {}, spec,
+                               7 * 60, 12 * 60)
+        self.assertEqual(f["meal_missing"], 1)
+        self.assertAlmostEqual(_model_j(out), objective.objective_value(f, spec), delta=0.01)
+
+        lunch = _poi("lunch", "", "center", 1, restaurant=True,
+                     windows=((11 * 60, 12 * 60),))
+        pois = [museum, lunch]
+        travel = _travel(pois)
+        served = _solve(pois, travel, spec, start=7 * 60, end=12 * 60)
+        acts = _acts_min(served)
+        f = objective.features(acts, {p.poi_id: p for p in pois}, travel, spec,
+                               7 * 60, 12 * 60)
+        self.assertEqual(f["meal_missing"], 0)
+        self.assertAlmostEqual(_model_j(served), objective.objective_value(f, spec), delta=0.01)
+
+    def test_end_hinge_feature_uses_profile_threshold_and_objective_weight(self):
+        poi = _poi("museum", "history", "center", 4)
+        acts = [{"poi_id": "museum", "start": 9 * 60, "end": 10 * 60}]
+        spec = _spec(w={**objective.weights("v1"), "w_end_hinge": .01,
+                        "end_hinge_min": 120})
+        features = objective.features(acts, {"museum": poi}, {}, spec, 8 * 60, 18 * 60)
+        self.assertEqual(features["end_slack"], 8 * 60)
+        self.assertEqual(features["end_slack_hinge"], 6 * 60)
+        free = objective.objective_value({**features, "end_slack_hinge": 0}, spec)
+        self.assertAlmostEqual(objective.objective_value(features, spec), free - 3.6)
+
+        slow = _spec(w={**spec.w}, pace=1)
+        slow_features = objective.features(acts, {"museum": poi}, {}, slow, 8 * 60, 18 * 60)
+        self.assertEqual(slow_features["end_slack_hinge"], 5 * 60)
+
+    def test_end_hinge_solver_matches_features_and_uses_fixed_visit_duration(self):
+        spec = _spec(w={**objective.weights("v1"), "w_end_hinge": .01,
+                        "end_hinge_min": 120})
+        poi = _poi("museum", "history", "center", 4, visit=60,
+                    windows=((8 * 60, 9 * 60),))
+        travel = {("home", "museum"): 0, ("museum", "home"): 30}
+        out = optimize([poi], travel, StubTrip(8 * 60, 18 * 60, origin_id="home"),
+                       workers=1, timeout_s=30, objective=spec, must_visit=["museum"])
+        self.assertEqual(out["status"], "optimal")
+        shown = out["itinerary"]["activities"]
+        self.assertEqual(shown[0]["end"], "09:00")
+        acts = objective.shown_acts(shown)
+        features = objective.features(acts, {"museum": poi}, travel, spec,
+                                      8 * 60, 18 * 60, origin_id="home")
+        self.assertEqual(features["end_slack"], 8 * 60 + 30)
+        self.assertEqual(features["end_slack_hinge"], 8 * 60 + 30 - 120)
+        self.assertAlmostEqual(_model_j(out), objective.objective_value(features, spec), delta=0.01)
 
     def test_missing_meal_penalty_does_not_make_solver_infeasible(self):
         spec = _spec(w={**objective.weights("v1"), "meal_required": True,

@@ -21,7 +21,7 @@ COEFS = ('w_state', 'repeat_scale', 'gamma', 'meal_scale', 'meal_crowd',
          'dup_same_site', 'dup_umbrella', 'dup_market', 'dup_dish')
 SEED = 42
 RAW_TOLERANCE = .03
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 
 def weights_hash(weights):

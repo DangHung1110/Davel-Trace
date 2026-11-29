@@ -45,6 +45,25 @@ def test_candidate_e2_only_adds_main_meal_rule_to_d2_without_end_term():
     }
 
 
+def test_candidate_e3_adds_overlap_meal_and_hinge_to_frozen_e2():
+    root = Path(__file__).resolve().parents[3]
+    e2 = json.loads((root / "BE/app/services/objective_weights/v2_candidate_e2.json")
+                    .read_text(encoding="utf-8"))
+    e3 = json.loads((root / "BE/app/services/objective_weights/v2_candidate_e3.json")
+                    .read_text(encoding="utf-8"))
+    assert e3["version"] == "v2_candidate_e3"
+    assert e3["meal_required"] is True
+    assert e3["meal_missing_penalty"] == e2["meal_missing_penalty"] == 100.0
+    assert e3["meal_required_min_overlap"] == 60
+    assert e3["w_end"] == 0
+    assert e3["w_end_hinge"] == 0.005
+    assert e3["end_hinge_min"] == 120
+    changed = {"version", "note", "meal_required_min_overlap", "w_end_hinge", "end_hinge_min"}
+    assert {key: value for key, value in e3.items() if key not in changed} == {
+        key: value for key, value in e2.items() if key not in {"version", "note"}
+    }
+
+
 def test_objective_training_recovers_ranking():
     rng = random.Random(12)
     base = objective.weights('v1')
@@ -376,6 +395,25 @@ def test_objective_dataset_accepts_frozen_v5_feature_schema(tmp_path):
     meta['pairs_sha256'] = gen_pairs.file_hash(path)
     Path(str(path) + '.manifest.json').write_text(json.dumps(meta), encoding='utf-8')
     assert train_bt.validate_dataset(path, [pair], objective.weights('v1'))['schema_version'] == 5
+
+
+def test_objective_dataset_accepts_frozen_v6_feature_schema(tmp_path):
+    root = Path(__file__).resolve().parents[3]
+    ids = tmp_path / 'ids.json'
+    ids.write_text('[]', encoding='utf-8')
+    meta = gen_pairs.manifest(root, tmp_path, ids, [{'id': 'gv2-old-v6'}], 1)
+    meta.update(schema_version=6, feature_schema=train_bt.LEGACY_END_HINGE_FEATURE_SCHEMA,
+                features=list(train_bt.LEGACY_END_HINGE_FEATURES), complete=True)
+    context = {k: meta[k] for k in ('feature_schema', 'a2_rule',
+                                   'baseline_weights_sha256', 'dataset_sha256')}
+    features = dict.fromkeys(train_bt.LEGACY_END_HINGE_FEATURES, 0.0)
+    pair = {'schema_version': 6, 'id': 'gv2-old-v6', 'trip': {}, 'context': context,
+            'fA': dict(features), 'fB': dict(features)}
+    path = tmp_path / 'pairs-v6.jsonl'
+    path.write_text(json.dumps(pair) + '\n', encoding='utf-8')
+    meta['pairs_sha256'] = gen_pairs.file_hash(path)
+    Path(str(path) + '.manifest.json').write_text(json.dumps(meta), encoding='utf-8')
+    assert train_bt.validate_dataset(path, [pair], objective.weights('v1'))['schema_version'] == 6
 
 
 def test_objective_training_refuses_old_or_nonfinite_features():
