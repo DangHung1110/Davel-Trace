@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 
 from BE.app.services import profile_filter  # noqa: E402
 from BE.app.services import trip_ctx  # noqa: E402
-from BE.app.services.profiles import build_plan  # noqa: E402
+from BE.app.services.profiles import _template_report, build_plan  # noqa: E402
 from BE.app.services.templates import DAY_TEMPLATES  # noqa: E402
 from BE.tests import conftest  # noqa: E402
 
@@ -72,6 +72,17 @@ def _mins(hhmm):
 
 
 class TestBuildPlanTemplates(unittest.TestCase):
+    def test_overlapped_soft_rest_is_not_reported_as_a_rest_block(self):
+        lunch = {"poi_id": "rest1", "start": "12:30", "end": "13:30"}
+        beach = {"poi_id": "beach1", "start": "14:04", "end": "15:44"}
+        info = _template_report(
+            None, {"rest_after_lunch": True, "rest_minutes": 45},
+            [lunch, beach], 0, pois=BY_ID,
+            trip=_trip("09:00", "17:00"))
+
+        self.assertIs(info["rest_ok"], False)
+        self.assertIsNone(info["rest_block"])
+
     @mock.patch.dict(os.environ, {"DAVEL_OBJECTIVE": "legacy"})  # legacy hard-rule behaviour
     def test_family_slow(self):
         plan = build_plan("balanced", _trip(), RANKED, BY_ID, CELLS,

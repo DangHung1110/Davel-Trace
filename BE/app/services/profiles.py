@@ -1316,6 +1316,8 @@ def _template_report(name: str | None, limits: dict, acts: list[dict],
             a.get("poi_id") == span["lunch_poi_id"]
             or to_min(a["end"]) <= lo or to_min(a["start"]) >= hi
             for a in acts)
+        if not rest_ok:
+            rest = None
     ordered = sorted(acts, key=lambda a: a.get("start", ""))
     lunch = next(
         (a for a in ordered
