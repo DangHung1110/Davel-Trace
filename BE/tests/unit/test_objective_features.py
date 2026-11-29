@@ -391,5 +391,32 @@ class TestDisplayedDurations(unittest.TestCase):
                          objective.objective_value({**f, "meal_far": 0}, _spec()))
 
 
+class TestStartSlack(unittest.TestCase):
+    def test_two_hour_late_start_costs_120_w_start_and_v1_is_free(self):
+        stub = _poi("late", "nature", "center", 4,
+                    windows=((10 * 60, 12 * 60),))
+        acts = [{"poi_id": "late", "start": 10 * 60}]
+        base = objective.weights("v1")
+        v1 = _spec(w=base)
+        learned = _spec(w={**base, "w_start": .02})
+        f_v1 = objective.features(acts, {"late": stub}, {}, v1, 8 * 60, 12 * 60)
+        f = objective.features(acts, {"late": stub}, {}, learned, 8 * 60, 12 * 60)
+        self.assertEqual(f["start_slack"], 120)
+        self.assertEqual(f["start_slack"] * learned.coef("w_start"), 120 * .02)
+        self.assertEqual(objective.objective_value(f_v1, v1),
+                         objective.objective_value({**f_v1, "start_slack": 0}, v1))
+
+    def test_solver_charges_start_slack_with_feature_parity(self):
+        stub = _poi("late", "nature", "center", 4,
+                    windows=((10 * 60, 12 * 60),))
+        spec = _spec(w={**objective.weights("v1"), "w_start": .02})
+        out = _solve([stub], {}, spec, start=8 * 60, end=12 * 60,
+                     must_visit=["late"])
+        acts = _acts_min(out)
+        f = objective.features(acts, {"late": stub}, {}, spec, 8 * 60, 12 * 60)
+        self.assertEqual(f["start_slack"], 120)
+        self.assertAlmostEqual(_model_j(out), objective.objective_value(f, spec), delta=0.01)
+
+
 if __name__ == "__main__":
     unittest.main()

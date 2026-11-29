@@ -78,11 +78,11 @@ FOOD_TOUR_WORDS = ("food tour", "an uong", "am thuc", "an vat", "an het", "tour 
 
 # The terms of J that `features` reads off a finished day (the learner's columns).
 # Rain has its own weight; meal_far and waiting are diagnostics only.
-FEATURE_SCHEMA = "objective-shown-v4-a2-pairs"
+FEATURE_SCHEMA = "objective-shown-v5-start-slack"
 A2_RULE = "all_restaurant_pairs"
 FEATURES = ("value", "state", "rain", "repeat", "adjacent", "meal", "meal_crowd",
             "meal_far", "rest", "pace", "ride", "long_leg", "zone", "edge",
-            "same_site", "umbrella", "market", "dish", "wait")
+            "same_site", "umbrella", "market", "dish", "wait", "start_slack")
 MEAL_WAIT_EXEMPT_MAX = 30
 
 
@@ -615,6 +615,7 @@ def features(acts: list[dict], stubs: dict, travel: dict, spec: Spec,
     # Idle minutes between stops. v1 keeps w_wait at zero; learned candidates can charge it.
     f["wait"] = idle_minutes(acts, stubs, travel, rest_minutes,
                               meal_windows(spec, start_min, end_min))
+    f["start_slack"] = max(0, int(acts[0]["start"]) - start_min) if acts else 0.0
     return f
 
 
@@ -630,7 +631,8 @@ def objective_value(f: dict, spec: Spec) -> float:
             + spec.coef("w_edge") * f["edge"]
             - sum(spec.duplicate(kind) * f[kind] for kind in ("same_site", "umbrella",
                                                                "market", "dish"))
-            - spec.coef("w_wait") * f.get("wait", 0.0))
+            - spec.coef("w_wait") * f.get("wait", 0.0)
+            - spec.coef("w_start") * f.get("start_slack", 0.0))
 
 
 def plan_features(plan: dict, *, raw: bool = False) -> dict | None:

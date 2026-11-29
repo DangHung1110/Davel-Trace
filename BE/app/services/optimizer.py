@@ -511,6 +511,8 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
         spec = objective
         gain = 0.0
         last = pois[node_of[previous] - 1] if previous is not None else None
+        if last is None and spec.coef("w_start") > 0:
+            gain -= spec.coef("w_start") * max(0, start - trip.start_min)
         if last is not None or trip.origin_id:
             gain -= objective_mod.arc_cost(spec, leg, last.zone if last else "", poi.zone)
             if last is not None and poi.group and poi.group == last.group:
@@ -1035,6 +1037,15 @@ def _objective_v1_terms(m, spec, pois: list[StubPOI], ids: list[str], travel: di
                 else:
                     m.Add(idle >= raw).OnlyEnforceIf(arc[(i, j)])
                 expr -= k(w_wait) * idle
+    w_start = spec.coef("w_start")
+    if w_start > 0:
+        horizon = max(0, tmax - trip.start_min)
+        for j in range(1, n + 1):
+            slack = m.NewIntVar(0, horizon, f"start_slack_{j}")
+            first = arc[(0, j)]
+            m.Add(slack <= horizon * first)
+            m.Add(slack >= t[j] - trip.start_min - horizon * (1 - first))
+            expr -= k(w_start) * slack
     # T5: a meal in each meal window the day spans.
     bonus = spec.w.get("meal_bonus") or {}
     meal_scale = spec.coef("meal_scale")
