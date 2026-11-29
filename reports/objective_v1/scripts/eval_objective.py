@@ -15,14 +15,25 @@ import time
 _G: dict = {}
 
 
+def split_config(config: str) -> tuple[str, str]:
+    """Return objective mode/path and profile, including Windows file paths."""
+    if os.path.isfile(config):
+        return config, ""
+    mode, sep, profile = config.partition(":")
+    if sep:
+        # A Windows drive colon is part of the path; a trailing colon after an
+        # existing file is the profile selector (``C:/.../weights.json:savings``).
+        path, suffix = config.rsplit(":", 1)
+        if os.path.isfile(path):
+            return path, suffix
+    return mode, profile if sep else ""
+
+
 def init(repo: str, config: str, model_dir: str):
     os.environ["DAVEL_SOLVER_CANDIDATES"] = "40"
     os.environ.pop("DAVEL_LEARNED_FILTER", None)
     os.chdir(repo)
-    if os.path.isfile(config):  # Windows drive paths contain a colon too.
-        mode, prof = config, ""
-    else:
-        mode, _, prof = config.partition(":")
+    mode, prof = split_config(config)
     os.environ["DAVEL_OBJECTIVE"] = mode
     _G["profile_name"] = prof or "balanced"
     sys.path.insert(0, repo)
