@@ -372,6 +372,10 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
                        "need": int(req.get("count") or 1), "span": req.get("start_between"),
                        "named": named is not None})
     need_lunch, need_dinner = bool(lunch_required), bool(dinner_required)
+    required_meals = (objective_mod.required_main_meals(
+        objective, trip.start_min, trip.end_min) if objective is not None else [])
+    need_lunch |= any(meal == "lunch" for meal, _lo, _hi in required_meals)
+    need_dinner |= any(meal == "dinner" for meal, _lo, _hi in required_meals)
     hint: list[tuple[int, int]] = []
     used_slots: set[int] = set()
     used_cats: dict[str, int] = {}
@@ -513,6 +517,17 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
         last = pois[node_of[previous] - 1] if previous is not None else None
         if last is None and spec.coef("w_start") > 0:
             gain -= spec.coef("w_start") * max(0, start - trip.start_min)
+        if spec.coef("w_end") > 0:
+            old_return = (int(travel.get((previous, trip.origin_id), 0) or 0)
+                          if previous and trip.origin_id else 0)
+            new_return = (int(travel.get((poi.poi_id, trip.origin_id), 0) or 0)
+                          if trip.origin_id else 0)
+            old_end = (hint[-1][1] + pois[node_of[previous] - 1].visit_min + old_return
+                       if previous else trip.start_min)
+            new_end = start + poi.visit_min + new_return
+            old_slack = max(0, trip.end_min - old_end) if previous else 0
+            new_slack = max(0, trip.end_min - new_end)
+            gain += spec.coef("w_end") * (old_slack - new_slack)
         if last is not None or trip.origin_id:
             gain -= objective_mod.arc_cost(spec, leg, last.zone if last else "", poi.zone)
             if last is not None and poi.group and poi.group == last.group:
@@ -730,7 +745,9 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
                     _closer=node)
                 if again and _ends_late(again):
                     return again
-    return [] if must_left else hint
+    meal_missed = (("lunch" in {name for name, _lo, _hi in required_meals} and need_lunch)
+                   or ("dinner" in {name for name, _lo, _hi in required_meals} and need_dinner))
+    return [] if must_left or meal_missed else hint
 
 
 def _late_span(poi: StubPOI, late_end: int | None, trip: StubTrip) -> tuple[int, int] | None:
@@ -1046,6 +1063,53 @@ def _objective_v1_terms(m, spec, pois: list[StubPOI], ids: list[str], travel: di
             m.Add(slack <= horizon * first)
             m.Add(slack >= t[j] - trip.start_min - horizon * (1 - first))
             expr -= k(w_start) * slack
+    w_end = spec.coef("w_end")
+    if w_end > 0:
+        horizon = max(0, tmax - trip.start_min)
+        origin = trip.origin_id or None
+        for i in range(1, n + 1):
+            last = arc[(i, 0)]
+            return_min = int(travel.get((ids[i - 1], origin), 0) or 0) if origin else 0
+            slack = m.NewIntVar(0, horizon, f"end_slack_{i}")
+            m.Add(slack <= horizon * last)
+            m.Add(slack >= trip.end_min - t[i] - dur[i] - return_min
+                  - horizon * (1 - last))
+            expr -= k(w_end) * slack
+
+    if spec.w.get("meal_required") and spec.meals_requested:
+        from BE.app.services.soft_rules import ALL_DAY_MIN, LUNCH_REQUIRED, MEAL_SLOTS
+
+        penalty = float(spec.w.get("meal_missing_penalty", 0.0))
+        for meal, lo, hi in objective_mod.required_main_meals(
+                spec, trip.start_min, trip.end_min):
+            hits = []
+            for i in range(1, n + 1):
+                poi = pois[i - 1]
+                if meal == "lunch":
+                    if poi.restaurant and not poi.booking:
+                        hits.append(_window_hits(m, t, visit, i, lo, hi,
+                                                 f"required_lunch_{i}", (spans or {}).get(i)))
+                    elif poi.booking:
+                        hits.append(_overlap_hits(m, t, dur, visit, i,
+                                                  MEAL_SLOTS[0][0], MEAL_SLOTS[0][1],
+                                                  f"required_lunch_booking_{i}"))
+                    elif dur[i] >= ALL_DAY_MIN:
+                        fed = m.NewBoolVar(f"required_lunch_onsite_{i}")
+                        m.AddImplication(fed, visit[i])
+                        m.Add(t[i] <= LUNCH_REQUIRED[0]).OnlyEnforceIf(fed)
+                        m.Add(t[i] + dur[i] >= LUNCH_REQUIRED[1]).OnlyEnforceIf(fed)
+                        hits.append(fed)
+                elif poi.restaurant:
+                    hits.append(_window_hits(m, t, visit, i, lo, hi,
+                                             f"required_dinner_{i}", (spans or {}).get(i)))
+            served = m.NewBoolVar(f"required_{meal}_served")
+            if hits:
+                m.AddMaxEquality(served, hits)
+            else:
+                m.Add(served == 0)
+            missing = m.NewBoolVar(f"required_{meal}_missing")
+            m.Add(missing + served == 1)
+            expr -= k(penalty) * missing
     # T5: a meal in each meal window the day spans.
     bonus = spec.w.get("meal_bonus") or {}
     meal_scale = spec.coef("meal_scale")

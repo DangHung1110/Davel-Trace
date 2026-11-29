@@ -19,6 +19,8 @@ term of one objective, so a plan may break it when that is worth the cost:
        - sum_k sigma_k d_k                      T11 near-duplicates: same site, area +
                                                 stop inside it, 2nd market, same dish
        - w_wait * idle minutes                  T12; zero in v1, learned in candidate
+       - w_end * end slack                      minutes before trip end after return
+       - meal_missing_penalty * missing meals   only when meal_required is enabled
 
 T3 is submodular: the first stop of a group is free, every further one costs
 more than the one before. All weights are in units of U, the top candidate score
@@ -77,12 +79,13 @@ STRICTABLE = rules.TASTE
 FOOD_TOUR_WORDS = ("food tour", "an uong", "am thuc", "an vat", "an het", "tour an")
 
 # The terms of J that `features` reads off a finished day (the learner's columns).
-# Rain has its own weight; meal_far and waiting are diagnostics only.
-FEATURE_SCHEMA = "objective-shown-v5-start-slack"
+# Rain has its own weight; meal_far is diagnostic only.
+FEATURE_SCHEMA = "objective-shown-v6-meal-end-slack"
 A2_RULE = "all_restaurant_pairs"
 FEATURES = ("value", "state", "rain", "repeat", "adjacent", "meal", "meal_crowd",
             "meal_far", "rest", "pace", "ride", "long_leg", "zone", "edge",
-            "same_site", "umbrella", "market", "dish", "wait", "start_slack")
+            "same_site", "umbrella", "market", "dish", "wait", "start_slack",
+            "meal_missing", "end_slack")
 MEAL_WAIT_EXEMPT_MAX = 30
 
 
@@ -253,6 +256,7 @@ class Spec:
     food_tour: bool         # T6 drops to `meal_crowd_food_tour`
     strict: frozenset       # rules the traveller made hard
     breakfast: bool         # the day starts early enough for a breakfast bonus
+    meals_requested: bool = False
 
     def coef(self, name: str) -> float:
         return float(self.w.get(name, 0.0))
@@ -351,7 +355,8 @@ def build_spec(trip: dict | None, limits: dict | None = None,
     start = to_min(trip.get("start_time", "07:00"))
     return Spec(w=w, k0=comfortable_stops(trip, limits, w, pace), pace=pace,
                 food_tour=is_food_tour(trip), strict=strict_rules(trip),
-                breakfast=start < int(w.get("breakfast_if_start_before", 480)))
+                breakfast=start < int(w.get("breakfast_if_start_before", 480)),
+                meals_requested=bool(trip.get("meals")))
 
 
 def meal_windows(spec: Spec, start_min: int, end_min: int) -> list[tuple[str, int, int]]:
@@ -408,6 +413,14 @@ def main_meals(spec: Spec, start_min: int, end_min: int) -> int:
     room = 90
     return sum(1 for name, lo, hi in meal_windows(spec, start_min, end_min)
                if name != "breakfast" and max(lo, start_min) <= min(hi, end_min - room))
+
+
+def required_main_meals(spec: Spec, start_min: int, end_min: int) -> list[tuple[str, int, int]]:
+    """Main meal windows fully covered by a requested-meals day with the rule enabled."""
+    if not spec.w.get("meal_required") or not spec.meals_requested:
+        return []
+    return [(name, lo, hi) for name, lo, hi in meal_windows(spec, start_min, end_min)
+            if name in ("lunch", "dinner") and start_min <= lo and end_min >= hi]
 
 
 def paced_stops(sights: int, meals: int, spec: Spec, start_min: int, end_min: int) -> int:
@@ -543,7 +556,8 @@ def features(acts: list[dict], stubs: dict, travel: dict, spec: Spec,
     `objective_value` turns the result into J in U: on the solver's own times it is
     the value CP-SAT maximised, up to rounding (test_objective_features).
     """
-    from BE.app.services.soft_rules import MEAL_SLOTS, RESTAURANT_PAIR_MAX_GAP
+    from BE.app.services.soft_rules import (ALL_DAY_MIN, LUNCH_REQUIRED, MEAL_SLOTS,
+                                            RESTAURANT_PAIR_MAX_GAP)
 
     unit = max((s.score for s in stubs.values()), default=1.0)
     if unit <= 0:
@@ -616,6 +630,30 @@ def features(acts: list[dict], stubs: dict, travel: dict, spec: Spec,
     f["wait"] = idle_minutes(acts, stubs, travel, rest_minutes,
                               meal_windows(spec, start_min, end_min))
     f["start_slack"] = max(0, int(acts[0]["start"]) - start_min) if acts else 0.0
+    f["end_slack"] = 0.0
+    if acts:
+        last = acts[-1]
+        return_min = int(travel.get((last["poi_id"], origin_id), 0) or 0) if origin_id else 0
+        f["end_slack"] = max(0, end_min - ends[last["poi_id"]] - return_min)
+    f["meal_missing"] = 0.0
+    for meal, lo, hi in required_main_meals(spec, start_min, end_min):
+        served = False
+        for act in acts:
+            stub = stubs[act["poi_id"]]
+            begin = int(act["start"])
+            finish = ends[act["poi_id"]]
+            if meal == "lunch":
+                served = ((stub.restaurant and not stub.booking and lo <= begin < hi)
+                          or (stub.booking and begin < MEAL_SLOTS[0][1]
+                              and finish > MEAL_SLOTS[0][0])
+                          or (not stub.restaurant and not stub.booking
+                              and visit_minutes(act, stub) >= ALL_DAY_MIN
+                              and begin <= LUNCH_REQUIRED[0] and finish >= LUNCH_REQUIRED[1]))
+            else:
+                served = stub.restaurant and lo <= begin < hi
+            if served:
+                break
+        f["meal_missing"] += float(not served)
     return f
 
 
@@ -632,7 +670,9 @@ def objective_value(f: dict, spec: Spec) -> float:
             - sum(spec.duplicate(kind) * f[kind] for kind in ("same_site", "umbrella",
                                                                "market", "dish"))
             - spec.coef("w_wait") * f.get("wait", 0.0)
-            - spec.coef("w_start") * f.get("start_slack", 0.0))
+            - spec.coef("w_start") * f.get("start_slack", 0.0)
+            - spec.coef("w_end") * f.get("end_slack", 0.0)
+            - spec.coef("meal_missing_penalty") * f.get("meal_missing", 0.0))
 
 
 def plan_features(plan: dict, *, raw: bool = False) -> dict | None:

@@ -418,5 +418,76 @@ class TestStartSlack(unittest.TestCase):
         self.assertAlmostEqual(_model_j(out), objective.objective_value(f, spec), delta=0.01)
 
 
+class TestCandidateE(unittest.TestCase):
+    def test_v1_keeps_meal_and_end_terms_disabled(self):
+        spec = objective.build_spec({"meals": True, "start_time": "08:00",
+                                     "end_time": "22:00"}, w=objective.weights("v1"))
+        self.assertEqual(spec.coef("w_end"), 0)
+        self.assertEqual(spec.coef("meal_missing_penalty"), 0)
+        self.assertEqual(objective.required_main_meals(spec, 8 * 60, 22 * 60), [])
+
+    def test_required_meal_penalty_only_applies_to_fully_covered_requested_windows(self):
+        base = objective.weights("v1")
+        required = _spec(w={**base, "meal_required": True,
+                            "meal_missing_penalty": 100.0}, meals_requested=True)
+        museum = _poi("museum", "history", "center", 4)
+        acts = [{"poi_id": "museum", "start": 9 * 60, "end": 10 * 60}]
+        covered = objective.features(acts, {"museum": museum}, {}, required, 8 * 60, 18 * 60)
+        self.assertEqual(covered["meal_missing"], 1)
+        self.assertEqual(objective.objective_value(covered, required),
+                         objective.objective_value({**covered, "meal_missing": 0}, required) - 100)
+
+        partial = objective.features(acts, {"museum": museum}, {}, required, 8 * 60, 12 * 60 + 30)
+        self.assertEqual(partial["meal_missing"], 0)
+        legacy = _spec(w=base, meals_requested=True)
+        unchanged = objective.features(acts, {"museum": museum}, {}, legacy, 8 * 60, 18 * 60)
+        self.assertEqual(unchanged["meal_missing"], 0)
+
+    def test_missing_meal_penalty_does_not_make_solver_infeasible(self):
+        spec = _spec(w={**objective.weights("v1"), "meal_required": True,
+                        "meal_missing_penalty": 100.0}, meals_requested=True)
+        museum = _poi("museum", "history", "center", 4)
+        out = _solve([museum], {}, spec, start=8 * 60, end=18 * 60)
+        f = objective.features(_acts_min(out), {"museum": museum}, {}, spec, 8 * 60, 18 * 60)
+        self.assertEqual(f["meal_missing"], 1)
+        self.assertAlmostEqual(_model_j(out), objective.objective_value(f, spec), delta=0.01)
+
+    def test_required_restaurant_beats_a_sight_and_solver_matches_features(self):
+        spec = _spec(w={**objective.weights("v1"), "meal_required": True,
+                        "meal_missing_penalty": 100.0}, meals_requested=True)
+        museum = _poi("museum", "history", "center", 4)
+        lunch = _poi("lunch", "", "center", 1, restaurant=True, windows=MEALS)
+        pois = [museum, lunch]
+        travel = _travel(pois)
+        out = _solve(pois, travel, spec, start=8 * 60, end=18 * 60)
+        acts = _acts_min(out)
+        f = objective.features(acts, {p.poi_id: p for p in pois}, travel, spec,
+                               8 * 60, 18 * 60)
+        self.assertEqual(f["meal_missing"], 0)
+        self.assertAlmostEqual(_model_j(out), objective.objective_value(f, spec), delta=0.01)
+
+    def test_w_end_uses_last_stop_end_plus_return_ride_and_matches_solver(self):
+        spec = _spec(w={**objective.weights("v1"), "w_end": .01})
+        poi = _poi("museum", "history", "center", 4, windows=((8 * 60, 9 * 60),))
+        travel = {("home", "museum"): 0, ("museum", "home"): 30}
+        out = optimize([poi], travel, StubTrip(8 * 60, 18 * 60, origin_id="home"),
+                       workers=1, timeout_s=30, objective=spec, must_visit=["museum"])
+        self.assertEqual(out["status"], "optimal")
+        acts = _acts_min(out)
+        f = objective.features(acts, {"museum": poi}, travel, spec, 8 * 60, 18 * 60,
+                               origin_id="home")
+        self.assertEqual(f["end_slack"], 8 * 60 + 30)
+        self.assertAlmostEqual(_model_j(out), objective.objective_value(f, spec), delta=0.01)
+
+    def test_end_slack_is_measured_from_fixed_visit_duration(self):
+        spec = _spec(w={**objective.weights("v1"), "w_end": .02})
+        poi = _poi("museum", "history", "center", 4, visit=60)
+        f = objective.features([{"poi_id": "museum", "start": 9 * 60, "end": 10 * 60}],
+                               {"museum": poi}, {}, spec, 8 * 60, 12 * 60)
+        self.assertEqual(f["end_slack"], 2 * 60)
+        self.assertAlmostEqual(objective.objective_value(f, spec),
+                               objective.objective_value({**f, "end_slack": 0}, spec) - 2.4)
+
+
 if __name__ == "__main__":
     unittest.main()
