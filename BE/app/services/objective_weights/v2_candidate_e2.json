@@ -109,5 +109,6 @@
   "w_start": 0.015345800916666192,
   "meal_required": true,
   "meal_missing_penalty": 100.0,
-  "w_end": 0
+  "w_end": 0,
+  "polish_pool_plans": true
 }

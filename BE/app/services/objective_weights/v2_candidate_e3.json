@@ -112,5 +112,6 @@
   "w_end": 0,
   "meal_required_min_overlap": 60,
   "w_end_hinge": 0.005,
-  "end_hinge_min": 120
+  "end_hinge_min": 120,
+  "polish_pool_plans": true
 }

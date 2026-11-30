@@ -22,6 +22,24 @@ def test_pool_members_share_shown_extraction_and_gate():
         assert set(objective.plan_features(member))==set(objective.FEATURES)
 
 
+def test_default_v1_pool_members_skip_polish_but_pool_tool_can_enable_it(monkeypatch):
+    calls=[]
+    polish=profiles._polished
+    monkeypatch.setattr(profiles,'_polished',lambda *args,**kwargs:
+                        (calls.append(True),polish(*args,**kwargs))[1])
+    monkeypatch.setenv('DAVEL_OBJECTIVE','v1')
+    monkeypatch.delenv('DAVEL_OBJECTIVE_POLISH_POOL_PLANS',raising=False)
+    profiles.build_plan('balanced',COST_TRIP,COST_RANKED,COST_BY_ID,COST_CELLS,
+                        template='',workers=1,pool_size=6,deterministic_time=.2)
+    assert len(calls)==1  # the primary plan is polished; pool members are not
+
+    calls.clear()
+    monkeypatch.setenv('DAVEL_OBJECTIVE_POLISH_POOL_PLANS','1')
+    profiles.build_plan('balanced',COST_TRIP,COST_RANKED,COST_BY_ID,COST_CELLS,
+                        template='',workers=1,pool_size=6,deterministic_time=.2)
+    assert len(calls)>1
+
+
 def test_pool_selection_split_and_coverage():
     plans=[]
     for i in range(5):

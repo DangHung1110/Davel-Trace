@@ -17,6 +17,7 @@ from BE.ml.objective import gen_pairs as gen
 def init_worker(repo, config, folder, center_path):
     gen.ev.init(repo, config, folder)
     os.environ['DAVEL_OBJECTIVE'] = center_path
+    os.environ['DAVEL_OBJECTIVE_POLISH_POOL_PLANS'] = '1'
 
 
 def _finite_nonnegative(value):

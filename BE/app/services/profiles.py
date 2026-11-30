@@ -1157,9 +1157,12 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
             raw = item["activities"]
             order = ([(a["poi_id"], b["poi_id"]) for a, b in zip(raw, raw[1:])]
                      if spec is not None else [])
-            shown = _polished(raw, stubs_used, travel, trip, limits_used,
-                              order_prefs + order, pois_by_id, cells, ctx,
-                              j_of=_day_j if spec is not None else None)
+            pool_polish = (spec is not None and
+                           (spec.w.get("polish_pool_plans") is True or
+                            os.environ.get("DAVEL_OBJECTIVE_POLISH_POOL_PLANS") == "1"))
+            shown = (_polished(raw, stubs_used, travel, trip, limits_used,
+                               order_prefs + order, pois_by_id, cells, ctx,
+                               j_of=_day_j) if pool_polish else raw)
             member_out = {**out, "itinerary": {"activities": raw},
                           "objective": item["objective"]}
             member = _assemble(shown, member_out, trip, pois_by_id,
