@@ -80,13 +80,15 @@ FOOD_TOUR_WORDS = ("food tour", "an uong", "am thuc", "an vat", "an het", "tour 
 
 # The terms of J that `features` reads off a finished day (the learner's columns).
 # Rain has its own weight; meal_far is diagnostic only.
-FEATURE_SCHEMA = "objective-shown-v7-meal-overlap-end-hinge"
+FEATURE_SCHEMA = "objective-shown-v8-rule-package"
 A2_RULE = "all_restaurant_pairs"
 FEATURES = ("value", "state", "rain", "repeat", "adjacent", "meal", "meal_crowd",
             "meal_far", "rest", "pace", "ride", "long_leg", "zone", "edge",
             "same_site", "umbrella", "market", "dish", "wait", "start_slack",
-            "meal_missing", "end_slack", "end_slack_hinge")
+            "meal_missing", "end_slack", "end_slack_hinge", "repeat_cap",
+            "time_window", "ride_cap", "long_leg_cap", "vegetarian_missing")
 MEAL_WAIT_EXEMPT_MAX = 30
+REPEAT_CAP_GROUPS = frozenset({"cafe", "history", "viewpoint", "market"})
 
 
 def mode() -> str:
@@ -193,10 +195,14 @@ def stub_keys(poi: dict, parent: dict | None = None) -> dict:
     inside = str(poi.get("requires_ticket_of") or "")
     if parent and parent.get("alt_group"):
         inside = f"alt:{parent['alt_group']}"
+    from BE.common import dish_ids
+
     return {"group": diversity_group(poi), "zone": str(poi.get("zone") or ""),
             "site": f"alt:{poi['alt_group']}" if poi.get("alt_group") else "",
             "inside": inside, "substitute": SUBSTITUTE_KINDS.get(kind, ""),
-            "dish": dish_of(poi)}
+            "dish": dish_of(poi), "kind": kind,
+            "name": str(poi.get("name") or poi.get("name_vi") or ""),
+            "vegetarian": "mon_chay" in dish_ids(poi)}
 
 
 def parent_of(poi: dict, pois_by_id: dict | None) -> dict | None:
@@ -257,6 +263,11 @@ class Spec:
     strict: frozenset       # rules the traveller made hard
     breakfast: bool         # the day starts early enough for a breakfast bonus
     meals_requested: bool = False
+    requested_groups: frozenset = frozenset()
+    requested_activities: tuple[str, ...] = ()
+    must_visit: frozenset = frozenset()
+    fitness: int = 2
+    vegetarian_requested: bool = False
 
     def coef(self, name: str) -> float:
         return float(self.w.get(name, 0.0))
@@ -316,6 +327,36 @@ def is_food_tour(trip: dict | None) -> bool:
     return any(any(key in w for key in FOOD_TOUR_WORDS) for w in words)
 
 
+def _activity_texts(trip: dict | None) -> tuple[str, ...]:
+    trip = trip or {}
+    profile = trip.get("profile") or {}
+    values = list(trip.get("activities") or []) + list(profile.get("activities") or [])
+    return tuple(_fold(str(value)) for value in values if value)
+
+
+def _requested_groups(trip: dict | None) -> frozenset[str]:
+    text = " ".join(_activity_texts(trip))
+    checks = {
+        "cafe": ("cafe", "coffee", "ca phe", "tra sua"),
+        "history": ("museum", "bao tang", "history", "lich su"),
+        "viewpoint": ("viewpoint", "view", "ngam canh", "diem ngam"),
+        "market": ("market", "cho", "shopping"),
+        "beach": ("beach", "swim", "tam bien", "bien"),
+        "nightlife": ("nightlife", "bar", "pub", "club"),
+        "hiking": ("hiking", "climb", "trek", "leo nui", "di bo duong dai"),
+    }
+    return frozenset(group for group, words in checks.items()
+                     if any(word in text for word in words))
+
+
+def _vegetarian_requested(trip: dict | None) -> bool:
+    trip = trip or {}
+    profile = trip.get("profile") or {}
+    prefs = list(trip.get("food_prefs") or []) + list(profile.get("food_prefs") or [])
+    text = " ".join(_fold(str(value)) for value in prefs)
+    return any(word in text for word in ("chay", "vegetarian", "vegan"))
+
+
 def comfortable_stops(trip: dict, limits: dict | None, w: dict, pace: int) -> int:
     """K0: the template's pace ceiling when it has one, else hours x stops per hour."""
     from BE.app.services import templates
@@ -353,10 +394,16 @@ def build_spec(trip: dict | None, limits: dict | None = None,
     w["value"] = value
     pace = templates._profile_pace(trip) or 2
     start = to_min(trip.get("start_time", "07:00"))
+    profile_data = trip.get("profile") or {}
     return Spec(w=w, k0=comfortable_stops(trip, limits, w, pace), pace=pace,
                 food_tour=is_food_tour(trip), strict=strict_rules(trip),
                 breakfast=start < int(w.get("breakfast_if_start_before", 480)),
-                meals_requested=bool(trip.get("meals")))
+                meals_requested=bool(trip.get("meals")),
+                requested_groups=_requested_groups(trip),
+                requested_activities=_activity_texts(trip),
+                must_visit=frozenset(trip.get("must_visit") or ()),
+                fitness=int(profile_data.get("fitness") or profile_data.get("fit") or 2),
+                vegetarian_requested=_vegetarian_requested(trip))
 
 
 def meal_windows(spec: Spec, start_min: int, end_min: int) -> list[tuple[str, int, int]]:
@@ -432,6 +479,13 @@ def required_main_meals(spec: Spec, start_min: int, end_min: int) -> list[tuple[
         # still require the chosen restaurant's whole visit to fit its hours.
         if minimum >= 60 and overlap >= minimum:
             required.append((name, lo, hi))
+    fallback_min = int(spec.w.get("meal_required_fallback_min", 0) or 0)
+    if fallback_min and not required and end_min - start_min >= fallback_min:
+        # Short/shifted days still need one meal when the canonical lunch/dinner
+        # windows cannot hold a standard visit (e.g. 13:00-18:00).
+        latest = end_min - 60
+        if latest >= start_min:
+            required.append(("any", start_min, latest + 1))
     return required
 
 
@@ -440,6 +494,90 @@ def end_hinge_threshold(spec: Spec) -> int:
     if spec.pace == 1:
         return 180
     return max(0, int(spec.w.get("end_hinge_min", 120) or 0))
+
+
+def end_hinge_weight(spec: Spec) -> float:
+    by_pace = spec.w.get("end_hinge_by_pace") or {}
+    return float(by_pace.get(str(spec.pace), spec.coef("w_end_hinge")))
+
+
+def ride_cap(spec: Spec) -> int | None:
+    value = (spec.w.get("ride_cap_min") or {}).get(str(spec.pace))
+    return None if value is None else max(0, int(value))
+
+
+def _same_market_food(market, food) -> bool:
+    if not market.group == "market" or not food.restaurant:
+        return False
+    name = _fold(getattr(market, "name", ""))
+    return len(name.split()) >= 2 and name in _fold(getattr(food, "name", ""))
+
+
+def repeat_cap_for_group(spec: Spec, group: str, stubs: list) -> int:
+    requested = 2 if group in spec.requested_groups else 1
+    required = sum(stub.poi_id in spec.must_visit and stub.group == group for stub in stubs)
+    return max(requested, required)
+
+
+def repeat_cap_violations(acts: list[dict], stubs: dict, spec: Spec) -> int:
+    order = [act["poi_id"] for act in acts]
+    selected = [stubs[pid] for pid in order]
+    count = 0
+    for group in REPEAT_CAP_GROUPS:
+        members = [stub for stub in selected if stub.group == group]
+        count += max(0, len(members) - repeat_cap_for_group(spec, group, selected))
+    for market in selected:
+        for food in selected:
+            if (_same_market_food(market, food)
+                    and not (market.poi_id in spec.must_visit
+                             and food.poi_id in spec.must_visit)):
+                count += 1
+    return count
+
+
+def time_window_rules(stub, spec: Spec) -> tuple[str, ...]:
+    if stub.poi_id in spec.must_visit:
+        return ()
+    kind = getattr(stub, "kind", "")
+    category = getattr(stub, "category", "")
+    name = _fold(getattr(stub, "name", ""))
+    zone = _fold(getattr(stub, "zone", ""))
+    rules_out = []
+    if kind == "beach" or category == "beach":
+        if "beach" not in spec.requested_groups:
+            rules_out.append("beach")
+    if kind == "nightlife" or category in {"bar", "nightlife"}:
+        if "nightlife" not in spec.requested_groups:
+            rules_out.append("nightlife")
+    remote = ("hai van" in name or "son tra peak" in name or "nui son tra" in name
+              or "ba na" in name or "hai_van" in zone or "ba_na" in zone
+              or ("son_tra" in zone and kind == "viewpoint"))
+    requested_remote = any(any(place in activity for place in
+                               ("hai van", "son tra", "ba na", "mountain pass"))
+                           for activity in spec.requested_activities)
+    if remote and "viewpoint" not in spec.requested_groups and not requested_remote:
+        rules_out.append("remote")
+    strenuous = (kind in {"nature", "viewpoint"} and int(getattr(stub, "intensity", 1)) >= 3)
+    named_strenuous = any(word in name for word in ("hiking", "climb", "trek", "leo nui"))
+    if spec.fitness <= 2 and (strenuous or named_strenuous):
+        if "hiking" not in spec.requested_groups:
+            rules_out.append("hiking")
+    return tuple(rules_out)
+
+
+def time_window_violations(acts: list[dict], stubs: dict, spec: Spec) -> int:
+    count = 0
+    for act in acts:
+        stub = stubs[act["poi_id"]]
+        start = int(act["start"])
+        end = start + visit_minutes(act, stub)
+        for rule in time_window_rules(stub, spec):
+            if ((rule == "beach" and (start < 360 or end > 1110))
+                    or (rule == "nightlife" and start < 960)
+                    or (rule == "remote" and end > 1080)
+                    or (rule == "hiking" and start > 900)):
+                count += 1
+    return count
 
 
 def paced_stops(sights: int, meals: int, spec: Spec, start_min: int, end_min: int) -> int:
@@ -638,6 +776,16 @@ def features(acts: list[dict], stubs: dict, travel: dict, spec: Spec,
         za = stubs[a].zone if a in stubs else ""
         zb = stubs[b].zone if b in stubs else ""
         f["zone"] += 1.0 if za and zb and za != zb else 0.0
+    cap = ride_cap(spec)
+    if cap is not None:
+        discretionary_ride = sum(int(travel.get((a, b), 0)) for a, b in legs
+                                 if a not in spec.must_visit and b not in spec.must_visit)
+        f["ride_cap"] = max(0, discretionary_ride - cap)
+    long_cap = int(spec.w.get("long_leg_cap_min", 40))
+    for a, b in legs:
+        minutes = int(travel.get((a, b), 0))
+        if minutes > long_cap and a not in spec.must_visit and b not in spec.must_visit:
+            f["long_leg_cap"] += minutes - long_cap
     # T10 (q * 100 in the model, the value at sco * 1000)
     for a, b in zip(order, order[1:]):
         f["edge"] += float((edge_scores or {}).get((a, b), 0.0)) / 10.0 / unit
@@ -656,24 +804,38 @@ def features(acts: list[dict], stubs: dict, travel: dict, spec: Spec,
         f["end_slack"] = max(0, end_min - ends[last["poi_id"]] - return_min)
     f["end_slack_hinge"] = max(0, f["end_slack"] - end_hinge_threshold(spec))
     f["meal_missing"] = 0.0
+    vegetarian_available = (spec.vegetarian_requested
+                            and any(stub.restaurant and stub.vegetarian
+                                    for stub in stubs.values()))
     for meal, lo, hi in required_main_meals(spec, start_min, end_min):
         served = False
+        vegetarian_served = False
         for act in acts:
             stub = stubs[act["poi_id"]]
             begin = int(act["start"])
             finish = ends[act["poi_id"]]
-            if meal == "lunch":
-                served = ((stub.restaurant and not stub.booking and lo <= begin < hi)
-                          or (stub.booking and begin < MEAL_SLOTS[0][1]
-                              and finish > MEAL_SLOTS[0][0])
-                          or (not stub.restaurant and not stub.booking
-                              and visit_minutes(act, stub) >= ALL_DAY_MIN
-                              and begin <= LUNCH_REQUIRED[0] and finish >= LUNCH_REQUIRED[1]))
+            if meal == "any":
+                is_served = (stub.restaurant and begin >= lo and begin < hi
+                             and finish - begin >= 60)
+            elif meal == "lunch":
+                is_served = ((stub.restaurant and not stub.booking and lo <= begin < hi)
+                             or (stub.booking and begin < MEAL_SLOTS[0][1]
+                                 and finish > MEAL_SLOTS[0][0])
+                             or (not stub.restaurant and not stub.booking
+                                 and visit_minutes(act, stub) >= ALL_DAY_MIN
+                                 and begin <= LUNCH_REQUIRED[0] and finish >= LUNCH_REQUIRED[1]))
             else:
-                served = stub.restaurant and lo <= begin < hi
-            if served:
-                break
+                is_served = stub.restaurant and lo <= begin < hi
+            served |= bool(is_served)
+            if meal == "any":
+                vegetarian_served |= (stub.restaurant and stub.vegetarian
+                                      and begin >= lo and begin < hi and finish - begin >= 60)
+            elif meal in ("lunch", "dinner"):
+                vegetarian_served |= (stub.restaurant and stub.vegetarian and lo <= begin < hi)
         f["meal_missing"] += float(not served)
+        f["vegetarian_missing"] += float(vegetarian_available and not vegetarian_served)
+    f["repeat_cap"] = repeat_cap_violations(acts, stubs, spec)
+    f["time_window"] = time_window_violations(acts, stubs, spec)
     return f
 
 
@@ -692,8 +854,13 @@ def objective_value(f: dict, spec: Spec) -> float:
             - spec.coef("w_wait") * f.get("wait", 0.0)
             - spec.coef("w_start") * f.get("start_slack", 0.0)
             - spec.coef("w_end") * f.get("end_slack", 0.0)
-            - spec.coef("w_end_hinge") * f.get("end_slack_hinge", 0.0)
-            - spec.coef("meal_missing_penalty") * f.get("meal_missing", 0.0))
+            - end_hinge_weight(spec) * f.get("end_slack_hinge", 0.0)
+            - spec.coef("meal_missing_penalty") * f.get("meal_missing", 0.0)
+            - spec.coef("repeat_cap_penalty") * f.get("repeat_cap", 0.0)
+            - spec.coef("time_window_penalty") * f.get("time_window", 0.0)
+            - spec.coef("ride_cap_penalty") * f.get("ride_cap", 0.0)
+            - spec.coef("ride_cap_penalty") * f.get("long_leg_cap", 0.0)
+            - spec.coef("vegetarian_missing_penalty") * f.get("vegetarian_missing", 0.0))
 
 
 def plan_features(plan: dict, *, raw: bool = False) -> dict | None:

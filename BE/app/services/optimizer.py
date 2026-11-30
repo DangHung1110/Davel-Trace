@@ -160,6 +160,9 @@ class StubPOI:
     inside: str = ""          # the whole-area stop this one sits inside
     substitute: str = ""      # "day_market": a second one in the day costs
     dish: str = ""            # a restaurant's dish (mì Quảng twice costs)
+    kind: str = ""             # source dwell kind for opt-in E4 rules
+    name: str = ""             # source name for auditable site-specific rules
+    vegetarian: bool = False   # tags.dishes includes mon_chay
 
 
 def _windows(poi: StubPOI) -> tuple[tuple[int, int], ...]:
@@ -376,6 +379,7 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
         objective, trip.start_min, trip.end_min) if objective is not None else [])
     need_lunch |= any(meal == "lunch" for meal, _lo, _hi in required_meals)
     need_dinner |= any(meal == "dinner" for meal, _lo, _hi in required_meals)
+    need_any_meal = any(meal == "any" for meal, _lo, _hi in required_meals)
     hint: list[tuple[int, int]] = []
     used_slots: set[int] = set()
     used_cats: dict[str, int] = {}
@@ -518,7 +522,7 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
         if last is None and spec.coef("w_start") > 0:
             gain -= spec.coef("w_start") * max(0, start - trip.start_min)
         w_end = spec.coef("w_end")
-        w_end_hinge = spec.coef("w_end_hinge")
+        w_end_hinge = objective_mod.end_hinge_weight(spec)
         if w_end > 0 or w_end_hinge > 0:
             old_return = (int(travel.get((previous, trip.origin_id), 0) or 0)
                           if previous and trip.origin_id else 0)
@@ -542,6 +546,51 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
         if seen:
             rho = list(spec.w.get("rho") or [0.35, 0.7, 1.0])
             gain -= spec.beta(poi.group) * rho[min(seen - 1, len(rho) - 1)] * spec.coef("repeat_scale")
+        if (poi.group in objective_mod.REPEAT_CAP_GROUPS
+                and seen >= objective_mod.repeat_cap_for_group(spec, poi.group, pois)):
+            gain -= spec.coef("repeat_cap_penalty")
+        if spec.coef("repeat_cap_penalty") > 0:
+            gain -= spec.coef("repeat_cap_penalty") * sum(
+                objective_mod._same_market_food(poi, pois[j - 1])
+                or objective_mod._same_market_food(pois[j - 1], poi) for j in placed)
+        if spec.coef("time_window_penalty") > 0:
+            for rule in objective_mod.time_window_rules(poi, spec):
+                start_end = start + poi.visit_min
+                violated = ((rule == "beach" and (start < 360 or start_end > 1110))
+                            or (rule == "nightlife" and start < 960)
+                            or (rule == "remote" and start_end > 1080)
+                            or (rule == "hiking" and start > 900))
+                if violated:
+                    gain -= spec.coef("time_window_penalty")
+        if (poi.restaurant and spec.vegetarian_requested and not poi.vegetarian
+                and spec.coef("vegetarian_missing_penalty") > 0
+                and any(p.restaurant and p.vegetarian for p in pois)):
+            if any(lo <= start < hi and poi.visit_min >= 60
+                   for meal, lo, hi in required_meals):
+                gain -= spec.coef("vegetarian_missing_penalty")
+        ride_penalty = spec.coef("ride_cap_penalty")
+        cap = objective_mod.ride_cap(spec)
+        if ride_penalty > 0 and (cap is not None or spec.w.get("long_leg_cap_min") is not None):
+            current_ids = [pois[node - 1].poi_id for node, _ in hint]
+            new_ids = current_ids + [poi.poi_id]
+            def _tour_legs(route):
+                return ([(trip.origin_id, route[0])] + list(zip(route, route[1:]))
+                        + [(route[-1], trip.origin_id)]) if trip.origin_id and route else list(zip(route, route[1:]))
+            old_legs, new_legs = _tour_legs(current_ids), _tour_legs(new_ids)
+            discretionary = lambda edge: not (edge[0] in spec.must_visit
+                                               or edge[1] in spec.must_visit)
+            old_ride = sum(int(travel.get(edge, 0) or 0) for edge in old_legs
+                           if discretionary(edge))
+            new_ride = sum(int(travel.get(edge, 0) or 0) for edge in new_legs
+                           if discretionary(edge))
+            if cap is not None:
+                gain -= ride_penalty * (max(0, new_ride - cap) - max(0, old_ride - cap))
+            long_cap = max(0, int(spec.w.get("long_leg_cap_min", 40)))
+            def _long_over(legs):
+                return sum(max(0, int(travel.get(edge, 0) or 0) - long_cap)
+                           for edge in legs if edge[0] not in spec.must_visit
+                           and edge[1] not in spec.must_visit)
+            gain -= ride_penalty * (_long_over(new_legs) - _long_over(old_legs))
         if poi.restaurant:
             bonus = spec.w.get("meal_bonus") or {}
             if not poi.booking and wait <= HINT_READY_MIN:
@@ -584,17 +633,22 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
         if max_stops is not None and len(hint) >= int(max_stops):
             break
         meal_window = (LUNCH_REQUIRED if need_lunch and clock < LUNCH_REQUIRED[1]
-                       else DINNER_REQUIRED if need_dinner and clock < DINNER_REQUIRED[1] else None)
+                       else DINNER_REQUIRED if need_dinner and clock < DINNER_REQUIRED[1]
+                       else next(((lo, hi) for name, lo, hi in required_meals
+                                  if name == "any" and need_any_meal), None))
         open_groups = [g for g in groups if g["need"] > 0]
         # (latest start, the nodes that answer it) for what is owed by a clock.
         owed = [(when, {i}, "") for i, when in _must_deadlines().items()]
         owed += [(window[1], restaurants, meal) for window, needed, meal in (
             (LUNCH_REQUIRED, need_lunch, "lunch"), (DINNER_REQUIRED, need_dinner, "dinner")) if needed]
+        if need_any_meal:
+            _name, any_lo, any_hi = next(row for row in required_meals if row[0] == "any")
+            owed.append((any_hi - 1, restaurants, "any"))
         owed += [(g["span"][1], g["nodes"], "") for g in open_groups if g["span"]]
         if closer_left:
             owed.append((closer_span[1], {_closer}, ""))
         owed = [row for row in owed if row[0] > clock]
-        reserved = (len(must_left) + int(need_lunch) + int(need_dinner)
+        reserved = (len(must_left) + int(need_lunch) + int(need_dinner) + int(need_any_meal)
                     + sum(g["need"] for g in open_groups) + int(closer_left))
         best: tuple[tuple, int, int, int | None] | None = None
         closing_later: tuple[tuple, int, int, int | None] | None = None
@@ -706,6 +760,10 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
                 need_lunch = False
             elif need_dinner and DINNER_REQUIRED[0] <= start < DINNER_REQUIRED[1]:
                 need_dinner = False
+            elif need_any_meal and any(lo <= start < hi and poi.visit_min >= 60
+                                       for meal_name, lo, hi in required_meals
+                                       if meal_name == "any"):
+                need_any_meal = False
         for group in open_groups:
             if i in group["nodes"] and (not group["span"] or group["span"][0] <= start < group["span"][1]):
                 group["need"] -= 1
@@ -752,7 +810,8 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
                 if again and _ends_late(again):
                     return again
     meal_missed = (("lunch" in {name for name, _lo, _hi in required_meals} and need_lunch)
-                   or ("dinner" in {name for name, _lo, _hi in required_meals} and need_dinner))
+                   or ("dinner" in {name for name, _lo, _hi in required_meals} and need_dinner)
+                   or need_any_meal)
     return [] if must_left or meal_missed else hint
 
 
@@ -872,6 +931,39 @@ def _window_hits(m, t, visit, i, lo: int, hi: int, tag: str, spans=None,
     return hit
 
 
+def _rule_window_miss(m, t, dur, visit, i, rule: str, tag: str):
+    """A visited node outside one opt-in E4 time window."""
+    lo_start, hi_start, hi_end = {
+        "beach": (6 * 60, None, 18 * 60 + 30),
+        "nightlife": (16 * 60, None, None),
+        "remote": (None, None, 18 * 60),
+        "hiking": (None, 15 * 60, None),
+    }[rule]
+    valid = [visit[i]]
+    for bound, name, operation in ((lo_start, "start_lo", "ge"),
+                                   (hi_start, "start_hi", "le")):
+        if bound is None:
+            continue
+        ok = m.NewBoolVar(f"{tag}_{name}_{i}")
+        if operation == "ge":
+            m.Add(t[i] >= bound).OnlyEnforceIf(ok)
+            m.Add(t[i] < bound).OnlyEnforceIf(ok.Not())
+        else:
+            m.Add(t[i] <= bound).OnlyEnforceIf(ok)
+            m.Add(t[i] > bound).OnlyEnforceIf(ok.Not())
+        valid.append(ok)
+    if hi_end is not None:
+        ok = m.NewBoolVar(f"{tag}_end_hi_{i}")
+        m.Add(t[i] + dur[i] <= hi_end).OnlyEnforceIf(ok)
+        m.Add(t[i] + dur[i] > hi_end).OnlyEnforceIf(ok.Not())
+        valid.append(ok)
+    inside = m.NewBoolVar(f"{tag}_inside_{i}")
+    m.AddMultiplicationEquality(inside, valid)
+    miss = m.NewBoolVar(f"{tag}_miss_{i}")
+    m.Add(miss == visit[i] - inside)
+    return miss
+
+
 def _complete_hint(m, cp_model):
     """Turn the partial greedy hint into a full feasible assignment; None if it has none.
 
@@ -986,6 +1078,92 @@ def _objective_v1_terms(m, spec, pois: list[StubPOI], ids: list[str], travel: di
         m.Add(sum(v for v, _r in parts) >= sum(visit[i] for i in nodes) - 1)
         for v, r in parts:
             expr -= k(beta * r) * v
+    repeat_cap_penalty = spec.coef("repeat_cap_penalty")
+    if repeat_cap_penalty > 0:
+        for group in objective_mod.REPEAT_CAP_GROUPS:
+            nodes = [i for i in range(1, n + 1) if pois[i - 1].group == group]
+            if not nodes:
+                continue
+            cap = objective_mod.repeat_cap_for_group(spec, group, pois)
+            if len(nodes) > cap:
+                excess = m.NewIntVar(0, len(nodes), f"e4_repeat_{group}")
+                m.Add(excess >= sum(visit[i] for i in nodes) - cap)
+                expr -= k(repeat_cap_penalty) * excess
+        for i in range(1, n + 1):
+            for j in range(i + 1, n + 1):
+                if ((pois[i - 1].poi_id in spec.must_visit
+                     and pois[j - 1].poi_id in spec.must_visit)
+                        or not (objective_mod._same_market_food(pois[i - 1], pois[j - 1])
+                                or objective_mod._same_market_food(pois[j - 1], pois[i - 1]))):
+                    continue
+                both = m.NewBoolVar(f"e4_market_food_{i}_{j}")
+                m.Add(both <= visit[i])
+                m.Add(both <= visit[j])
+                m.Add(both >= visit[i] + visit[j] - 1)
+                expr -= k(repeat_cap_penalty) * both
+
+    time_penalty = spec.coef("time_window_penalty")
+    if time_penalty > 0:
+        for i in range(1, n + 1):
+            for rule in objective_mod.time_window_rules(pois[i - 1], spec):
+                miss = _rule_window_miss(m, t, dur, visit, i, rule, "e4_time")
+                expr -= k(time_penalty) * miss
+
+    ride_penalty = spec.coef("ride_cap_penalty")
+    cap = objective_mod.ride_cap(spec)
+    if ride_penalty > 0 and cap is not None:
+        ride_terms = []
+        ride_bound = 0
+        origin = trip.origin_id or None
+        for i in range(n + 1):
+            for j in range(n + 1):
+                if i == j or (i == 0 and j == 0) or ((i == 0 or j == 0) and not origin):
+                    continue
+                a, b = origin if i == 0 else ids[i - 1], origin if j == 0 else ids[j - 1]
+                minutes = travel.get((a, b))
+                if (minutes is not None and minutes > 0
+                        and not (i > 0 and ids[i - 1] in spec.must_visit)
+                        and not (j > 0 and ids[j - 1] in spec.must_visit)):
+                    ride_terms.append(int(minutes) * arc[(i, j)])
+                    ride_bound += int(minutes)
+        if ride_terms:
+            over = m.NewIntVar(0, ride_bound, "e4_ride_over_cap")
+            m.AddMaxEquality(over, [sum(ride_terms) - cap, 0])
+            expr -= k(ride_penalty) * over
+    if ride_penalty > 0:
+        long_cap = max(0, int(spec.w.get("long_leg_cap_min", 40)))
+        origin = trip.origin_id or None
+        for i in range(n + 1):
+            for j in range(n + 1):
+                if i == j or (i == 0 and j == 0) or ((i == 0 or j == 0) and not origin):
+                    continue
+                a, b = origin if i == 0 else ids[i - 1], origin if j == 0 else ids[j - 1]
+                minutes = travel.get((a, b))
+                a_must = i > 0 and pois[i - 1].poi_id in spec.must_visit
+                b_must = j > 0 and pois[j - 1].poi_id in spec.must_visit
+                if minutes is not None and minutes > long_cap and not (a_must or b_must):
+                    expr -= k(ride_penalty * (int(minutes) - long_cap)) * arc[(i, j)]
+
+    vegetarian_penalty = spec.coef("vegetarian_missing_penalty")
+    if (vegetarian_penalty > 0 and spec.vegetarian_requested
+            and any(p.restaurant and p.vegetarian for p in pois)):
+        for meal, lo, hi in objective_mod.required_main_meals(
+                spec, trip.start_min, trip.end_min):
+            hits = []
+            for i in range(1, n + 1):
+                poi = pois[i - 1]
+                if not poi.restaurant or not poi.vegetarian or poi.visit_min < 60:
+                    continue
+                hits.append(_window_hits(m, t, visit, i, lo, hi,
+                                         f"e4_vegetarian_{meal}", (spans or {}).get(i)))
+            served = m.NewBoolVar(f"e4_vegetarian_{meal}_served")
+            if hits:
+                m.AddMaxEquality(served, hits)
+            else:
+                m.Add(served == 0)
+            missing = m.NewBoolVar(f"e4_vegetarian_{meal}_missing")
+            m.Add(missing + served == 1)
+            expr -= k(vegetarian_penalty) * missing
     # T4 + T9 on the arcs: a constant cost per used leg. With an origin the first leg
     # (0 -> j) and the ride back (i -> 0) cost what `travel` says; a ride back that is
     # not in it (a day that does not end at its start) costs nothing.
@@ -1070,7 +1248,7 @@ def _objective_v1_terms(m, spec, pois: list[StubPOI], ids: list[str], travel: di
             m.Add(slack >= t[j] - trip.start_min - horizon * (1 - first))
             expr -= k(w_start) * slack
     w_end = spec.coef("w_end")
-    w_end_hinge = spec.coef("w_end_hinge")
+    w_end_hinge = objective_mod.end_hinge_weight(spec)
     if w_end > 0 or w_end_hinge > 0:
         horizon = max(0, tmax - trip.start_min)
         origin = trip.origin_id or None
@@ -1112,7 +1290,7 @@ def _objective_v1_terms(m, spec, pois: list[StubPOI], ids: list[str], travel: di
                         m.Add(t[i] <= LUNCH_REQUIRED[0]).OnlyEnforceIf(fed)
                         m.Add(t[i] + dur[i] >= LUNCH_REQUIRED[1]).OnlyEnforceIf(fed)
                         hits.append(fed)
-                elif poi.restaurant:
+                elif poi.restaurant and (meal != "any" or poi.visit_min >= 60):
                     hits.append(_window_hits(m, t, visit, i, lo, hi,
                                              f"required_dinner_{i}", (spans or {}).get(i)))
             served = m.NewBoolVar(f"required_{meal}_served")

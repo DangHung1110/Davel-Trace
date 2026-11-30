@@ -558,6 +558,104 @@ class TestCandidateE(unittest.TestCase):
         self.assertAlmostEqual(objective.objective_value(f, spec),
                                objective.objective_value({**f, "end_slack": 0}, spec) - 2.4)
 
+    def test_meal_fallback_covers_shifted_day_and_solver_matches_features(self):
+        spec = _spec(w={**objective.weights("v1"), "meal_required": True,
+                        "meal_required_min_overlap": 60,
+                        "meal_required_fallback_min": 240,
+                        "meal_missing_penalty": 100}, meals_requested=True)
+        self.assertEqual(objective.required_main_meals(spec, 13 * 60, 18 * 60),
+                         [("any", 13 * 60, 17 * 60 + 1)])
+        lunch = _poi("lunch", "", "center", 1, restaurant=True,
+                     windows=((13 * 60, 18 * 60),))
+        museum = _poi("museum", "history", "center", 4)
+        pois = [lunch, museum]
+        travel = _travel(pois)
+        out = _solve(pois, travel, spec, start=13 * 60, end=18 * 60)
+        acts = _acts_min(out)
+        f = objective.features(acts, {p.poi_id: p for p in pois}, travel, spec,
+                               13 * 60, 18 * 60)
+        self.assertEqual(f["meal_missing"], 0)
+        self.assertAlmostEqual(_model_j(out), objective.objective_value(f, spec), delta=0.01)
+
+    def test_e4_repeat_cap_and_same_market_food_feature_with_request_exemption(self):
+        cafes = [StubPOI(f"c{i}", score=4, category="cafe", group="cafe") for i in range(3)]
+        market = StubPOI("market", score=4, category="market", group="market",
+                         kind="market", name="Chợ Cồn")
+        food = StubPOI("food", score=4, category="restaurant", restaurant=True,
+                       name="Khu ẩm thực Chợ Cồn")
+        stubs = {p.poi_id: p for p in cafes + [market, food]}
+        acts = [{"poi_id": p.poi_id, "start": 9 * 60 + i * 60}
+                for i, p in enumerate(cafes + [market, food])]
+        spec = _spec(w={**objective.weights("v1"), "repeat_cap_penalty": 75})
+        self.assertEqual(objective.repeat_cap_violations(acts, stubs, spec), 3)
+        requested = objective.build_spec(
+            {"activities": ["cà phê"], "must_visit": [], "profile": {}},
+            w={**objective.weights("v1"), "repeat_cap_penalty": 75})
+        self.assertEqual(objective.repeat_cap_violations(acts[:3], stubs, requested), 1)
+
+    def test_e4_soft_repeat_cap_is_solver_feature_parity(self):
+        spec = _spec(w={**objective.weights("v1"), "repeat_cap_penalty": 75})
+        cafes = [StubPOI(f"c{i}", visit_min=30, open_min=8 * 60, close_min=17 * 60,
+                         score=10, category="cafe", group="cafe") for i in range(3)]
+        travel = _travel(cafes, same=5)
+        out = _solve(cafes, travel, spec, start=8 * 60, end=17 * 60,
+                     min_stops=3, max_stops=3)
+        acts = _acts_min(out)
+        f = objective.features(acts, {p.poi_id: p for p in cafes}, travel, spec,
+                               8 * 60, 17 * 60)
+        self.assertEqual(f["repeat_cap"], 2)
+        self.assertAlmostEqual(_model_j(out), objective.objective_value(f, spec), delta=0.01)
+
+    def test_e4_time_window_penalty_is_soft_and_solver_feature_parity(self):
+        spec = _spec(w={**objective.weights("v1"), "time_window_penalty": 75})
+        beach = StubPOI("beach", visit_min=60, open_min=20 * 60, close_min=21 * 60,
+                        score=5, category="beach", group="beach", kind="beach")
+        out = _solve([beach], {}, spec, start=20 * 60, end=21 * 60, min_stops=1)
+        acts = _acts_min(out)
+        f = objective.features(acts, {"beach": beach}, {}, spec, 20 * 60, 21 * 60)
+        self.assertEqual(f["time_window"], 1)
+        self.assertAlmostEqual(_model_j(out), objective.objective_value(f, spec), delta=0.01)
+        requested = objective.build_spec({"activities": ["tắm biển"], "profile": {}},
+                                         w=spec.w)
+        self.assertEqual(objective.time_window_rules(beach, requested), ())
+
+    def test_e4_ride_caps_exempt_must_legs_and_match_solver(self):
+        weights = {**objective.weights("v1"), "ride_cap_min": {"1": 60, "2": 60, "3": 60},
+                   "ride_cap_penalty": 1.0, "long_leg_cap_min": 40}
+        spec = _spec(w=weights)
+        a = StubPOI("a", visit_min=30, open_min=8 * 60, close_min=12 * 60,
+                    score=4, category="park", zone="a")
+        b = StubPOI("b", visit_min=30, open_min=8 * 60, close_min=12 * 60,
+                    score=4, category="museum", zone="b")
+        travel = {("a", "b"): 80, ("b", "a"): 80}
+        out = _solve([a, b], travel, spec, start=8 * 60, end=12 * 60,
+                     min_stops=2, max_stops=2)
+        acts = _acts_min(out)
+        f = objective.features(acts, {"a": a, "b": b}, travel, spec, 8 * 60, 12 * 60)
+        self.assertEqual(f["ride_cap"], 20)
+        self.assertEqual(f["long_leg_cap"], 40)
+        self.assertAlmostEqual(_model_j(out), objective.objective_value(f, spec), delta=0.01)
+
+    def test_e4_vegetarian_meal_uses_existing_dish_tag_and_solver_parity(self):
+        weights = {**objective.weights("v1"), "meal_required": True,
+                   "meal_required_min_overlap": 60, "meal_missing_penalty": 100,
+                   "vegetarian_missing_penalty": 100}
+        spec = objective.build_spec({"meals": True, "food_prefs": ["chay"],
+                                     "start_time": "07:00", "end_time": "12:00",
+                                     "profile": {}}, w=weights)
+        nonveg = StubPOI("meat", visit_min=60, open_min=11 * 60, close_min=12 * 60,
+                         score=10, restaurant=True, category="restaurant")
+        veg = StubPOI("veg", visit_min=60, open_min=11 * 60, close_min=12 * 60,
+                      score=1, restaurant=True, category="restaurant", vegetarian=True)
+        travel = _travel([nonveg, veg])
+        out = _solve([nonveg, veg], travel, spec, start=7 * 60, end=12 * 60)
+        self.assertIn("veg", [a["poi_id"] for a in out["itinerary"]["activities"]])
+        acts = _acts_min(out)
+        f = objective.features(acts, {"meat": nonveg, "veg": veg}, travel, spec,
+                               7 * 60, 12 * 60)
+        self.assertEqual(f["vegetarian_missing"], 0)
+        self.assertAlmostEqual(_model_j(out), objective.objective_value(f, spec), delta=0.01)
+
 
 if __name__ == "__main__":
     unittest.main()
