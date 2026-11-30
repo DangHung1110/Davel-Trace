@@ -47,6 +47,7 @@ from BE.app.services import (
     scorer,
     soft_rules,
     templates,
+    transfers as transfers_mod,
     trip_ctx,
 )
 from BE.app.services import value as value_svc
@@ -54,11 +55,11 @@ from BE.app.services import value as value_svc
 from BE.app.services.value import novelty_scores, price_reference  # noqa: F401
 from BE.app.services.optimizer import (
     STOP_OVERHEAD_MIN, StubTrip, optimize, poi_to_stub, poi_visit_min, poi_visit_short, poi_windows,
-    stubs_from_pois)
+    stubs_fee, stubs_from_pois)
 from BE.app.services.validator import validate
 from BE.common import (
-    closed_weekdays, deadline, effective_fee, hhmm, party_size, poi_on_date,
-    price_level_of, to_min, trusted_rating, weekday_of)
+    closed_weekdays, deadline, hhmm, paid_access, party_size, poi_on_date,
+    price_level_of, to_min, trusted_rating, visit_fee, weekday_of)
 
 PROFILE_REASONS = {
     "savings": "tiết kiệm: chi phí + di chuyển thấp nhất, ưu tiên điểm "
@@ -244,7 +245,7 @@ def _profile_edges(profile: str, q: dict[tuple[str, str], float],
 
 
 def _score(profile: str, p: dict, novelty: dict[str, float] | None = None,
-           avg_leg: float = 0.0, budget: float | None = None) -> float:
+           avg_leg: float = 0.0, budget: float | None = None, paid=()) -> float:
     """Node score for one profile under DAVEL_OBJECTIVE=legacy (see module docstring).
     Objective v1 scores with `value.score` instead: one function, these numbers as the
     profiles' weights in objective_weights/v1.json, savings without `avg_leg` and without
@@ -255,8 +256,10 @@ def _score(profile: str, p: dict, novelty: dict[str, float] | None = None,
     experience: novelty-first with a dominant category-spread term in the
     optimizer (`DIVERSITY_WEIGHT_BY_PROFILE`); the node score itself is
     novelty + a small rating/fit term.
+    `paid`: charges the trip already paid; what the visit costs is its own price plus
+    reaching it (`visit_fee`: Cầu Vàng is not free, it needs the Sun World ticket).
     """
-    rating, known_fee = trusted_rating(p), effective_fee(p)
+    rating, known_fee = trusted_rating(p), visit_fee(p, paid)
     fee = known_fee or 0
     if profile == "savings":
         cat = soft_rules.poi_category(p)
@@ -346,11 +349,67 @@ def score_plan(plan: dict) -> dict:
             "gate": True, "excluded": False}
 
 
-def _to_trip(trip: dict) -> StubTrip:
+def _to_trip(trip: dict, pois_by_id: dict | None = None) -> StubTrip:
     """The day's clock and its start: the base the router resolved (`origin_id`, a
-    place with a matrix row), else the open tour (optimizer T061a)."""
-    return StubTrip(to_min(trip.get("start_time", "07:00")), deadline(trip),
-                    trip.get("origin_id") or None)
+    place with a matrix row), else the open tour (optimizer T061a). A base behind a
+    boat or cable car (the Bà Nà summit hotel) brings its timetable along."""
+    origin = trip.get("origin_id") or None
+    return StubTrip(to_min(trip.get("start_time", "07:00")), deadline(trip), origin,
+                    origin_transfer=_base_transfer(trip, pois_by_id))
+
+
+def _base_transfer(trip: dict, pois_by_id: dict | None) -> "transfers_mod.Service | None":
+    origin = trip.get("origin_id")
+    return transfers_mod.service(((pois_by_id or {}).get(origin) or {}).get("transfer")
+                                 if origin else None)
+
+
+# How a warning names a car or a boat.
+TRANSFER_LABELS = {"boat": "cano", "cable_car": "cap treo"}
+
+
+def _gateway_miss(pid: str, trip: dict, pois_by_id: dict, cells) -> str | None:
+    """Why a place the traveller named, behind a boat or cable car, cannot be in this
+    day at all (None when it can, or when nothing here can tell).
+
+    From where the day starts (the base at `start_time`, or the place itself in an
+    open tour) the last run must still be caught, and the shortest usual stay (p25)
+    must end in time for the last run back and the day's end. Such a place left in
+    the day makes the whole plan infeasible ("must_visit"), so the planner leaves it
+    out and says why, like a place closed that day.
+    """
+    poi = pois_by_id.get(pid) or {}
+    info = poi.get("transfer")
+    ride = transfers_mod.service(info)
+    if ride is None:
+        return None
+    name, mode = poi.get("name") or pid, TRANSFER_LABELS.get(info.get("mode"), info.get("mode"))
+    start = to_min(trip.get("start_time", "07:00"))
+    origin = trip.get("origin_id")
+    base = _base_transfer(trip, pois_by_id)
+    if origin:
+        left, entered = transfers_mod.crossing(base, ride)
+        cell = cells.get(f"{origin}->{pid}")
+        if entered is None or cell is None:
+            return None   # the day starts up there, or B3 says the rest
+        arrive = transfers_mod.leg_arrival(start, int(cell["minutes"]), left, entered)
+        if arrive is None:
+            origin_name = (pois_by_id.get(origin) or {}).get("name") or origin
+            return (f"khong dua vao lich '{name}': di tu {origin_name} luc {hhmm(start)} thi lo "
+                    f"chuyen {mode} cuoi ({hhmm(ride.go[1])}), can xuat phat som hon")
+    else:
+        first, last = transfers_mod.open_start(ride)
+        if start > last:
+            return (f"khong dua vao lich '{name}': ngay bat dau {hhmm(start)}, sau chuyen "
+                    f"{mode} cuoi ({hhmm(ride.go[1])})")
+        arrive = max(start, first)
+    stay = poi_visit_short(poi)
+    leave_by = min(to_min(info["leave_by"]), deadline(trip))
+    if max(arrive, to_min(info["arrive_from"])) + stay > leave_by:
+        room = max(0, leave_by - max(arrive, to_min(info["arrive_from"])))
+        return (f"khong dua vao lich '{name}': toi noi luc {hhmm(arrive)}, chuyen {mode} ve cuoi "
+                f"luc {hhmm(ride.back[1])} nen chi o duoc {room} phut (it nhat {stay})")
+    return None
 
 
 def sleeps_at(place_id: str | None, pois_by_id: dict) -> bool:
@@ -370,11 +429,12 @@ def _max_fee(trip: dict) -> int | None:
 
 
 def _within_budget(out: dict, stubs: list, trip: dict) -> bool:
-    """Does this optimizer result respect the trip's fee ceiling?"""
-    fees = {stub.poi_id: stub.fee for stub in stubs}
+    """Does this optimizer result respect the trip's fee ceiling (its stops' fees and
+    their access charges once, like the solver's max_fee)?"""
+    by_id = {stub.poi_id: stub for stub in stubs}
     ceiling = _max_fee(trip)
-    return ceiling is None or sum(fees.get(a["poi_id"], 0)
-                                  for a in out["itinerary"]["activities"]) <= ceiling
+    return ceiling is None or stubs_fee(
+        [by_id[a["poi_id"]] for a in out["itinerary"]["activities"] if a["poi_id"] in by_id]) <= ceiling
 
 
 def _all_day_minutes(ids, pois_by_id: dict) -> int:
@@ -497,12 +557,16 @@ def _activity_warnings(match: list[dict]) -> list[str]:
 # BCS prices a stop with `effective_fee`, like the solver and the plan's total_cost,
 # so the view carries every field it reads: `price` (v2.1 tier) wins over
 # ticket_vnd/fee/smart_tags. Without it the gate fell back to the smart_tags band
-# (medium restaurant 300k where the solver paid 250k).
+# (medium restaurant 300k where the solver paid 250k). `access_fees` (a parent's
+# ticket, a cano) is the rest of what a stop costs (`BE.common.fee_breakdown`).
 # `hours` is how a cooking class (kind by_booking) is a meal: A1 counts it in every
 # meal slot it overlaps and REST_FOLLOWS_LUNCH takes it as the lunch. Without it a
 # class over lunch failed the gate as "khong co bua trua".
+# `transfer`: the timetable of the boat or cable car behind which the place sits,
+# so gate B3 can tell a leg that misses the last run.
 _GATE_EXTRA = ("tags", "cuisine", "ambience", "smart_tags", "intensity", "price",
-               "ticket_vnd", "subcat", "plan_tier", "closed_today", "hours")
+               "ticket_vnd", "subcat", "plan_tier", "closed_today", "hours", "transfer",
+               "access_fees", "sells_ticket")
 
 
 def _gate_view(p: dict) -> dict:
@@ -518,7 +582,8 @@ def _cap_candidates(candidates: list[dict], score, must: list[str],
                     floor: int = CANDIDATE_FLOOR_PER_CATEGORY,
                     wish_groups: list[dict] | None = None,
                     cheap_meals: int = 0,
-                    priority_groups: list[list[str]] | None = None) -> list[dict]:
+                    priority_groups: list[list[str]] | None = None,
+                    paid=()) -> list[dict]:
     """Stratified top-K for the solver, in the incoming (rank) order.
 
     Kept: every must_visit, the best POIs of every wish, the `floor` best of every
@@ -542,7 +607,7 @@ def _cap_candidates(candidates: list[dict], score, must: list[str],
             kept.add(candidate["poi_id"])
             reserved.add(candidate["poi_id"])
     meals = sorted((p for p in best if soft_rules.poi_category(p) == "restaurant"),
-                   key=lambda p: effective_fee(p) or 0)
+                   key=lambda p: visit_fee(p, paid) or 0)
     kept.update(p["poi_id"] for p in meals[:cheap_meals])
     per_cat: Counter = Counter()
     for poi in best:
@@ -616,6 +681,26 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
             trip = {**trip, "must_visit": [m for m in trip["must_visit"] if m not in closed_must]}
             date_warnings = [f"khong dua vao lich '{pois_by_id[m].get('name')}': nghi vao "
                              f"ngay {trip['date']}" for m in closed_must]
+    # A named place behind a boat or cable car that the last run cannot reach from
+    # where the day starts, or whose shortest stay ends after the last run back, would
+    # make the whole day infeasible: it leaves the plan with the reason instead.
+    missed = [(m, why) for m in trip.get("must_visit") or []
+              for why in [_gateway_miss(m, trip, pois_by_id, cells)] if why]
+    gone = sorted({m for m, _why in missed})
+    if missed:
+        trip = {**trip, "must_visit": [m for m in trip["must_visit"] if m not in gone]}
+        date_warnings += [why for _m, why in missed]
+    # A boat that runs only some months (Cù Lao Chàm): out of season a named place
+    # keeps its stop with a warning, and the planner does not pick it on its own.
+    named_now = set(trip.get("must_visit") or [])
+    for m in sorted(named_now):
+        poi = pois_by_id.get(m) or {}
+        if poi.get("off_season"):
+            info = poi.get("transfer") or {}
+            season = transfers_mod.season_label(info.get("months"))
+            date_warnings.append(
+                f"{poi.get('name')}: {info.get('name')} chi chay deu {season}; "
+                f"ngay {trip.get('date')} phan lon tau nghi (bien dong), hoi lich tau truoc khi di")
     tpl_name = template
     if tpl_name is None:  # direct callers: derive only from an explicit profile
         tpl_name = (templates.select_template(trip["profile"])
@@ -638,7 +723,8 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
     # (that fallback re-admitted unverified and allergy-dropped POIs).
     ranked_ids = [r.get("poi_id") for r in ranked]
     candidates = [pois_by_id[pid] for pid in ranked_ids if pid in pois_by_id
-                  and not pois_by_id[pid].get("closed_today")]
+                  and not pois_by_id[pid].get("closed_today")
+                  and not (pois_by_id[pid].get("off_season") and pid not in named_now)]
 
     # Template hard bans: nightlife/spa for a family day, trek for a calm one. A
     # wish the traveller typed lifts the taste part of a ban (`allows_wished`).
@@ -658,10 +744,11 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
     # What the budget can never pay for must not take a place from what it can:
     # the candidate cap keeps the best of each category, whatever they cost.
     ceiling = _max_fee(trip)
+    paid = paid_access(trip)
     # Retrieval has already dropped most of these: the wish report still needs them.
     unaffordable: list[dict] = []
     if ceiling is not None:
-        unaffordable = [p for p in pois_by_id.values() if (effective_fee(p) or 0) > ceiling
+        unaffordable = [p for p in pois_by_id.values() if (visit_fee(p, paid) or 0) > ceiling
                         and p["poi_id"] not in (trip.get("must_visit") or [])]
         out_of_reach = {p["poi_id"] for p in unaffordable}
         candidates = [p for p in candidates if p["poi_id"] not in out_of_reach]
@@ -689,6 +776,8 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
         plan["activity_match"] = _activity_match([], act_report, pois_by_id)
         plan["warnings"] = (date_warnings + list(plan.get("warnings") or [])
                             + _activity_warnings(act_report))
+        if gone:
+            plan["_dropped_must"] = gone
         return plan
 
     travel = _travel_from_cells(cells, ids)
@@ -720,7 +809,7 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
         budget = trip.get("budget")
         avg_legs = {pid: _avg_leg(travel, pid, ids) for pid in ids}
         base_scores = {pid: _score(prof, pois_by_id[pid], novelty=nov,
-                                   avg_leg=avg_legs[pid], budget=budget)
+                                   avg_leg=avg_legs[pid], budget=budget, paid=paid)
                        for pid in ids}
         unit = max((abs(v) for v in base_scores.values()), default=1.0) or 1.0
         prefs = value_svc.taste_prefs(trip)
@@ -771,7 +860,7 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
     capped = _cap_candidates(candidates, _cap_score,
                              list(trip.get("must_visit") or []), wish_groups=act_groups,
                              cheap_meals=CANDIDATE_CHEAP_MEALS if ceiling is not None else 0,
-                             priority_groups=priority_groups,
+                             priority_groups=priority_groups, paid=paid,
                              **cap_extra)
     if len(capped) < len(candidates):
         candidates = capped
@@ -870,7 +959,7 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
         if with_wishes and wishes_given_up:
             continue
         stubs_try = stubs_by_kind[kind]
-        out = optimize(stubs_try, travel, _to_trip(trip),
+        out = optimize(stubs_try, travel, _to_trip(trip, pois_by_id),
                        edge_scores=q, workers=workers, must_visit=must,
                        precedence=order_prefs,
                        min_stops=limits_try["min_stops"],
@@ -938,7 +1027,7 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
         )
         for name, label, override in trials:
             probe = optimize(
-                stubs, travel, _to_trip(trip), edge_scores=q,
+                stubs, travel, _to_trip(trip, pois_by_id), edge_scores=q,
                 workers=workers,
                 timeout_s=(DIAGNOSE_TIMEOUT_S if deterministic_time is None
                            else DIAGNOSE_WALL_GUARD_S),
@@ -1057,6 +1146,8 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
     warnings = _activity_warnings(plan["activity_match"])
     if warnings:
         plan["warnings"] = list(plan.get("warnings") or []) + warnings
+    if gone:   # named places no boat or cable car reaches today (warned): a trip of
+        plan["_dropped_must"] = gone   # several days is judged without them (multiday)
     # Solution pool: every member is a full plan (costs/gate/explanations), so
     # the router can return one directly. A member that fails validation is
     # dropped (defensive: model constraints and gate should agree).
@@ -1204,12 +1295,15 @@ def _polished(acts: list[dict], stubs: list, travel: dict, trip: dict, limits: d
         STOP_OVERHEAD_MIN,
         rest_minutes=limits.get("rest_minutes") if limits.get("rest_after_lunch") else None,
         late_end_min=limits.get("late_end_min"), precedence=order_prefs, preferred=preferred,
-        origin=trip.get("origin_id"))
+        origin=trip.get("origin_id"), origin_transfer=_base_transfer(trip, pois_by_id))
     if better is None:
         return acts
     if j_of is not None and j_of(better) < j_of(acts) - J_TOLERANCE:
         return acts
     pois_gate = {a["poi_id"]: _gate_view(pois_by_id[a["poi_id"]]) for a in better}
+    origin = trip.get("origin_id")
+    if origin in pois_by_id:   # B3 reads the base's timetable for the first leg
+        pois_gate[origin] = _gate_view(pois_by_id[origin])
     checked = {"activities": better}
     rest = _rest_proof(better, trip, pois_by_id, limits)
     if rest:
@@ -1271,6 +1365,10 @@ def _assemble(acts: list[dict], out: dict, trip: dict, pois_by_id: dict,
             if days:
                 warnings.append(f"{poi.get('name')} nghi vao "
                                 f"{', '.join(WEEKDAY_LABELS[d] for d in days)}: chon ngay di de kiem tra")
+            months = (poi.get("transfer") or {}).get("months")
+            if months:
+                warnings.append(f"{poi.get('name')}: {poi['transfer'].get('name')} chi chay deu "
+                                f"{transfers_mod.season_label(months)} (bien dong cac thang khac): chon ngay di de kiem tra")
     # FR-026: the forecast is part of what the plan assumes. Wet hours are named, with
     # the stops left in the open in them (a wish, a named place, a day with no roof to
     # move under); so is a date the forecast does not reach (each day of a trip its own).

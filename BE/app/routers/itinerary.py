@@ -51,7 +51,7 @@ from BE.app.services import gate as gate_svc
 from BE.app.services import gps_origin
 from BE.app.services import multiday
 from BE.app.services import rank as rank_svc
-from BE.common import effective_fee, merged_into
+from BE.common import PAID_ACCESS, merged_into, visit_fee
 from BE.app.services import ranker as ranker_svc
 from BE.app.services import retrieval as retrieval_svc
 from BE.app.services import templates
@@ -184,6 +184,7 @@ def itinerary(body: ItineraryIn, diverse: bool = False):
         return error("SNAPSHOT_MISSING",
                      f"snapshot dir {settings.snapshot_dir} chua co (doi lane A T003b)", 503)
 
+    # The server's own InternalTripRequest (the app's replan) also carries `paid_access`.
     trip = body.trip.model_dump()
     trip["meals"] = True  # a planned day eats: lunch and dinner when it covers them
     profile = trip.get("profile") or {}
@@ -256,12 +257,19 @@ def itinerary(body: ItineraryIn, diverse: bool = False):
         resume_id, resume_warning = (_origin_id(resume["origin"], by_id, cells, gps_starts)
                                      if resume.get("origin") else (origin_id, None))
         trip["resume"] = {"start_time": resume["start_time"], "origin_id": resume_id}
+        if resume.get(PAID_ACCESS):
+            # InternalResume (the app's replan): what that morning already paid.
+            trip["resume"][PAID_ACCESS] = list(resume[PAID_ACCESS])
         if resume_warning:
             retired_warnings.append(resume_warning)
         # `gps_origin` describes the fix the first day starts from.
         gps_report = _gps_report(resume.get("origin"), resume_id, resume_warning,
                                  gps_starts, by_id) or gps_report
     cells = matrix_svc.with_starts(cells, {sid: s.row() for sid, s in gps_starts.items()})
+    # A GPS start borrows its anchor's timetable for the solver and B3. Only
+    # the origin lookup gets these entries; retrieval still sees snapshot stops.
+    for sid, start in gps_starts.items():
+        allowed_by_id[sid] = gps_origin.origin_view(start, by_id)
     retrieval = retrieval_svc.retrieve(trip, pois, cells)
     if trip.get("areas") and not any(p.get("zone") for p in pois):
         # danang-v1 has no zones: say the choice did nothing instead of ignoring it.
@@ -560,7 +568,7 @@ def _shadow_reference(plans: list[dict], by_id: dict) -> list[dict]:
             pois.append({"poi_id": act.get("poi_id"),
                          "type": poi.get("type"),
                          "price_level": poi.get("price_level"),
-                         "fee": effective_fee(poi),
+                         "fee": visit_fee(poi),
                          "rating": poi.get("rating"),
                          "intensity": poi.get("intensity")})
         refs.append({
