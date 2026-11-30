@@ -54,7 +54,7 @@ from BE.app.services import value as value_svc
 # Pool features shared by the legacy node scores and objective v1's value.py.
 from BE.app.services.value import novelty_scores, price_reference  # noqa: F401
 from BE.app.services.optimizer import (
-    STOP_OVERHEAD_MIN, StubTrip, optimize, poi_visit_min, poi_visit_short, poi_windows,
+    STOP_OVERHEAD_MIN, StubTrip, optimize, poi_to_stub, poi_visit_min, poi_visit_short, poi_windows,
     stubs_fee, stubs_from_pois)
 from BE.app.services.validator import validate
 from BE.common import (
@@ -581,7 +581,9 @@ def _cap_candidates(candidates: list[dict], score, must: list[str],
                     limit: int = MAX_SOLVER_CANDIDATES,
                     floor: int = CANDIDATE_FLOOR_PER_CATEGORY,
                     wish_groups: list[dict] | None = None,
-                    cheap_meals: int = 0, paid=()) -> list[dict]:
+                    cheap_meals: int = 0,
+                    priority_groups: list[list[str]] | None = None,
+                    paid=()) -> list[dict]:
     """Stratified top-K for the solver, in the incoming (rank) order.
 
     Kept: every must_visit, the best POIs of every wish, the `floor` best of every
@@ -597,6 +599,13 @@ def _cap_candidates(candidates: list[dict], score, must: list[str],
     for group in wish_groups or []:
         wanted = set(group.get("poi_ids") or [])
         kept.update([p["poi_id"] for p in best if p["poi_id"] in wanted][:CANDIDATE_FLOOR_PER_WISH])
+    reserved = set()
+    for group in priority_groups or []:
+        candidate = next((p for p in best if p["poi_id"] in group
+                          and p["poi_id"] not in reserved), None)
+        if candidate:
+            kept.add(candidate["poi_id"])
+            reserved.add(candidate["poi_id"])
     meals = sorted((p for p in best if soft_rules.poi_category(p) == "restaurant"),
                    key=lambda p: visit_fee(p, paid) or 0)
     kept.update(p["poi_id"] for p in meals[:cheap_meals])
@@ -822,10 +831,37 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
     cap_limit = (os.environ.get("DAVEL_SOLVER_CANDIDATES")
                  or (spec.w.get("solver_candidates") if spec else None))
     cap_extra = {"limit": int(cap_limit)} if cap_limit else {}
+    # E4 penalties cannot act on an option that this earlier solver cap removed.
+    # Preserve distinct feasible meal choices (and tagged choices per meal) only
+    # for E4; legacy, v1, E2 and E3 candidate pools remain byte-for-byte unchanged.
+    priority_groups = []
+    if spec is not None and spec.coef("vegetarian_missing_penalty") > 0:
+        meals = objective_mod.required_main_meals(
+            spec, to_min(trip.get("start_time", "07:00")), deadline(trip))
+        for meal, lo, hi in meals:
+            eligible = []
+            vegetarian = []
+            for poi in candidates:
+                if soft_rules.poi_category(poi) != "restaurant":
+                    continue
+                stub = poi_to_stub(poi, trip, deadline=deadline(trip))
+                spans = stub.windows or ((stub.open_min, stub.close_min),)
+                if not any(max(lo, opening) < hi
+                           and max(lo, opening) + stub.visit_min <= closing
+                           for opening, closing in spans):
+                    continue
+                eligible.append(poi["poi_id"])
+                if (spec.vegetarian_requested and stub.vegetarian
+                        and stub.visit_min >= 60):
+                    vegetarian.append(poi["poi_id"])
+            priority_groups.append(eligible)
+            if spec.vegetarian_requested:
+                priority_groups.append(vegetarian)
     capped = _cap_candidates(candidates, _cap_score,
                              list(trip.get("must_visit") or []), wish_groups=act_groups,
                              cheap_meals=CANDIDATE_CHEAP_MEALS if ceiling is not None else 0,
-                             paid=paid, **cap_extra)
+                             priority_groups=priority_groups, paid=paid,
+                             **cap_extra)
     if len(capped) < len(candidates):
         candidates = capped
         ids = [p["poi_id"] for p in candidates]
@@ -1058,6 +1094,12 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
                      limits, relaxed_step, cafe_cap, ctx, prof,
                      candidates, travel, scored=scored)
     if spec is not None and out.get("itinerary") is not None:
+        clock = _to_trip(trip)
+        plan["_context"].update(stubs={s.poi_id: s for s in stubs_used}, spec=spec,
+                                start_min=clock.start_min, end_min=clock.end_min,
+                                origin_id=clock.origin_id or None,
+                                rest_minutes=(limits_used.get("rest_minutes")
+                                              if limits_used.get("rest_after_lunch") else None))
         plan["_features"] = _plan_features(
             out, plan.get("activities") or [], stubs_used, travel, trip, spec, q,
             state_bands, state_scores, state_costs, limits_used)
@@ -1112,16 +1154,32 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
     if pool_size > 1 and out.get("pool"):
         built, dropped = [], 0
         for item in out["pool"]:
-            member = _assemble(item["activities"], out, trip, pois_by_id,
+            raw = item["activities"]
+            order = ([(a["poi_id"], b["poi_id"]) for a, b in zip(raw, raw[1:])]
+                     if spec is not None else [])
+            pool_polish = (spec is not None and
+                           (spec.w.get("polish_pool_plans") is True or
+                            os.environ.get("DAVEL_OBJECTIVE_POLISH_POOL_PLANS") == "1"))
+            shown = (_polished(raw, stubs_used, travel, trip, limits_used,
+                               order_prefs + order, pois_by_id, cells, ctx,
+                               j_of=_day_j) if pool_polish else raw)
+            member_out = {**out, "itinerary": {"activities": raw},
+                          "objective": item["objective"]}
+            member = _assemble(shown, member_out, trip, pois_by_id,
                                cells, ranked, tpl_name, limits, relaxed_step,
                                cafe_cap, ctx, prof, candidates, travel, scored=scored)
             if not member.get("passed"):
                 dropped += 1
                 continue
+            if spec is not None:
+                member["_context"].update(plan["_context"])
+                member["_features"] = _plan_features(
+                    member_out, member.get("activities") or [], stubs_used, travel,
+                    trip, spec, q, state_bands, state_scores, state_costs, limits_used)
             _add_lean_evidence(member, leans)
             member["profile"] = profile
             member["activity_match"] = _activity_match(
-                item["activities"], act_report, pois_by_id)
+                shown, act_report, pois_by_id)
             member["_objective"] = float(item.get("objective") or 0.0)
             built.append(member)
         plan["_pool_plans"] = built
@@ -1170,16 +1228,16 @@ def _plan_features(out: dict, shown: list[dict], stubs: list, travel: dict, trip
     def _read(activities: list[dict]) -> dict:
         f, j = _day_features(activities, stubs, travel, trip, spec, edges, bands, scores,
                              costs, limits)
-        return {"features": {name: round(value, 4) for name, value in f.items()},
-                "j": round(j, 4)}
+        return {"features": f, "j": j}
 
-    raw_seq = [(a["poi_id"], a["start"]) for a in objective_mod.shown_acts(raw_acts)]
-    shown_seq = [(a["poi_id"], a["start"]) for a in objective_mod.shown_acts(shown)]
-    return {"weights": spec.w.get("version"), "unit": round(unit, 4),
-            "solver_j": round(float(out.get("objective") or 0.0) / (1000.0 * unit), 4),
+    raw_seq = objective_mod.shown_acts(raw_acts)
+    shown_seq = objective_mod.shown_acts(shown)
+    return {"weights": spec.w.get("version"), "unit": unit,
+            "feature_schema": objective_mod.FEATURE_SCHEMA, "a2_rule": objective_mod.A2_RULE,
+            "solver_j": float(out.get("objective") or 0.0) / (1000.0 * unit),
             "status": out.get("status"), "rest_taken": out.get("rest_taken"),
             "retimed": raw_seq != shown_seq,
-            "same_stops": [p for p, _ in raw_seq] == [p for p, _ in shown_seq],
+            "same_stops": [a["poi_id"] for a in raw_seq] == [a["poi_id"] for a in shown_seq],
             "raw": _read(raw_acts),
             "shown": _read(shown)}
 
@@ -1394,6 +1452,8 @@ def _template_report(name: str | None, limits: dict, acts: list[dict],
             a.get("poi_id") == span["lunch_poi_id"]
             or to_min(a["end"]) <= lo or to_min(a["start"]) >= hi
             for a in acts)
+        if not rest_ok:
+            rest = None
     ordered = sorted(acts, key=lambda a: a.get("start", ""))
     lunch = next(
         (a for a in ordered

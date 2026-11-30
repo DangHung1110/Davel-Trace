@@ -1,0 +1,111 @@
+{
+  "version": "v2_candidate_d",
+  "note": "Bradley-Terry on Sonnet labels from batch1_20261127_pool, batch2_20261129_pool, and batch3_ab_20261128; 351 consistent pairs; frozen train/validation/test=208/74/69; wait and start_slack recomputed in memory; only tau, w_wait and w_start learned (all other coefficients frozen at v1); lambda=0.3; train-request bootstrap 500 draws seed 42. frozen-test accuracy 88.4% vs v1 47.8%, log-loss 0.486 vs 0.688; request-bootstrap accuracy difference 95% CI [+22.2,+52.9] points. Coefficients tau=0.0602296 [0.0356901,0.0874662], w_wait=0.0266773 [0.0134044,0.0474350], w_start=0.0153458 [0,0.0366160]. Default remains v1.",
+  "w_state": 0.5,
+  "w_rain": 1.0,
+  "w_wait": 0.026677296832439,
+  "rho": [
+    0.35,
+    0.7,
+    1.0
+  ],
+  "repeat_scale": 1.0,
+  "beta": {
+    "beach": 1.5,
+    "nature": 1.0,
+    "viewpoint": 0.8,
+    "religious": 1.2,
+    "history": 1.5,
+    "urban": 0.5,
+    "market": 2.0,
+    "experience": 1.0,
+    "big_park": 3.0,
+    "cafe": 0.8,
+    "nightlife": 1.0,
+    "wellness": 1.5
+  },
+  "gamma": 0.15,
+  "meal_bonus": {
+    "breakfast": 0.2,
+    "lunch": 1.0,
+    "dinner": 1.2
+  },
+  "meal_scale": 1.0,
+  "breakfast_window": [
+    390,
+    540
+  ],
+  "breakfast_if_start_before": 480,
+  "meal_crowd": 1.0,
+  "meal_crowd_food_tour": 0.1,
+  "rest_bonus": {
+    "1": 0.5,
+    "2": 0.25,
+    "3": 0.1
+  },
+  "rest_scale": 1.0,
+  "kappa": [
+    0.6,
+    1.2,
+    2.0
+  ],
+  "pace_scale": 1.0,
+  "stops_per_hour": {
+    "1": 0.55,
+    "2": 0.65,
+    "3": 0.8
+  },
+  "tau": 0.06022963176519365,
+  "tau_long": 0.008333,
+  "long_leg_min": 45,
+  "zeta": 0.08,
+  "w_edge": 1.0,
+  "dup_same_site": 2.0,
+  "dup_umbrella": 2.0,
+  "dup_market": 1.5,
+  "dup_market_food_tour": 0.1,
+  "dup_dish": 0.5,
+  "solver_candidates": 40,
+  "search_scale": 1.2,
+  "value": {
+    "base": 0.0,
+    "fee": 0.0,
+    "rating": 1.0,
+    "fame": 0.4,
+    "novelty": 0.0,
+    "free": 0.0,
+    "free_outdoor": 0.0,
+    "taste": 0.2,
+    "spending": 0.15,
+    "outdoor": 0.15,
+    "liked": 0.2,
+    "cap_avg_leg": 0.0
+  },
+  "profiles": {
+    "savings": {
+      "tau": 0.045,
+      "pace_scale": 2.0,
+      "repeat_scale": 1.5,
+      "value": {
+        "base": 1.0,
+        "fee": 1.0,
+        "rating": 0.05,
+        "fame": 0.05,
+        "free": 0.15,
+        "free_outdoor": 0.1,
+        "cap_avg_leg": 0.016666666666666666
+      }
+    },
+    "balanced": {},
+    "experience": {
+      "repeat_scale": 2.5,
+      "value": {
+        "rating": 0.1,
+        "fame": 0.3,
+        "novelty": 10.0
+      }
+    }
+  },
+  "w_start": 0.015345800916666192,
+  "polish_pool_plans": true
+}

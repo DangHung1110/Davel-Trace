@@ -210,6 +210,15 @@ class TestCandidateCap(unittest.TestCase):
         self.assertEqual({p["poi_id"] for p in kept},
                          {"cafe9", "restaurant9", "beach9"})
 
+    def test_priority_groups_keep_distinct_required_candidates(self):
+        pool = self._pool()
+        kept = profiles_mod._cap_candidates(
+            pool, lambda p: p["rating"], must=[], limit=3, floor=0,
+            priority_groups=[["restaurant9"], ["restaurant9", "restaurant8"]])
+        ids = {p["poi_id"] for p in kept}
+        self.assertIn("restaurant9", ids)
+        self.assertIn("restaurant8", ids)
+
     @mock.patch.dict(os.environ, {"DAVEL_OBJECTIVE": "legacy"})  # legacy hard-rule behaviour
     def test_build_plan_solves_on_the_capped_pool(self):
         seen, real_cap, real_opt = {}, profiles_mod._cap_candidates, profiles_mod.optimize
