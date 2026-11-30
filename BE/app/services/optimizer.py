@@ -1154,13 +1154,17 @@ def _objective_v1_terms(m, spec, pois: list[StubPOI], ids: list[str], travel: di
                 poi = pois[i - 1]
                 if not poi.restaurant or not poi.vegetarian or poi.visit_min < 60:
                     continue
+                meal_spans = (spans or {}).get(i) or ()
+                if not any(earliest <= latest and earliest < hi and latest >= lo
+                           for earliest, latest, _window in meal_spans):
+                    continue
                 hits.append(_window_hits(m, t, visit, i, lo, hi,
-                                         f"e4_vegetarian_{meal}", (spans or {}).get(i)))
+                                         f"e4_vegetarian_{meal}", meal_spans))
             served = m.NewBoolVar(f"e4_vegetarian_{meal}_served")
             if hits:
                 m.AddMaxEquality(served, hits)
             else:
-                m.Add(served == 0)
+                continue
             missing = m.NewBoolVar(f"e4_vegetarian_{meal}_missing")
             m.Add(missing + served == 1)
             expr -= k(vegetarian_penalty) * missing

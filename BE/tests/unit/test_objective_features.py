@@ -676,14 +676,26 @@ class TestCandidateE(unittest.TestCase):
                                      "profile": {}}, w=weights)
         nonveg = StubPOI("meat", visit_min=60, open_min=11 * 60, close_min=12 * 60,
                          score=10, restaurant=True, category="restaurant")
+        runtime_veg = objective.stub_keys({"poi_id": "veg", "cat": "restaurant",
+                                           "dishes": ["m\u00f3n chay"], "tags": ["restaurant"]})
         veg = StubPOI("veg", visit_min=60, open_min=11 * 60, close_min=12 * 60,
-                      score=1, restaurant=True, category="restaurant", vegetarian=True)
+                      score=1, restaurant=True, category="restaurant", **runtime_veg)
         travel = _travel([nonveg, veg])
         out = _solve([nonveg, veg], travel, spec, start=7 * 60, end=12 * 60)
         self.assertIn("veg", [a["poi_id"] for a in out["itinerary"]["activities"]])
         acts = _acts_min(out)
         f = objective.features(acts, {"meat": nonveg, "veg": veg}, travel, spec,
                                7 * 60, 12 * 60)
+        self.assertEqual(f["vegetarian_missing"], 0)
+        self.assertAlmostEqual(_model_j(out), objective.objective_value(f, spec), delta=0.01)
+
+        unavailable = StubPOI("early-veg", visit_min=60, open_min=7 * 60,
+                              close_min=8 * 60, score=1, restaurant=True,
+                              category="restaurant", vegetarian=True)
+        out = _solve([nonveg, unavailable], _travel([nonveg, unavailable]), spec,
+                     start=7 * 60, end=12 * 60)
+        f = objective.features(_acts_min(out), {"meat": nonveg, "early-veg": unavailable},
+                               _travel([nonveg, unavailable]), spec, 7 * 60, 12 * 60)
         self.assertEqual(f["vegetarian_missing"], 0)
         self.assertAlmostEqual(_model_j(out), objective.objective_value(f, spec), delta=0.01)
 

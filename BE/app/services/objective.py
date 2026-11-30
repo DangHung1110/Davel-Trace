@@ -195,14 +195,19 @@ def stub_keys(poi: dict, parent: dict | None = None) -> dict:
     inside = str(poi.get("requires_ticket_of") or "")
     if parent and parent.get("alt_group"):
         inside = f"alt:{parent['alt_group']}"
-    from BE.common import dish_ids
+    from BE.common import DISHES, dish_ids
 
+    # `dish_of` intentionally removes diets from its main-dish result.
+    runtime_dishes = poi.get("dishes") or []
     return {"group": diversity_group(poi), "zone": str(poi.get("zone") or ""),
             "site": f"alt:{poi['alt_group']}" if poi.get("alt_group") else "",
             "inside": inside, "substitute": SUBSTITUTE_KINDS.get(kind, ""),
             "dish": dish_of(poi), "kind": kind,
             "name": str(poi.get("name") or poi.get("name_vi") or ""),
-            "vegetarian": "mon_chay" in dish_ids(poi)}
+            # `poi_view` exposes dish ids as display names, not `tags.dishes`.
+            "vegetarian": ("mon_chay" in dish_ids(poi)
+                           or any(str(d).casefold() == DISHES["mon_chay"]["vi"].casefold()
+                                  for d in runtime_dishes))}
 
 
 def parent_of(poi: dict, pois_by_id: dict | None) -> dict | None:
@@ -804,12 +809,19 @@ def features(acts: list[dict], stubs: dict, travel: dict, spec: Spec,
         f["end_slack"] = max(0, end_min - ends[last["poi_id"]] - return_min)
     f["end_slack_hinge"] = max(0, f["end_slack"] - end_hinge_threshold(spec))
     f["meal_missing"] = 0.0
-    vegetarian_available = (spec.vegetarian_requested
-                            and any(stub.restaurant and stub.vegetarian
-                                    for stub in stubs.values()))
     for meal, lo, hi in required_main_meals(spec, start_min, end_min):
         served = False
         vegetarian_served = False
+        vegetarian_available = (spec.coef("vegetarian_missing_penalty") > 0
+                                and spec.vegetarian_requested
+                                and any(stub.restaurant and stub.vegetarian
+                                        and stub.visit_min >= 60
+                                        and any(max(lo, opening) < hi
+                                                and max(lo, opening) + stub.visit_min <= closing
+                                                for opening, closing in
+                                                (stub.windows or ((stub.open_min,
+                                                                   stub.close_min),)))
+                                        for stub in stubs.values()))
         for act in acts:
             stub = stubs[act["poi_id"]]
             begin = int(act["start"])
@@ -829,9 +841,11 @@ def features(acts: list[dict], stubs: dict, travel: dict, spec: Spec,
             served |= bool(is_served)
             if meal == "any":
                 vegetarian_served |= (stub.restaurant and stub.vegetarian
+                                      and stub.visit_min >= 60
                                       and begin >= lo and begin < hi and finish - begin >= 60)
             elif meal in ("lunch", "dinner"):
-                vegetarian_served |= (stub.restaurant and stub.vegetarian and lo <= begin < hi)
+                vegetarian_served |= (stub.restaurant and stub.vegetarian
+                                      and stub.visit_min >= 60 and lo <= begin < hi)
         f["meal_missing"] += float(not served)
         f["vegetarian_missing"] += float(vegetarian_available and not vegetarian_served)
     f["repeat_cap"] = repeat_cap_violations(acts, stubs, spec)

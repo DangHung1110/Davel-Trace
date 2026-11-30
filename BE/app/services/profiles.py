@@ -53,7 +53,7 @@ from BE.app.services import value as value_svc
 # Pool features shared by the legacy node scores and objective v1's value.py.
 from BE.app.services.value import novelty_scores, price_reference  # noqa: F401
 from BE.app.services.optimizer import (
-    STOP_OVERHEAD_MIN, StubTrip, optimize, poi_visit_min, poi_visit_short, poi_windows,
+    STOP_OVERHEAD_MIN, StubTrip, optimize, poi_to_stub, poi_visit_min, poi_visit_short, poi_windows,
     stubs_from_pois)
 from BE.app.services.validator import validate
 from BE.common import (
@@ -517,7 +517,8 @@ def _cap_candidates(candidates: list[dict], score, must: list[str],
                     limit: int = MAX_SOLVER_CANDIDATES,
                     floor: int = CANDIDATE_FLOOR_PER_CATEGORY,
                     wish_groups: list[dict] | None = None,
-                    cheap_meals: int = 0) -> list[dict]:
+                    cheap_meals: int = 0,
+                    priority_groups: list[list[str]] | None = None) -> list[dict]:
     """Stratified top-K for the solver, in the incoming (rank) order.
 
     Kept: every must_visit, the best POIs of every wish, the `floor` best of every
@@ -533,6 +534,13 @@ def _cap_candidates(candidates: list[dict], score, must: list[str],
     for group in wish_groups or []:
         wanted = set(group.get("poi_ids") or [])
         kept.update([p["poi_id"] for p in best if p["poi_id"] in wanted][:CANDIDATE_FLOOR_PER_WISH])
+    reserved = set()
+    for group in priority_groups or []:
+        candidate = next((p for p in best if p["poi_id"] in group
+                          and p["poi_id"] not in reserved), None)
+        if candidate:
+            kept.add(candidate["poi_id"])
+            reserved.add(candidate["poi_id"])
     meals = sorted((p for p in best if soft_rules.poi_category(p) == "restaurant"),
                    key=lambda p: effective_fee(p) or 0)
     kept.update(p["poi_id"] for p in meals[:cheap_meals])
@@ -734,9 +742,36 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
     cap_limit = (os.environ.get("DAVEL_SOLVER_CANDIDATES")
                  or (spec.w.get("solver_candidates") if spec else None))
     cap_extra = {"limit": int(cap_limit)} if cap_limit else {}
+    # E4 penalties cannot act on an option that this earlier solver cap removed.
+    # Preserve distinct feasible meal choices (and tagged choices per meal) only
+    # for E4; legacy, v1, E2 and E3 candidate pools remain byte-for-byte unchanged.
+    priority_groups = []
+    if spec is not None and spec.coef("vegetarian_missing_penalty") > 0:
+        meals = objective_mod.required_main_meals(
+            spec, to_min(trip.get("start_time", "07:00")), deadline(trip))
+        for meal, lo, hi in meals:
+            eligible = []
+            vegetarian = []
+            for poi in candidates:
+                if soft_rules.poi_category(poi) != "restaurant":
+                    continue
+                stub = poi_to_stub(poi, trip, deadline=deadline(trip))
+                spans = stub.windows or ((stub.open_min, stub.close_min),)
+                if not any(max(lo, opening) < hi
+                           and max(lo, opening) + stub.visit_min <= closing
+                           for opening, closing in spans):
+                    continue
+                eligible.append(poi["poi_id"])
+                if (spec.vegetarian_requested and stub.vegetarian
+                        and stub.visit_min >= 60):
+                    vegetarian.append(poi["poi_id"])
+            priority_groups.append(eligible)
+            if spec.vegetarian_requested:
+                priority_groups.append(vegetarian)
     capped = _cap_candidates(candidates, _cap_score,
                              list(trip.get("must_visit") or []), wish_groups=act_groups,
                              cheap_meals=CANDIDATE_CHEAP_MEALS if ceiling is not None else 0,
+                             priority_groups=priority_groups,
                              **cap_extra)
     if len(capped) < len(candidates):
         candidates = capped
