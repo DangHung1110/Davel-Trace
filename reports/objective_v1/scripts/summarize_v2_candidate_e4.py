@@ -54,19 +54,25 @@ def rule_metrics(record: dict, poi_by_id: dict) -> dict:
     stops = (record.get("judge_plan") or {}).get("stops") or []
     counts = Counter(s.get("category") for s in stops)
     activities = " ".join((trip.get("activities") or []) + (profile.get("activities") or [])).casefold()
-    repeats = sum(max(0, counts[c] - (2 if any(x in activities for x in
-                    {"cafe": ("cafe", "coffee", "cà phê", "cafe"),
+    must_ids = set(trip.get("must_visit") or [])
+    request_words = {"cafe": ("cafe", "coffee", "cà phê", "trà sữa"),
                      "museum": ("museum", "bảo tàng", "history", "lịch sử"),
                      "market": ("market", "chợ", "shopping"),
-                     "viewpoint": ("view", "ngắm cảnh", "viewpoint")}[c]) else 1))
-                   for c in ("cafe", "museum", "market", "viewpoint"))
+                     "viewpoint": ("view", "ngắm cảnh", "viewpoint")}
+    repeats = 0
+    for category, words in request_words.items():
+        must_count = sum(s.get("category") == category and s.get("poi_id") in must_ids
+                         for s in stops)
+        cap = max(2 if any(word in activities for word in words) else 1, must_count)
+        repeats += max(0, counts[category] - cap)
     for market in stops:
         if market.get("category") != "market":
             continue
         mname = str(market.get("name") or "").casefold()
         for food in stops:
             pname = str(food.get("name") or "").casefold()
-            if food.get("category") == "restaurant" and len(mname.split()) >= 2 and mname in pname:
+            if (food.get("category") == "restaurant" and len(mname.split()) >= 2 and mname in pname
+                    and not (market.get("poi_id") in must_ids and food.get("poi_id") in must_ids)):
                 repeats += 1
     starts = [minute(s.get("start")) for s in stops]
     windows = 0
@@ -79,10 +85,14 @@ def rule_metrics(record: dict, poi_by_id: dict) -> dict:
             windows += 1
         if category in ("bar", "nightlife") and not must and not any(x in activities for x in ("nightlife", "bar", "pub", "club")) and start < 960:
             windows += 1
-        if not must and any(x in name for x in ("hải vân", "bà nà", "sơn trà peak", "núi sơn trà")) and end > 1080:
+        requested_remote = any(x in activities for x in ("hải vân", "bà nà", "son tra peak", "mountain pass"))
+        if (not must and not requested_remote
+                and any(x in name for x in ("hải vân", "bà nà", "sơn trà peak", "núi sơn trà"))
+                and end > 1080):
             windows += 1
         poi = poi_by_id.get(stop.get("poi_id"), {})
         if (not must and int(profile.get("fitness") or 2) <= 2 and int(poi.get("intensity") or 1) >= 3
+                and not any(x in activities for x in ("hiking", "climb", "trek", "leo núi"))
                 and start > 900):
             windows += 1
     ride = float((record.get("features") or {}).get("ride") or
@@ -109,15 +119,26 @@ def rule_metrics(record: dict, poi_by_id: dict) -> dict:
             veg_coverage = 0
     features = record.get("features") or {}
     features = record.get("features") or {}
+    rest = (record.get("judge_plan") or {}).get("rest")
+    rest_overlap = None
+    if rest and rest.get("start") and rest.get("end"):
+        rest_lo, rest_hi = minute(rest["start"]), minute(rest["end"])
+        rest_overlap = any(
+            s.get("poi_id") != rest.get("lunch_poi_id")
+            and minute(s.get("start")) < rest_hi and minute(s.get("end")) > rest_lo
+            for s in stops)
     if "repeat_cap" in features:
         repeats = int(features.get("repeat_cap") or 0)
     if "time_window" in features:
         windows = int(features.get("time_window") or 0)
+    vegetarian_missing = (1 - veg_coverage if veg_requested and veg_coverage is not None
+                          else (None if veg_requested else features.get("vegetarian_missing", 0.0)))
     return {"repeat": repeats, "time_window": windows, "ride_over": ride_over,
             "legs_over40": long_legs, "vegetarian_coverage": veg_coverage,
             "meal_missing": features.get("meal_missing"),
-            "vegetarian_missing": features.get("vegetarian_missing"),
-            "end_slack_hinge": features.get("end_slack_hinge")}
+            "vegetarian_missing": vegetarian_missing,
+            "end_slack_hinge": features.get("end_slack_hinge"),
+            "rest_overlap_reported": rest_overlap}
 
 
 def suite_metrics(data: dict, poi_by_id: dict) -> dict:
@@ -145,6 +166,9 @@ def suite_metrics(data: dict, poi_by_id: dict) -> dict:
 
 
 def main(outdir: Path, report: Path, judge: Path, snapshot: Path, labels: Path) -> None:
+    summary_path = outdir / "ab_summary_e4.json"
+    if summary_path.exists() or report.exists():
+        raise FileExistsError("Refusing to overwrite an existing E4 summary/report")
     snapshot_data = json.loads(snapshot.read_text(encoding="utf-8"))
     pois = snapshot_data.get("pois", snapshot_data) if isinstance(snapshot_data, dict) else snapshot_data
     poi_by_id = {p.get("poi_id"): p for p in pois}
@@ -161,7 +185,7 @@ def main(outdir: Path, report: Path, judge: Path, snapshot: Path, labels: Path) 
     if judge.exists():
         raise FileExistsError(f"Refusing to overwrite blind sheet folder: {judge}")
     judge.mkdir(parents=True)
-    for folder in ("keys", "audit", "pass1", "pass2"):
+    for folder in ("keys", "labels"):
         (judge / folder).mkdir()
     chunks = []
     for offset in range(0, len(pairs), 25):
@@ -169,12 +193,10 @@ def main(outdir: Path, report: Path, judge: Path, snapshot: Path, labels: Path) 
         sheet = judge / f"{name}.md"
         render(pairs[offset:offset + 25], sheet, seed=4200 + offset)
         (Path(str(sheet) + ".key.json")).replace(judge / "keys" / f"{name}.md.key.json")
-        sheet.replace(judge / "audit" / f"{name}.md")
-        for pass_no in (1, 2):
-            (judge / f"{name}.pass{pass_no}.md").replace(judge / f"pass{pass_no}" / f"{name}.md")
-        chunks.append({"name": name, "pairs": min(25, len(pairs) - offset), "start": offset + 1})
+        chunks.append({"name": name, "global_pair_start": offset + 1,
+                       "pairs": min(25, len(pairs) - offset)})
     (judge / "chunks.json").write_text(json.dumps(chunks, indent=2), encoding="utf-8")
-    (judge / "README.md").write_text("Unjudged E3 (base) vs E4 (perturbed) blind sheets; independent pass1/pass2, max 25 pairs/chunk.\n", encoding="utf-8")
+    (judge / "README.md").write_text("A/base is E3; B/perturbed is E4. Each chunk has independent pass1/pass2 sheets and a separate key under keys/. Sheets are unjudged.\n", encoding="utf-8")
 
     v1_wins = raw_v1_wins(labels)
     per_id = []
@@ -198,16 +220,19 @@ def main(outdir: Path, report: Path, judge: Path, snapshot: Path, labels: Path) 
     calibration_path = outdir / "e4_calibration_sweep.json"
     if calibration_path.exists():
         calibration = json.loads(calibration_path.read_text(encoding="utf-8"))
-        lines += ["## Calibration sweep", "", "| Setting | Repeat/day | Window/day | Ride-cap excess min/day | Long-leg excess min/day | Meal missing/day | Ride min/day (drift) | Stops/day (drift) | Guard |", "|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
+        lines += ["## Calibration sweep", "", "Selection minimizes mean repeat + time-window + missing-meal + missing-vegetarian violations plus (ride-cap and long-leg excess minutes)/10, among settings within ±10% E3 ride and stop means.", "", "| Setting | Repeat/day | Window/day | Ride-cap excess min/day | Long-leg excess min/day | Meal missing/day | Vegetarian missing/day | Ride min/day (drift) | Stops/day (drift) | Guard |", "|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
         for s in calibration["sweep"]:
             guard = "pass" if s["within_10pct_guard"] and abs(s["stops_drift_pct"]) <= 10 else "fail"
-            lines.append(f"| {s['setting']} | {s['repeat_cap_per_day']:.2f} | {s['time_window_per_day']:.2f} | {s['ride_cap_min_per_day']:.1f} | {s['long_leg_excess_min_per_day']:.1f} | {s['meal_missing_per_day']:.2f} | {s['ride_min_day']:.1f} ({s['ride_drift_pct']:+.1f}%) | {s['stops_day']:.2f} ({s['stops_drift_pct']:+.1f}%) | {guard} |")
+            lines.append(f"| {s['setting']} | {s['repeat_cap_per_day']:.2f} | {s['time_window_per_day']:.2f} | {s['ride_cap_min_per_day']:.1f} | {s['long_leg_excess_min_per_day']:.1f} | {s['meal_missing_per_day']:.2f} | {s['vegetarian_missing_per_day']:.2f} | {s['ride_min_day']:.1f} ({s['ride_drift_pct']:+.1f}%) | {s['stops_day']:.2f} ({s['stops_drift_pct']:+.1f}%) | {guard} |")
         lines += ["", f"Selected setting: **{calibration['chosen']}**; 10% ride/stops guard {'met' if calibration['guard_met'] else 'not met by any setting'}.", ""]
     lines += ["", f"## v1-win regression IDs", "", f"Consensus v1 wins read from immutable labels: {len(v1_wins)}. E4 output present for {sum(x['present'] for x in per_id)}/{len(per_id)}. Per-ID residual rule diagnostics follow; zero means no listed rule remains.", ""]
     lines.extend(f"- {x['id']}: " + ("missing E4 output" if not x['present'] else ", ".join(f"{k}={v}" for k, v in x['remaining'].items())) for x in per_id)
+    if calibration_path.exists():
+        selected_weights = json.loads((outdir / f"e4_calibration_{calibration['chosen']}.json").read_text(encoding="utf-8"))
+        lines += [f"Selected calibration weights: repeat/time/vegetarian={selected_weights['repeat_cap_penalty']:.0f} U per violation; ride/long-leg={selected_weights['ride_cap_penalty']:.1f} U per excess minute; end hinge pace 1/2/3={selected_weights['end_hinge_by_pace']['1']}/{selected_weights['end_hinge_by_pace']['2']}/{selected_weights['end_hinge_by_pace']['3']} U/min.", ""]
     lines += ["", f"Calibration IDs: `{outdir / 'e4_calibration_ids_40.json'}` (32 sampled v1-win IDs + 8 seeded background IDs).", f"Blind E4-vs-E3 pairs: {len(pairs)}; sheets: `{judge}`; not judged.", "", "Solve p50/p95 is end-to-end eval worker time; older missing solver status is treated as status-unavailable in this summary only.", ""]
     report.write_text("\n".join(lines), encoding="utf-8")
-    (outdir / "ab_summary_e4.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
 
 if __name__ == "__main__":
