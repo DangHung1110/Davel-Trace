@@ -22,10 +22,11 @@ def minute(value):
 
 
 def raw_v1_wins(sheet: Path) -> list[str]:
-    votes, maps = {}, {}
-    for key_path in sorted((sheet / "keys").glob("*.key.json")):
-        maps.update(json.loads(key_path.read_text(encoding="utf-8")))
+    votes = {}
     for label_path in sorted((sheet / "labels").glob("*.labels.jsonl")):
+        chunk = label_path.name.split(".", 1)[0]
+        key_path = sheet / "keys" / f"{chunk}.md.key.json"
+        maps = json.loads(key_path.read_text(encoding="utf-8"))
         for line in label_path.read_text(encoding="utf-8").splitlines():
             if not line.strip():
                 continue
@@ -92,11 +93,16 @@ def rule_metrics(record: dict, poi_by_id: dict) -> dict:
     veg_requested = any(x in " ".join(trip.get("food_prefs") or profile.get("food_prefs") or []).casefold()
                         for x in ("chay", "vegan", "vegetarian"))
     meals = [s for s in stops if s.get("category") == "restaurant"
-             and 11 * 60 <= minute(s.get("start")) < 14 * 60]
+             and (11 * 60 <= minute(s.get("start")) < 14 * 60
+                  or 17 * 60 + 30 <= minute(s.get("start")) < 20 * 60 + 30)]
     veg_coverage = None
     if veg_requested:
         tagged = [poi_by_id.get(s.get("poi_id")) for s in meals]
-        if any(p is not None and "mon_chay" in json.dumps(p.get("tags", {}), ensure_ascii=False)
+        catalog_has_veg_tag = any("mon_chay" in json.dumps(p.get("tags", {}), ensure_ascii=False)
+                                  for p in poi_by_id.values())
+        if not catalog_has_veg_tag:
+            veg_coverage = None
+        elif any(p is not None and "mon_chay" in json.dumps(p.get("tags", {}), ensure_ascii=False)
                for p in tagged):
             veg_coverage = 1
         elif tagged and all(p is not None and p.get("tags") is not None for p in tagged):
@@ -131,6 +137,10 @@ def suite_metrics(data: dict, poi_by_id: dict) -> dict:
                  "solve_p95_s": sorted(float(r.get("elapsed") or 0) for r in data.values())[int(.95 * (len(data)-1))] if data else None})
     # Do not alter frozen eval JSONL: null/missing statuses are only classified here.
     base["status_unavailable"] = sum(not r.get("solver_status") for r in data.values())
+    base["end_slack_mean_min"] = (sum(float((r.get("features") or {}).get("end_slack") or 0)
+                                       for r in data.values()) / len(data) if data else 0)
+    base["early_end_days"] = sum(float((r.get("features") or {}).get("end_slack_hinge") or 0) > 0
+                                 for r in data.values())
     return base
 
 
@@ -175,7 +185,7 @@ def main(outdir: Path, report: Path, judge: Path, snapshot: Path, labels: Path) 
         diag = rule_metrics(record, poi_by_id) if record else None
         per_id.append({"id": rid, "present": record is not None, "remaining": diag})
     report.parent.mkdir(parents=True, exist_ok=True)
-    lines = ["# v2 candidate E4 evaluation", "", "E4 is E3 plus opt-in soft rule penalties; missing keys leave v1/E3 unchanged. Rest overlap is corrected in report generation: overlapping rest is omitted from the displayed block and flagged as not okay.", "", "## Rule encoding", "", "- Repeat cap: per day at most one café, history/museum, viewpoint, or market; requested group allows two; explicit must visits preserve required counts. Market plus matching named food venue counts as a duplicate.", "- Time windows: beaches 06:00–18:30; nightlife starts after 16:00; named remote destinations end by 18:00; strenuous nature/viewpoint or named hike starts by 15:00 for fitness <=2. Explicit matching activity and must-visit exemptions apply.", "- Riding: pace caps 60/90/120 minutes/day; penalty per minute over; separate per-leg excess over 40 minutes. Edges to/from must-visit are exempt from the objective penalty.", "- Meals: existing meal windows remain; if none is usable on a >=4-hour day, E4 requires one 60-minute restaurant block. Vegetarian preference uses existing `mon_chay` tags; unknown coverage stays unknown.", "- Early end: hinge starts after 120 minutes (pace 1 unchanged); pace 2/3 weight chosen by calibration.", "", "## Metrics", "", "| Suite | Variant | n | Idle min/day | Ride min/day | Stops/day | Dinner | Duplicates S/U/M/D | Restaurants/day | Gate pass | Repeat/day | Time-window/day | Days ride cap exceeded | Legs >40/day | Vegetarian coverage | Solve p50/p95 s |", "|---|---|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|---|---:|"]
+    lines = ["# v2 candidate E4 evaluation", "", "E4 is E3 plus opt-in soft rule penalties; missing keys leave v1/E3 unchanged.", "", "## Rest-overlap finding", "", "The overlap in gv2-000798 and gv2-050018 is in the plan report: the solver's rest bonus is soft, so an itinerary can schedule an activity over the derived lunch/rest span. `_template_report` previously exposed that derived span as an actual `rest_block` even when `rest_ok` was false. The fix preserves `rest_ok=false` and omits the misleading block; it does not claim the solver enforced a rest interval.", "", "## Rule encoding", "", "- Repeat cap: per day at most one café, history/museum, viewpoint, or market; requested group allows two; explicit must visits preserve required counts. Market plus matching named food venue counts as a duplicate.", "- Time windows: beaches 06:00–18:30; nightlife starts after 16:00; named remote destinations end by 18:00; strenuous nature/viewpoint or named hike starts by 15:00 for fitness <=2. Explicit matching activity and must-visit exemptions apply.", "- Riding: pace caps 60/90/120 minutes/day; penalty per minute over; separate per-leg excess over 40 minutes. Edges to/from must-visit are exempt from the objective penalty.", "- Meals: existing meal windows remain; if none is usable on a >=4-hour day, E4 requires one 60-minute restaurant block. Vegetarian preference uses existing `mon_chay` tags; unknown coverage stays unknown.", "- Early end: hinge starts after 120 minutes (pace 1 unchanged); pace 2/3 weight chosen by calibration.", "", "## Metrics", "", "| Suite | Variant | n | Idle min/day | Ride min/day | Stops/day | End slack min/day | Early-end days | Dinner | Duplicates S/U/M/D | Restaurants/day | Gate pass | Repeat/day | Time-window/day | Days ride cap exceeded | Legs >40/day | Vegetarian coverage | Solve p50/p95 s |", "|---|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|---|---:|"]
     for suite, variants in summary.items():
         for variant in ("v1", "e3", "e4"):
             m = variants[variant]
@@ -183,7 +193,7 @@ def main(outdir: Path, report: Path, judge: Path, snapshot: Path, labels: Path) 
             veg = "KHÔNG XÁC ĐỊNH" if m["vegetarian_meal_coverage"] is None else f"{m['vegetarian_meal_coverage']:.1%}"
             d = m["duplicates"]
             gate = "n/a" if m["gate_pass"] is None else f"{m['gate_pass']:.1%}"
-            lines.append(f"| {suite} | {variant} | {m['n']} | {m['idle_min_day']:.1f} | {m['ride_min_day']:.1f} | {m['stops_day']:.2f} | {dinner} | {d['same_site']:.2f}/{d['umbrella']:.2f}/{d['market']:.2f}/{d['dish']:.2f} | {m['restaurants_day']:.2f} | {gate} | {m['repeat_violations_day']:.2f} | {m['time_window_violations_day']:.2f} | {m['days_over_ride_cap']} | {m['legs_over40_day']:.2f} | {veg} | {m['solve_p50_s']:.2f}/{m['solve_p95_s']:.2f} |")
+            lines.append(f"| {suite} | {variant} | {m['n']} | {m['idle_min_day']:.1f} | {m['ride_min_day']:.1f} | {m['stops_day']:.2f} | {m['end_slack_mean_min']:.1f} | {m['early_end_days']} | {dinner} | {d['same_site']:.2f}/{d['umbrella']:.2f}/{d['market']:.2f}/{d['dish']:.2f} | {m['restaurants_day']:.2f} | {gate} | {m['repeat_violations_day']:.2f} | {m['time_window_violations_day']:.2f} | {m['days_over_ride_cap']} | {m['legs_over40_day']:.2f} | {veg} | {m['solve_p50_s']:.2f}/{m['solve_p95_s']:.2f} |")
     lines += ["", "Missing/null historical solver statuses are classified as `status-unavailable` in this summary only; source eval JSONL remains unchanged.", ""]
     calibration_path = outdir / "e4_calibration_sweep.json"
     if calibration_path.exists():
