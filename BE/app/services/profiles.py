@@ -857,11 +857,24 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
             priority_groups.append(eligible)
             if spec.vegetarian_requested:
                 priority_groups.append(vegetarian)
-    capped = _cap_candidates(candidates, _cap_score,
-                             list(trip.get("must_visit") or []), wish_groups=act_groups,
-                             cheap_meals=CANDIDATE_CHEAP_MEALS if ceiling is not None else 0,
-                             priority_groups=priority_groups, paid=paid,
-                             **cap_extra)
+    cap_args = dict(
+        wish_groups=act_groups,
+        cheap_meals=CANDIDATE_CHEAP_MEALS if ceiling is not None else 0,
+        priority_groups=priority_groups,
+        paid=paid,
+    )
+    must_ids = list(trip.get("must_visit") or [])
+    capped = _cap_candidates(candidates, _cap_score, must_ids, **cap_args, **cap_extra)
+    if os.environ.get("DAVEL_LEARNED_FILTER", "").strip():
+        from BE.app.services import learned_filter
+        # Reuse the cap's reserved choices (must-visits, wishes, E4 meal variants,
+        # affordable meals, and category floors) before the model fills the pool.
+        protected = _cap_candidates(candidates, _cap_score, must_ids,
+                                    limit=0, **cap_args)
+        limit = int(cap_limit or MAX_SOLVER_CANDIDATES)
+        capped = learned_filter.select(
+            candidates, trip, ranked, pois_by_id, cells,
+            {p["poi_id"] for p in protected}, limit)
     if len(capped) < len(candidates):
         candidates = capped
         ids = [p["poi_id"] for p in candidates]
