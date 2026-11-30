@@ -115,7 +115,7 @@ def init_worker(repo: str, snapshot: str, det: float, wall: float, profile: str,
     warnings.filterwarnings("ignore")
     from BE.eval import baselines as B
     from BE.common import load_matrix_cells
-    from BE.app.services import profiles, rank, retrieval
+    from BE.app.services import profiles, rank, retrieval, templates
     pois = B.load_pois(snapshot)
     by_id = {p["poi_id"]: p for p in pois}
     cells = load_matrix_cells(snapshot)
@@ -152,7 +152,8 @@ def init_worker(repo: str, snapshot: str, det: float, wall: float, profile: str,
     _G.update(planner=planner)
     _G.update(pois=pois, by_id=by_id, cells=cells, gold=gold, must_pool=must_pool,
               active_ids=active_ids, calls=calls, det=det, wall=wall, profile=profile,
-              rank=rank, retrieval=retrieval, profiles=profiles, snapshot=snapshot)
+              rank=rank, retrieval=retrieval, templates=templates,
+              profiles=profiles, snapshot=snapshot)
 
 
 def sample_trip(rng: random.Random) -> dict:
@@ -198,7 +199,30 @@ def sample_trip(rng: random.Random) -> dict:
             trip["must_visit"] = must
             if len(must) == 2 and rng.random() < 0.5:
                 trip["order_prefs"] = [must]
-    trip["avoid"] = [a for a in trip.get("avoid", []) if a not in trip.get("must_visit", [])]
+    # Gold must-visits can be excluded in the current snapshot, and random
+    # attractions can violate a profile's hard template. Neither can reach the
+    # solver pool, so retaining them makes a synthetic request impossible.
+    template = _G["templates"].select_template(prof) if prof else None
+    must = list(trip.get("must_visit") or [])
+    eligible = []
+    for pid in must:
+        poi = _G["by_id"].get(pid) or {}
+        if poi.get("status") != "active":
+            continue
+        if template and not _G["templates"].allows(poi, template):
+            wished = any(_G["retrieval"].poi_fits_wish(poi, activity)
+                         and _G["templates"].allows_wished(poi, template, prof)
+                         for activity in trip.get("activities") or [])
+            if not wished:
+                continue
+        eligible.append(pid)
+    if len(eligible) != len(must):
+        trip.pop("order_prefs", None)
+    if eligible:
+        trip["must_visit"] = eligible
+    else:
+        trip.pop("must_visit", None)
+    trip["avoid"] = [a for a in trip.get("avoid", []) if a not in eligible]
     return {"trip": trip, "profile": prof, "origin": origin}
 
 
