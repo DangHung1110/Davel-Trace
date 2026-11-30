@@ -26,8 +26,9 @@ def main(outdir: Path, target: Path) -> dict:
         avg = lambda key: sum(float((r.get("features") or {}).get(key) or 0) for r in cand.values()) / 40
         ride = avg("ride")
         stops = sum(float(r.get("stops") or 0) for r in cand.values()) / 40
-        violation = sum(avg(k) for k in ("repeat_cap", "time_window", "ride_cap",
-                                         "long_leg_cap", "meal_missing", "vegetarian_missing"))
+        violation = (sum(avg(k) for k in ("repeat_cap", "time_window", "meal_missing",
+                                          "vegetarian_missing"))
+                     + (avg("ride_cap") + avg("long_leg_cap")) / 10.0)
         row = {"setting": setting, "n": 40, "repeat_cap_per_day": avg("repeat_cap"),
                "time_window_per_day": avg("time_window"), "ride_cap_min_per_day": avg("ride_cap"),
                "long_leg_excess_min_per_day": avg("long_leg_cap"),

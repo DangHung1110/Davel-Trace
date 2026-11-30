@@ -425,6 +425,9 @@ class TestCandidateE(unittest.TestCase):
         self.assertEqual(spec.coef("w_end"), 0)
         self.assertEqual(spec.coef("w_end_hinge"), 0)
         self.assertEqual(spec.coef("meal_missing_penalty"), 0)
+        self.assertEqual(spec.coef("repeat_cap_penalty"), 0)
+        self.assertEqual(spec.coef("time_window_penalty"), 0)
+        self.assertEqual(spec.coef("ride_cap_penalty"), 0)
         self.assertEqual(objective.required_main_meals(spec, 8 * 60, 22 * 60), [])
 
     def test_required_meal_penalty_only_applies_to_fully_covered_requested_windows(self):
@@ -635,6 +638,34 @@ class TestCandidateE(unittest.TestCase):
         self.assertEqual(f["ride_cap"], 20)
         self.assertEqual(f["long_leg_cap"], 40)
         self.assertAlmostEqual(_model_j(out), objective.objective_value(f, spec), delta=0.01)
+
+    def test_e4_must_visits_exempt_repeat_and_time_window_penalties(self):
+        weights = {**objective.weights("v1"), "repeat_cap_penalty": 75,
+                   "time_window_penalty": 75, "ride_cap_min": {"2": 60},
+                   "ride_cap_penalty": 1.0, "long_leg_cap_min": 40}
+        trip = {"must_visit": ["c1", "c2", "beach"], "profile": {"pace": 2}}
+        spec = objective.build_spec(trip, w=weights)
+        cafes = [StubPOI(pid, visit_min=30, group="cafe", category="cafe", kind="cafe",
+                         name=pid) for pid in ("c1", "c2")]
+        beach = StubPOI("beach", visit_min=60, group="beach", category="beach",
+                        kind="beach", name="Beach")
+        stubs = {p.poi_id: p for p in cafes + [beach]}
+        acts = [{"poi_id": "c1", "start": 8 * 60},
+                {"poi_id": "c2", "start": 9 * 60},
+                {"poi_id": "beach", "start": 20 * 60}]
+        self.assertEqual(objective.repeat_cap_violations(acts[:2], stubs, spec), 0)
+        self.assertEqual(objective.time_window_violations(acts[2:], stubs, spec), 0)
+        f = objective.features(acts, stubs, {("c1", "c2"): 80, ("c2", "beach"): 80},
+                               spec, 8 * 60, 21 * 60)
+        self.assertEqual(f["ride_cap"], 0)
+        self.assertEqual(f["long_leg_cap"], 0)
+
+    def test_e4_end_hinge_weight_changes_only_pace_two_and_three(self):
+        weights = {**objective.weights("v1"), "w_end_hinge": .005,
+                   "end_hinge_by_pace": {"1": .005, "2": .01, "3": .015}}
+        for pace, expected in ((1, .005), (2, .01), (3, .015)):
+            spec = objective.build_spec({"profile": {"pace": pace}}, w=weights)
+            self.assertEqual(objective.end_hinge_weight(spec), expected)
 
     def test_e4_vegetarian_meal_uses_existing_dish_tag_and_solver_parity(self):
         weights = {**objective.weights("v1"), "meal_required": True,
