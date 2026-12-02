@@ -107,6 +107,7 @@ def main() -> int:
              repo / "BE" / "ml" / "patm" / "prior.py",
              repo / "BE" / "ml" / "patm" / "transition_prior.json",
              repo / "BE" / "ml" / "weather_label" / "labeler.py",
+             repo / "BE" / "ml" / "data" / "v2_rules.py",  # objective.dwell_kind (lazy import)
              repo / "BE" / "eval" / "gold" / "t051_scoped_suite.json",
              repo / "BE" / "app" / "services" / "objective_weights" / "v2_candidate_e4.json"]
     files += sorted((repo / "BE" / "app" / "services").glob("*.py"))
