@@ -51,7 +51,7 @@ def _opening_intervals(poi: dict) -> list[tuple[int, int]]:
     import re
     from BE.common import to_min
     intervals = []
-    raw_hours = poi.get("opening_hours") or []
+    raw_hours = poi.get("hours") or poi.get("opening_hours") or []
     if isinstance(raw_hours, str):
         raw_hours = [raw_hours]
     for value in raw_hours:
@@ -68,6 +68,8 @@ def _opening_intervals(poi: dict) -> list[tuple[int, int]]:
 def static_checks(trip: dict, profile: dict, pois: dict, cells: dict) -> list[dict]:
     """Cheap necessary-condition checks; these do not claim solver infeasibility."""
     from BE.app.services import templates, soft_rules
+    from BE.app.services.matrix import travel_minutes
+    from BE.app.services.optimizer import poi_visit_min
     from BE.common import to_min
     start = to_min(trip.get("start_time", "07:00"))
     end = to_min(trip.get("end_time", "20:00"))
@@ -78,9 +80,10 @@ def static_checks(trip: dict, profile: dict, pois: dict, cells: dict) -> list[di
         poi = pois.get(pid) or {}
         checks = []
         hours = _opening_intervals(poi)
-        if hours and not any(lo <= start and hi >= end for lo, hi in hours):
-            checks.append("closed_for_whole_trip_window")
-        dwell = int(poi.get("visit_min") or poi.get("dwell_min") or 0)
+        dwell = poi_visit_min(poi)
+        open_in_window = max((min(hi, end) - max(lo, start) for lo, hi in hours), default=None)
+        if hours and (open_in_window is None or open_in_window < dwell):
+            checks.append("not_open_long_enough_in_trip_window")
         if dwell > window:
             checks.append("dwell_exceeds_trip_window")
         if tpl_name and not templates.allows(poi, tpl_name):
@@ -89,10 +92,10 @@ def static_checks(trip: dict, profile: dict, pois: dict, cells: dict) -> list[di
             if other == pid:
                 continue
             other_poi = pois.get(other) or {}
-            travel = (cells.get(f"{pid}->{other}") or {}).get("minutes")
-            reverse = (cells.get(f"{other}->{pid}") or {}).get("minutes")
-            other_dwell = int(other_poi.get("visit_min") or other_poi.get("dwell_min") or 0)
-            if travel is not None and reverse is not None and dwell + other_dwell + int(travel) + int(reverse) > window:
+            legs = travel_minutes(cells, [pid, other])
+            travel = legs.get((pid, other))
+            other_dwell = poi_visit_min(other_poi)
+            if travel is not None and dwell + other_dwell + int(travel) > window:
                 checks.append(f"pairwise_travel_dwell_exceeds_window:{other}")
         out.append({"poi_id": pid,
                     "name": poi.get("name_vi") or poi.get("name") or pid,
