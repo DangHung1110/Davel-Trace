@@ -1484,6 +1484,7 @@ def optimize(pois: list[StubPOI], travel: dict[tuple[str, str], int],
              trip: StubTrip, timeout_s: float = TIMEOUT_S,
              edge_scores: dict[tuple[str, str], float] | None = None,
              precedence: list[tuple[str, str]] | None = None,
+             soft_precedence: float | None = None,
              workers: int = 0,
              must_visit: list[str] | None = None,
              min_stops: int | None = None,
@@ -1517,7 +1518,8 @@ def optimize(pois: list[StubPOI], travel: dict[tuple[str, str], int],
     """The best day over `pois` (see the module docstring for the model).
 
     edge_scores[(a, b)]: bonus when transition a->b is used.
-    precedence[(A, B)]: when BOTH are visited, t[B] >= t[A]+dur[A].
+    precedence[(A, B)]: when BOTH are visited, t[B] >= t[A]+dur[A]; with
+    soft_precedence set, each reversed visited pair pays that many U.
     workers: 0 = solver default (wall-clock search, may vary run to run); 1 = a single
     deterministic worker.
     deterministic_time: search budget in OR-Tools work units (single worker). It stops
@@ -1590,6 +1592,7 @@ def optimize(pois: list[StubPOI], travel: dict[tuple[str, str], int],
             budget=pool_timeout_s,
             kwargs=dict(timeout_s=timeout_s,
                         edge_scores=edge_scores, precedence=precedence,
+                        soft_precedence=soft_precedence,
                         workers=workers, must_visit=must_visit,
                         min_stops=min_stops,
                         max_stops=max_stops, required_any=required_any,
@@ -1917,11 +1920,12 @@ def optimize(pois: list[StubPOI], travel: dict[tuple[str, str], int],
     for pid in not_first or ():
         if pid in node:
             m.Add(arc[(0, node[pid])] == 0)
-    for prec in precedence or []:
-        ia, ib = node.get(prec[0]), node.get(prec[1])
-        if ia is not None and ib is not None:
-            m.Add(t[ib] >= t[ia] + dur[ia]).OnlyEnforceIf(
-                [visit[ia], visit[ib]])
+    if soft_precedence is None:
+        for prec in precedence or []:
+            ia, ib = node.get(prec[0]), node.get(prec[1])
+            if ia is not None and ib is not None:
+                m.Add(t[ib] >= t[ia] + dur[ia]).OnlyEnforceIf(
+                    [visit[ia], visit[ib]])
     obj = sum(int(sco[i] * 1000) * visit[i] for i in range(1, n + 1))
     # The base a day starts from is the depot, not a stop: a score keyed on it prices
     # the first leg (arc 0 -> j), so the first drive costs what any other drive does.
@@ -1938,6 +1942,18 @@ def optimize(pois: list[StubPOI], travel: dict[tuple[str, str], int],
     unit = max((p.score for p in pois), default=1.0)
     if unit <= 0:
         unit = 1.0
+    if soft_precedence is not None and soft_precedence > 0:
+        for k, (first, then) in enumerate(precedence or []):
+            ia, ib = node.get(first), node.get(then)
+            if ia is None or ib is None:
+                continue
+            violated = m.NewBoolVar(f"order_violated_{k}")
+            m.Add(violated <= visit[ia])
+            m.Add(violated <= visit[ib])
+            m.Add(t[ib] <= t[ia] + dur[ia] - 1).OnlyEnforceIf(violated)
+            m.Add(t[ib] >= t[ia] + dur[ia]).OnlyEnforceIf(
+                [visit[ia], visit[ib], violated.Not()])
+            obj -= int(unit * float(soft_precedence) * 1000) * violated
     div_weight = (DIVERSITY_WEIGHT if diversity_weight is None
                   else float(diversity_weight))
     if div_weight > 0 and objective is None:
@@ -2143,6 +2159,11 @@ def optimize(pois: list[StubPOI], travel: dict[tuple[str, str], int],
 
     order, acts = _take()
     obj_value = solver.ObjectiveValue()
+    order_violations = sum(
+        1 for first, then in (precedence or [])
+        if first in node and then in node
+        and solver.Value(visit[node[first]]) and solver.Value(visit[node[then]])
+        and solver.Value(t[node[then]]) < solver.Value(t[node[first]]) + dur[node[first]])
     return {"status": "optimal" if status == cp_model.OPTIMAL else "feasible-timeout",
             "from_hint": from_hint, "rescued": rescued,
             "elapsed_s": round(elapsed, 3),
@@ -2151,6 +2172,8 @@ def optimize(pois: list[StubPOI], travel: dict[tuple[str, str], int],
                           "total_min": (int(solver.Value(t[order[-1]]))
                                         + dur[order[-1]] - trip.start_min) if order else 0},
             "objective": obj_value,
+            "soft_precedence_violations": (order_violations
+                                           if soft_precedence is not None else 0),
             "unit": unit,
             "rest_taken": (None if rest_taken is None else bool(solver.Value(rest_taken))),
             "pool": [{"activities": acts, "objective": round(obj_value, 3),
