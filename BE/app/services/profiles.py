@@ -354,8 +354,13 @@ def _to_trip(trip: dict, pois_by_id: dict | None = None) -> StubTrip:
     place with a matrix row), else the open tour (optimizer T061a). A base behind a
     boat or cable car (the Bà Nà summit hotel) brings its timetable along."""
     origin = trip.get("origin_id") or None
+    profile = trip.get("profile") or {}
     return StubTrip(to_min(trip.get("start_time", "07:00")), deadline(trip), origin,
-                    origin_transfer=_base_transfer(trip, pois_by_id))
+                    origin_transfer=_base_transfer(trip, pois_by_id),
+                    budget_m=float(trip.get("budget") or 0) / 1e6,
+                    travelers=int(trip.get("travelers") or 1),
+                    pace=int(profile.get("pace") or 2),
+                    outdoor_bias=float(profile.get("outdoor_bias") or 0.0))
 
 
 def _base_transfer(trip: dict, pois_by_id: dict | None) -> "transfers_mod.Service | None":
