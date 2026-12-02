@@ -1007,8 +1007,8 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
             diversity_weight=DIVERSITY_WEIGHT_BY_PROFILE.get(prof),
             max_fee=_max_fee(trip), solution_pool=pool_size, objective=spec,
             **solver_opts)
-        if soft_order_weight is not None:
-            solve_args["precedence"] = []
+        # SOFT: the pairs still go to the solver; with soft_precedence set it prices a
+        # reversed pair instead of forbidding it (optimizer skips the hard constraint).
         out = optimize(stubs_try, travel, _to_trip(trip, pois_by_id), **solve_args)
         # HYBRID: remember the first rung that works WITHOUT the asked order, but keep
         # climbing the ladder with the order first; the order is dropped only when no
