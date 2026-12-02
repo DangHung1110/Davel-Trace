@@ -5,7 +5,7 @@ Status: local implementation and validation complete (2026-12-02); full Kaggle g
 User approved HYBRID, shared API/eval/generator preparation, unchanged E4 coefficients,
 and a fresh full teacher dataset after parity checks. Existing teacher data is an
 archive for comparison, not the new training input; remove it only after the new
-dataset is complete and validated. No pushes, API/DB contract changes, new dependencies,
+dataset is complete and validated. No direct pushes to main/dev, API/DB contract changes, new dependencies,
 or local torch. Keep at most two solver processes.
 
 ## Requirements
@@ -46,8 +46,9 @@ function and shared per-profile solve seam; the router retains multi-profile div
 - [x] Build fresh Kaggle artifacts, extract and smoke each bucket, train tiny filter.
 - [x] Write runbook and handoff identifying the new training folder and old archive.
 
-Kaggle full generation/training is performed by the user after upload. PR/publication
-requires a later user request. Diverse latency optimization and E4 weight ablations
+Kaggle full generation/training is performed by the user after upload. The user later
+authorized pushing the task branch and creating a PR into main; merging remains the user's action.
+Diverse latency optimization and E4 weight ablations
 are deferred until separate evidence warrants them.
 
 Implementation evidence and external steps: reports/objective_v1/SHARED_PIPELINE_RETRAIN_20261202.md. Bundle smoke has equal inputs in 4/4, equal outputs in 3/4 with one feasible-timeout/optimal drift; no claim of cross-process bitwise reproducibility.
