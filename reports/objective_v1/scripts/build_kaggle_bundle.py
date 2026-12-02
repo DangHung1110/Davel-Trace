@@ -102,6 +102,8 @@ def main() -> int:
              repo / "BE" / "ml" / "objective" / "gen_teacher_data_v4.py",
              repo / "BE" / "ml" / "filter" / "__init__.py",
              repo / "BE" / "ml" / "filter" / "features.py",
+             repo / "BE" / "ml" / "filter" / "train.py",
+             repo / "reports" / "objective_v1" / "scripts" / "eval_filter_v4_e2e.py",
              repo / "BE" / "ml" / "patm" / "features.py",
              repo / "BE" / "ml" / "patm" / "estimate_duration.py",
              repo / "BE" / "ml" / "patm" / "prior.py",
