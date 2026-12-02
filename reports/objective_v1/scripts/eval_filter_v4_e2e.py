@@ -89,24 +89,21 @@ def solve(rec: dict) -> dict:
     started = time.perf_counter()
     _G["solver_statuses"].clear()
     trip = {**rec["trip"], "profile": rec.get("profile") or {}, "meals": True}
-    trip["must_visit"] = [
-        _G["merged_into"](_G["by_id"].get(pid)) or pid
-        for pid in trip.get("must_visit") or []
-    ]
-    found = _G["retrieval"].retrieve(trip, _G["pois"])
-    ids = [p["poi_id"] for p in found["candidates"]]
-    ranked = _G["rank"].rank([_G["by_id"][pid] for pid in ids],
-                             {"budget": trip["budget"]},
-                             {"trip": trip, "hour": trip.get("start_time", "07:00")})
-    plan = _G["profiles"].build_plan(
-        rec.get("profile_name") or "balanced", trip, ranked, _G["by_id"], _G["cells"],
-        workers=1, timeout_s=60, deterministic_time=rec.get("det_time") or 5.0,
-        diagnose=False)
-    acts = [{"poi_id": a["poi_id"], "start": a.get("start"), "end": a.get("end")}
-            for a in plan.get("activities") or []]
+    from BE.app.services import plan_pipeline
+    prepared = plan_pipeline.prepare(trip, _G["pois"], _G["cells"], fetch_weather=False)
+    trip = prepared["trip"]
+    plan = plan_pipeline.solve_prepared(prepared, rec.get("profile_name") or "balanced",
+        workers=1, timeout_s=60, deterministic_time=rec.get("det_time") or 5.0, diagnose=False)
+    acts = [dict(a) for a in plan.get("activities") or []]
     gate = _G["gate"].report({"activities": acts}, trip, _G["by_id"], _G["cells"]) if acts else None
     context = plan.get("_context") or {}
     shown = ((plan.get("_features") or {}).get("shown") or {})
+    if not shown and plan.get("_features_by_day"):
+        days = [(d or {}).get("shown") or {} for d in plan["_features_by_day"]]
+        values = [d.get("j") for d in days]
+        keys = {k for d in days for k in d.get("features", {})}
+        shown = {"j": sum(values) if all(v is not None for v in values) else None,
+                 "features": {k: sum(float(d.get("features", {}).get(k) or 0) for d in days) for k in keys}}
     features = shown.get("features") or {}
     veg_requested = _G["objective"]._vegetarian_requested(trip)
     veg_meal = None

@@ -30,7 +30,14 @@ def _rows(data_dir: str, gen: str | None = None):
                 if row.get("id") and row.get("trip") and row.get("ranked") \
                         and (gen is None or row.get("gen") == gen) \
                         and row.get("solution") and "error" not in row:
-                    yield row
+                    if row.get("day_solves") and len(row.get("days") or []) > 1:
+                        for day in row["days"]:
+                            matched = next((d for d in reversed(row["day_solves"])
+                                            if d.get("solution") == day.get("solution")), None)
+                            if matched and matched.get("solution") and matched.get("ranked"):
+                                yield {**row, **matched}
+                    else:
+                        yield row
 
 
 def _status(row: dict) -> str:
@@ -51,7 +58,7 @@ def split_ids(data_dir: str, seed: int = SPLIT_SEED, test_fraction: float = 0.15
             buckets.setdefault(row.get("coverage_bucket") or "unknown", []).append(row["id"])
     test = set()
     for bucket, ids in buckets.items():
-        ranked = sorted(ids, key=lambda rid: hashlib.sha256(
+        ranked = sorted(set(ids), key=lambda rid: hashlib.sha256(
             f"{seed}:{bucket}:{rid}".encode()).digest())
         n_test = max(1, round(len(ranked) * test_fraction)) if len(ranked) > 1 else 0
         test.update(ranked[:n_test])
@@ -59,7 +66,7 @@ def split_ids(data_dir: str, seed: int = SPLIT_SEED, test_fraction: float = 0.15
 
 
 def _feature_rows(row: dict, by_id: dict, cells: dict, vocab: dict):
-    trip = {**row["trip"], "profile": row.get("profile")}
+    trip = {**(row.get("prepared_trip") or row["trip"]), "profile": row.get("profile")}
     return features.rows(trip, row.get("profile"), row["ranked"], by_id, cells, vocab)
 
 
@@ -80,7 +87,7 @@ def _recall(records: list[tuple[dict, list[str], int, int]], scores: np.ndarray,
     hits = total = 0
     for row, ids, count, offset in records:
         chosen = {ids[i] for i in np.argsort(-scores[offset:offset + count])[:k]}
-        chosen.update(row["trip"].get("must_visit") or [])
+        chosen.update((row.get("prepared_trip") or row["trip"]).get("must_visit") or [])
         truth = {stop[0] for stop in row["solution"]}
         hits += len(chosen & truth)
         total += len(truth)
@@ -125,6 +132,7 @@ def train(args) -> dict:
     # Per-request float32 arrays avoid retaining Python float lists for millions of rows.
     x_chunks, y_chunks, w_chunks = [], [], []
     trained_requests = 0
+    trained_request_ids = set()
     for row in _rows(args.data, args.gen):
         if row["id"] not in train_ids or _status(row) not in VALID_STATUSES \
                 or (_status(row) != "optimal" and args.timeout_weight == 0):
@@ -133,6 +141,7 @@ def train(args) -> dict:
         if not values:
             continue
         trained_requests += 1
+        trained_request_ids.add(row["id"])
         x_chunks.append(np.asarray(values, dtype=np.float32))
         truth = {stop[0] for stop in row["solution"]}
         y_chunks.append(np.fromiter((int(pid in truth) for pid in ids), dtype=np.int8))
@@ -200,7 +209,7 @@ def train(args) -> dict:
     report = {
         "model": args.model_name, "dataset": args.gen, "timeout_weight": args.timeout_weight,
         "eligible_requests": len(all_ids),
-        "train_requests": trained_requests, "test_requests": len(test_ids),
+        "train_requests": len(trained_request_ids), "train_day_examples": trained_requests, "test_requests": len(test_ids),
         "train_rows": train_row_count, "train_positive_rows": train_positive_count,
         "seed": args.seed,
         "split": "per coverage_bucket: sha256(seed:bucket:request_id), first ~15% test",

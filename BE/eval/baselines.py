@@ -88,7 +88,7 @@ def distance_only_itinerary(record: dict) -> dict | None:
 
 def hybrid_trip(record: dict) -> dict:
     """The trip the app would plan: the query's trip + its onboarding profile."""
-    return {**record["trip"], "profile": record.get("profile") or {}, "meals": True}
+    return {**record["trip"], "profile": record.get("profile") or record["trip"].get("profile") or {}, "meals": True}
 
 
 def hybrid_itinerary(record: dict, pois_list: list[dict], by_id: dict,
@@ -103,24 +103,13 @@ def hybrid_itinerary(record: dict, pois_list: list[dict], by_id: dict,
     so the same query could return a different incumbent on a busier run (the
     published SC table must not drift). The wall clock stays as a safety cap.
     """
-    from BE.app.services import gate, multiday, profiles, rank, retrieval
-
-    trip = hybrid_trip(record)
-    found = retrieval.retrieve(trip, pois_list)
-    cids = [c["poi_id"] for c in found["candidates"]]
-    ranked = rank.rank([by_id[i] for i in cids], {"budget": trip["budget"]},
-                       {"trip": trip, "hour": trip.get("start_time", "07:00")})
-
-    def solve(day_trip: dict, used: frozenset, _diagnose: bool) -> dict:
-        return profiles.build_plan(profile, day_trip,
-                                   [r for r in ranked if r["poi_id"] not in used],
-                                   by_id, cells, workers=workers,
-                                   timeout_s=EVAL_WALL_SAFETY_S if
-                                   deterministic_time is not None else None,
-                                   deterministic_time=deterministic_time)
-
-    plan = multiday.build_trip(
-        solve, trip, lambda itinerary, whole: gate.report(itinerary, whole, by_id, cells))
+    from BE.app.services import plan_pipeline
+    prepared = plan_pipeline.prepare(hybrid_trip(record), pois_list, cells,
+        profile_provided=bool(record.get("profile") or record["trip"].get("profile")),
+        fetch_weather=False)
+    plan = plan_pipeline.solve_prepared(prepared, profile, workers=workers,
+        timeout_s=EVAL_WALL_SAFETY_S if deterministic_time is not None else None,
+        deterministic_time=deterministic_time)
     return {"activities": plan.get("activities", []),
             "total_cost": plan.get("total_cost"),
             "activity_match": plan.get("activity_match") or [],

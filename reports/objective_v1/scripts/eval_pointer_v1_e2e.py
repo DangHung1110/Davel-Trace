@@ -46,17 +46,19 @@ def _solve(rec: dict) -> dict:
     started = time.perf_counter()
     _G["solver_statuses"].clear()
     trip = {**rec["trip"], "profile": rec.get("profile") or {}, "meals": True}
-    trip["must_visit"] = [_G["merged_into"](_G["by_id"].get(pid)) or pid
-                          for pid in trip.get("must_visit") or []]
-    found = _G["retrieval"].retrieve(trip, _G["pois"])
-    ids = [p["poi_id"] for p in found["candidates"]]
-    ranked = _G["rank"].rank([_G["by_id"][pid] for pid in ids], {"budget": trip["budget"]},
-                             {"trip": trip, "hour": trip.get("start_time", "07:00")})
-    plan = _G["profiles"].build_plan(rec.get("profile_name") or "balanced", trip, ranked,
-        _G["by_id"], _G["cells"], workers=1, timeout_s=60,
-        deterministic_time=rec.get("_det") or 5.0, diagnose=False)
+    from BE.app.services import plan_pipeline
+    prepared = plan_pipeline.prepare(trip, _G["pois"], _G["cells"], fetch_weather=False)
+    trip = prepared["trip"]
+    plan = plan_pipeline.solve_prepared(prepared, rec.get("profile_name") or "balanced",
+        workers=1, timeout_s=60, deterministic_time=rec.get("_det") or 5.0, diagnose=False)
     acts = plan.get("activities") or []
     shown = ((plan.get("_features") or {}).get("shown") or {})
+    if not shown and plan.get("_features_by_day"):
+        days = [(d or {}).get("shown") or {} for d in plan["_features_by_day"]]
+        values = [d.get("j") for d in days]
+        keys = {k for d in days for k in d.get("features", {})}
+        shown = {"j": sum(values) if all(v is not None for v in values) else None,
+                 "features": {k: sum(float(d.get("features", {}).get(k) or 0) for d in days) for k in keys}}
     return {"id": rec["id"], "has_plan": bool(acts),
             "solver_status": (_G["solver_statuses"][-1] if _G["solver_statuses"] else None),
             "objective_j": shown.get("j"), "stops": len(acts),

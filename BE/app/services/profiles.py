@@ -969,7 +969,7 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
     if max_rung is not None:
         rungs = rungs[:max_rung + 1]
     order_prefs = [tuple(pair) for pair in trip.get("order_prefs") or [] if len(pair) == 2]
-    order_mode = os.environ.get("DAVEL_ORDER_MODE", "hard").strip().lower()
+    order_mode = os.environ.get("DAVEL_ORDER_MODE", "hybrid").strip().lower()
     soft_order_weight = None
     if order_mode.startswith("soft:"):
         try:

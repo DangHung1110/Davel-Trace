@@ -112,6 +112,9 @@ def init_worker(repo: str, snapshot: str, det: float, wall: float, profile: str,
                 solver_candidate_cap: int):
     os.chdir(repo)
     sys.path.insert(0, repo)
+    os.environ["DAVEL_ORDER_MODE"] = "hybrid"
+    os.environ.pop("DAVEL_POINTER", None)
+    os.environ.pop("DAVEL_LEARNED_FILTER", None)
     import warnings
     warnings.filterwarnings("ignore")
     from BE.common import load_json, load_matrix_cells, load_pois
@@ -146,10 +149,14 @@ def init_worker(repo: str, snapshot: str, det: float, wall: float, profile: str,
     except Exception:
         rev = None
     rev = rev or repo_rev or None
-    planner = {"rev": rev, "objective_version": objective_version,
+    from BE.app.services.plan_pipeline import source_fingerprint
+    from BE.app.services import scorer
+    transition_backend = scorer.describe()["backend"]
+    planner = {"pipeline_sha256": source_fingerprint(repo), "transition_backend": transition_backend, "rev": rev, "objective_version": objective_version,
                "objective_sha256": objective_sha256, "repo_rev": repo_rev,
-               "det_time": det, "wall_time_s": wall,
-               "solver_candidate_cap": solver_candidate_cap}
+               "pipeline_version": "shared_prepare_v1", "weather_policy": "fixed_prior_30c_zero_rain",
+               "order_mode": "hybrid", "det_time": det, "wall_time_s": wall,
+               "solver_candidate_cap": solver_candidate_cap, "profile_policy": profile}
     _G.update(planner=planner)
     _G.update(pois=pois, by_id=by_id, cells=cells, gold=gold, must_pool=must_pool,
               active_ids=active_ids, calls=calls, det=det, wall=wall, profile=profile,
@@ -247,7 +254,7 @@ def sample_trip(rng: random.Random, idx: int | None = None) -> dict:
                 trip["order_prefs"] = [pair[::-1]]
             conflicts = ["order_reversed_vs_geography"]
     elif 60 <= bucket < 75:
-        trip["days"] = 2 if bucket % 2 == 0 else 3
+        trip["days"] = 2  # API TripRequest supports at most two days
         origin = "multiday"
     elif bucket >= 75:
         origin = "random"
@@ -306,25 +313,22 @@ def solve_one(idx: int, base_seed: int) -> dict:
         trip = {**s["trip"], "profile": s["profile"], "meals": True}
         calls = _G["calls"]
         calls.clear()
-        _G["ranked_by_id"] = {}
-        found = _G["retrieval"].retrieve(trip, _G["pois"])
-        cids = [c["poi_id"] for c in found["candidates"]]
-        from BE.app.services import gate, multiday
-        def solve_day(day_trip, used, diagnose):
-            day_found = _G["retrieval"].retrieve(day_trip, _G["pois"])
-            day_ids = [c["poi_id"] for c in day_found["candidates"] if c["poi_id"] not in used]
-            day_ranked = _G["rank"].rank([_G["by_id"][i] for i in day_ids],
-                {"budget": day_trip.get("budget")},
-                {"trip": day_trip, "hour": day_trip.get("start_time", "07:00")})
-            for row in day_ranked:
-                _G["ranked_by_id"].setdefault(row["poi_id"], row)
-            return _G["profiles"].build_plan(_G["profile"], day_trip, day_ranked,
-                _G["by_id"], _G["cells"], workers=1, timeout_s=_G["wall"],
-                deterministic_time=_G["det"], diagnose=diagnose)
-        plan = multiday.build_trip(solve_day, trip,
-            lambda itinerary, whole: gate.report(itinerary, whole, _G["by_id"], _G["cells"]))
-        ranked = sorted(_G["ranked_by_id"].values(),
-                        key=lambda row: (-float(row.get("score") or 0.0), row["poi_id"]))
+        from BE.app.services import gate, plan_pipeline
+        prepared = plan_pipeline.prepare(trip, _G["pois"], _G["cells"], fetch_weather=False)
+        found = prepared["retrieval"]
+        ranked = prepared["ranked"]
+        day_solves = []
+        profile_name = ("savings", "balanced", "experience")[idx % 3] if _G["profile"] == "mixed" else _G["profile"]
+        def capture_day(**kwargs):
+            day_plan = _G["profiles"].build_plan(**kwargs)
+            day_solves.append({"prepared_trip": kwargs["trip"],
+                "ranked": [[r["poi_id"], round(float(r.get("score") or 0), 4)] for r in kwargs["ranked"]],
+                "pool": [p["poi_id"] for p in (day_plan.get("_context") or {}).get("pois") or []],
+                "solution": [[a["poi_id"], a.get("start"), a.get("end")] for a in day_plan.get("activities") or []]})
+            return day_plan
+        plan = plan_pipeline.solve_prepared(prepared, profile_name, builder=capture_day, workers=1,
+            timeout_s=_G["wall"], deterministic_time=_G["det"])
+        trip = prepared["trip"]
         acts = plan.get("activities") or []
         ctx = plan.get("_context") or {}
         final = next((c["status"] for c in reversed(calls)
@@ -336,9 +340,8 @@ def solve_one(idx: int, base_seed: int) -> dict:
             objective_j = objective.objective_value(objective.plan_features(plan), ctx["spec"])
         segments = {s["to_id"]: s["minutes"] for s in plan.get("segments") or []}
         from BE.app.services import soft_rules
-        itin = {"activities": [{"poi_id": a["poi_id"], "start": a.get("start"),
-                                "end": a.get("end")} for a in acts]}
-        gate_result = gate.report(itin, trip, _G["by_id"], _G["cells"]) if acts else None
+        itin = {"activities": [dict(a) for a in acts]}
+        gate_result = gate.report(itin, trip, prepared["allowed_by_id"], prepared["cells"]) if acts else None
         judge_stops = []
         for activity in acts:
             pid = activity["poi_id"]
@@ -353,7 +356,7 @@ def solve_one(idx: int, base_seed: int) -> dict:
         _G["peak_rss_mb"] = max(_G.get("peak_rss_mb", 0.0), rss or 0.0)
         return {
             "id": rid, "idx": idx, "gen": GEN_VERSION, "seed": base_seed,
-            "snapshot": _G["snapshot"], "profile_name": _G["profile"],
+            "snapshot": _G["snapshot"], "profile_name": profile_name, "day_solves": day_solves,
             "det_time": _G["det"], "wall_time_s": _G["wall"],
             "origin": s["origin"], "planner": _G["planner"],
             "objective_version": _G["planner"]["objective_version"],
@@ -362,6 +365,7 @@ def solve_one(idx: int, base_seed: int) -> dict:
             "solver_candidate_cap": _G["planner"]["solver_candidate_cap"],
             "solver_candidates_used": len(ctx.get("pois") or []),
             "trip": s["trip"], "profile": s["profile"],
+            "prepared_trip": trip, "warnings": list(plan.get("warnings") or []),
             "coverage_bucket": s["coverage_bucket"], "conflict_tags": s["conflict_tags"],
             "days": [{"day": d, "solution": [[a["poi_id"], a.get("start"), a.get("end")]
                        for a in acts if a.get("day", 1) == d]}
@@ -381,7 +385,7 @@ def solve_one(idx: int, base_seed: int) -> dict:
             "solver_status": final,
             "objective_j": objective_j,
             "features": features,
-            "judge_plan": {"stops": judge_stops,
+            "judge_plan": {"stops": judge_stops, "segments": plan.get("segments") or [],
                            "totals": {key: plan.get(key) for key in
                                       ("total_cost", "total_km", "total_min", "travel_min", "preference")}},
             "gate": ({"passed": gate_result.get("passed"),
@@ -397,6 +401,7 @@ def solve_one(idx: int, base_seed: int) -> dict:
         rss = worker_rss_mb()
         _G["peak_rss_mb"] = max(_G.get("peak_rss_mb", 0.0), rss or 0.0)
         return {"id": rid, "idx": idx, "error": repr(exc),
+                "planner": _G["planner"], "seed": base_seed,
                 "gen": GEN_VERSION, "objective_version": _G["planner"]["objective_version"],
                 "objective_sha256": _G["planner"]["objective_sha256"],
                 "repo_rev": _G["planner"]["repo_rev"],
@@ -499,7 +504,7 @@ def main(argv=None) -> int:
     ap.add_argument("--workers", type=int, default=0, help="0 = số nhân - 1")
     ap.add_argument("--det", type=float, default=5.0, help="ngân sách CP-SAT mỗi lần gọi (deterministic time, như bộ eval)")
     ap.add_argument("--wall", type=float, default=60.0, help="giới hạn giây thật mỗi lần gọi")
-    ap.add_argument("--profile", default="balanced")
+    ap.add_argument("--profile", default="mixed", choices=("mixed", "balanced", "savings", "experience"))
     ap.add_argument("--objective", default=DEFAULT_OBJECTIVE,
                     help="frozen objective weights JSON (default: E4)")
     ap.add_argument("--seed", type=int, default=20261123)
@@ -516,6 +521,7 @@ def main(argv=None) -> int:
         return 0
 
     repo = os.path.abspath(args.repo)
+    sys.path.insert(0, repo)
     objective_path = os.path.abspath(os.path.join(repo, args.objective)
                                      if not os.path.isabs(args.objective) else args.objective)
     with open(objective_path, "rb") as fh:
@@ -531,7 +537,32 @@ def main(argv=None) -> int:
     repo_rev = args.repo_rev or subprocess.run(
         ["git", "describe", "--always", "--dirty"], cwd=repo,
         capture_output=True, text=True, timeout=10).stdout.strip()
-    workers = args.workers or max(1, (os.cpu_count() or 2) - 1)
+    workers = args.workers or min(2, max(1, (os.cpu_count() or 2) - 1))
+    if not 1 <= workers <= 2:
+        ap.error("--workers must be 1 or 2")
+    from BE.app.services.plan_pipeline import source_fingerprint
+    source_sha = source_fingerprint(repo)
+    from BE.app.services import scorer
+    if not scorer._ensure_model(os.path.join(repo, "BE/ml/patm/model.txt")):
+        raise RuntimeError("Teacher generation requires the bundled PATM model; refusing rule fallback")
+    for existing_path in glob.glob(os.path.join(out_dir, "teacher_*.jsonl")):
+        with open(existing_path, encoding="utf-8") as stream:
+            for line in stream:
+                if not line.strip():
+                    continue
+                old = json.loads(line)
+                provenance = old.get("planner") or {}
+                if (provenance.get("pipeline_sha256") != source_sha
+                        or provenance.get("pipeline_version") != "shared_prepare_v1"
+                        or provenance.get("weather_policy") != "fixed_prior_30c_zero_rain"
+                        or provenance.get("order_mode") != "hybrid"
+                        or provenance.get("profile_policy") != args.profile
+                        or old.get("objective_sha256") != objective_sha256
+                        or old.get("repo_rev") != repo_rev
+                        or old.get("seed") != args.seed
+                        or old.get("det_time") != args.det
+                        or old.get("wall_time_s") != args.wall):
+                    raise ValueError("Incompatible teacher provenance; choose a new output folder")
     done = load_done(out_dir)
     indices = list(range(args.start, args.start + args.count))
     if args.shard:

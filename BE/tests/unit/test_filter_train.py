@@ -3,10 +3,29 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from BE.ml.filter.train import label_weight, split_ids
+from BE.ml.filter.train import label_weight, split_ids, _rows
 
 
 class FilterTrainingPolicyTests(unittest.TestCase):
+    def test_multiday_uses_selected_day_context_and_keeps_request_split(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = []
+            for i in range(10):
+                a = {"solution": [["a", "09:00", "10:00"]]}
+                b = {"solution": [["b", "09:00", "10:00"]]}
+                rows.append({"id": str(i), "trip": {}, "ranked": [["a", 1]],
+                    "gen": "v4", "solver_status": "optimal", "coverage_bucket": "multiday",
+                    "solution": a["solution"] + b["solution"], "days": [a, b],
+                    "day_solves": [{**a, "ranked": [["a", 1]], "prepared_trip": {"budget": 100}},
+                                   {**b, "ranked": [["b", 1]], "prepared_trip": {"budget": 50}}]})
+                rows[-1]["trip"] = {"budget": 150}
+            Path(tmp, 'teacher_days.jsonl').write_text(
+                ''.join(json.dumps(r) + '\n' for r in rows), encoding='utf-8')
+            expanded = list(_rows(tmp, 'v4'))
+            self.assertEqual(len(expanded), 20)
+            self.assertEqual([r['prepared_trip']['budget'] for r in expanded[:2]], [100, 50])
+            self.assertEqual(len(split_ids(tmp, gen='v4')), 2)
+
     def test_solver_status_weights_follow_policy_and_ablation_flag(self):
         self.assertEqual(label_weight({"solver_status": "optimal"}), 1.0)
         self.assertEqual(label_weight({"solver_status": "feasible-timeout"}), 0.5)

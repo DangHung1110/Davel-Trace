@@ -40,17 +40,17 @@ def _minutes(cells: dict, a: str | None, b: str) -> int:
 
 def request_groups(row: dict, by_id: dict, cells: dict, cat_vocab: dict) -> tuple[list[list[float]], list[int], list[int]]:
     """One group per teacher action; returns flattened X, relevance, group sizes."""
-    ranked = row.get("ranked") or []
-    score_map = {item[0]: float(item[1] or 0) for item in ranked if isinstance(item, list) and len(item) > 1}
-    ranked_ids = [p for p in score_map if p in by_id]
-    pool = [p for p in row["pool"] if p in by_id]
-    if not pool:
-        pool = ranked_ids
-    trip = row["trip"]
-    stubs = {pid: poi_to_stub(by_id[pid], trip, score_map.get(pid, 0.0)) for pid in pool}
-    start_min, end_min = to_min(trip.get("start_time", "07:00")), to_min(trip.get("end_time", "18:00"))
     all_x, all_y, groups = [], [], []
     for day in row["days"]:
+        matched = next((d for d in reversed(row.get("day_solves") or [])
+                        if d.get("solution") == day.get("solution")), None)
+        context = {**row, **(matched or {})}
+        ranked = context.get("ranked") or []
+        score_map = {item[0]: float(item[1] or 0) for item in ranked if isinstance(item, list) and len(item) > 1}
+        pool = [p for p in context["pool"] if p in by_id] or [p for p in score_map if p in by_id]
+        trip = {**(context.get("prepared_trip") or row["trip"]), "profile": row.get("profile") or {}}
+        stubs = {pid: poi_to_stub(by_id[pid], trip, score_map.get(pid, 0.0)) for pid in pool}
+        start_min, end_min = to_min(trip.get("start_time", "07:00")), to_min(trip.get("end_time", "18:00"))
         solution = day.get("solution") or []
         steps = [(stop[0], to_min(stop[1])) for stop in solution if len(stop) >= 2]
         visited: set[str] = set()
