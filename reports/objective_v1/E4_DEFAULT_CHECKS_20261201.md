@@ -2,7 +2,7 @@
 
 ## Phần 1 — API, contract và parity
 
-Backend dùng FastAPI TestClient cùng app trong tiến trình vì Docker/PostgreSQL không khả dụng ở lượt kiểm tra này. Uvicorn + PostgreSQL và Flutter UI: **KHÔNG XÁC ĐỊNH**.
+Backend dùng FastAPI TestClient cùng app trong tiến trình vì Docker/PostgreSQL không khả dụng ở lượt kiểm tra này. Uvicorn + PostgreSQL đã được kiểm tra bổ sung ngày 02/12/2026 (xem phần Server thật bên dưới). Flutter UI: **KHÔNG XÁC ĐỊNH**.
 
 | Kiểm tra | Kết quả |
 |---|---|
@@ -83,3 +83,25 @@ Raw API checks and parity: `C:/Users/ADMIN/Documents/code/davel_distill_data/eva
 | chunk24 | 8 | 185–192 |
 | chunk25 | 8 | 193–200 |
 | chunk26 | 1 | 201–201 |
+
+## Server thật (Uvicorn + PostgreSQL)
+
+Đo ngày 02/12/2026 trên HEAD 8072d58: PostgreSQL 16 Docker, schema 013_001 (head), Uvicorn một process, v1 rồi E4, request tuần tự. Dùng 10 gold đầu q01–q10 của t051_scoped_suite.json ở standard, q01–q03 ở diverse. Không thay API/DB contract hay runtime default; không đặt DAVEL_ORDER_MODE (hard mặc định).
+
+- HTTP 200: 26/26; gate pass response: 26/26.
+- Schema: 26/26 khớp TestClient cũ; 13/13 cặp E4 khớp v1.
+- GET đọc lại lịch và POST chọn lịch: 200 ở cả hai variant; xác nhận acceptance_id tương ứng tồn tại trong PostgreSQL (2 bản ghi smoke được giữ lại).
+- Readiness database/schema ready; server log không có ERROR/Traceback. Hai Uvicorn đã dừng; PostgreSQL đã chạy trước kiểm tra nên giữ chạy. Flutter UI: KHÔNG XÁC ĐỊNH.
+
+| Variant | Mode | n | Thật p50 / max (s) | TestClient cùng ID p50 / max (s) | Lịch giống TestClient |
+|---|---|---:|---:|---:|---:|
+| v1 | standard | 10 | 17.57 / 26.07 | 26.62 / 34.97 | 4/10 |
+| v1 | diverse | 3 | 18.09 / 66.57 | 51.29 / 96.39 | 1/3 |
+| e4 | standard | 10 | 21.53 / 34.62 | 26.40 / 35.36 | 3/10 |
+| e4 | diverse | 3 | 39.51 / 79.88 | 61.88 / 103.16 | 1/3 |
+
+Có 9/26 response giữ nguyên toàn bộ chuỗi POI/giờ so với TestClient cũ; 17 khác. Đầu vào thời tiết live đã khác: ví dụ q01/savings có nhiệt độ/rain 28,4°C/0,92 so với 28,2°C/0,69 ở TestClient. HEAD đã có các sửa diagnostic/order mới; chưa cô lập từng nguyên nhân. Không thể quy khác biệt lịch chỉ cho transport HTTP hoặc PostgreSQL. Không coi đây là kiểm tra parity với cùng input thời tiết cố định.
+
+Latency trên 10/3 ca là smoke, không thay phép đo 40 request hay concurrency trước đó; tải máy và thời tiết khác nên không kết luận server thật nhanh hơn hoặc E4 đã đạt SLA. Kết quả này không giải quyết API-vs-script parity 31/40; cần pipeline chuẩn bị chung như báo cáo PARITY_API_VS_SCRIPT_20261202.md.
+
+Raw outputs và sanitized server logs: C:\Users\ADMIN\Documents\code\davel_distill_data\eval\e4_default_checks_20261201\real_server\run_20261202_162152. Không sửa outputs TestClient cũ.
