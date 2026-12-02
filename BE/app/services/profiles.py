@@ -1057,9 +1057,12 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
              {"rest_after_lunch": None, "lunch_required": False}),
             ("PACE_BAND", "khung so diem / nhom loai bat buoc",
              {"min_stops": None, "max_stops": None, "required_any": []}),
-            ("MUST_VISIT", "must_visit", {"must_visit": []}),
+            ("ORDER_PREFS", "thu tu di (order_prefs) khong kip trong khung gio",
+             {"precedence": []}),
         )
         for name, label, override in trials:
+            if name == "ORDER_PREFS" and not order_prefs:
+                continue
             probe = optimize(
                 stubs, travel, _to_trip(trip, pois_by_id), edge_scores=q,
                 workers=workers,
@@ -1068,6 +1071,7 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
                 deterministic_time=(None if deterministic_time is None
                                     else DIAGNOSE_DETERMINISTIC_TIME),
                 must_visit=override.pop("must_visit", must),
+                precedence=override.pop("precedence", order_prefs),
                 min_stops=override.pop("min_stops", base_limits["min_stops"]),
                 max_stops=override.pop("max_stops", base_limits["max_stops"]),
                 required_any=override.pop("required_any",
@@ -1106,6 +1110,66 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
                         cat for cat, n in counts.items()
                         if n > soft_rules.CATEGORY_DAILY_CAP)
                 return culprit
+        # Probe each requested POI independently before the broad legacy probe.
+        for pid in must:
+            probe = optimize(
+                stubs, travel, _to_trip(trip, pois_by_id), edge_scores=q,
+                workers=workers,
+                timeout_s=(DIAGNOSE_TIMEOUT_S if deterministic_time is None
+                           else DIAGNOSE_WALL_GUARD_S),
+                deterministic_time=(None if deterministic_time is None
+                                    else DIAGNOSE_DETERMINISTIC_TIME),
+                must_visit=[other for other in must if other != pid],
+                precedence=order_prefs,
+                min_stops=base_limits["min_stops"],
+                max_stops=base_limits["max_stops"],
+                required_any=base_limits["required_any"],
+                rest_after_lunch=(base_limits.get("rest_minutes")
+                                  if base_limits.get("rest_after_lunch") else None),
+                late_end_min=base_limits["late_end_min"], cafe_cap=cafe_cap,
+                no_consecutive=taste["no_consecutive"],
+                no_adjacent_food=adjacent_food,
+                lunch_required=bool(base_limits.get("lunch_required")),
+                dinner_required=bool(base_limits.get("dinner_required")),
+                state_bands=state_bands, state_score=state_scores,
+                state_cost=state_costs, category_cap=category_cap,
+                soft_category_cap=taste["soft_category_cap"],
+                soft_no_consecutive=taste["soft_no_consecutive"],
+                max_fee=_max_fee(trip), objective=spec)
+            if probe.get("itinerary") is not None:
+                poi = pois_by_id.get(pid) or {}
+                poi_name = poi.get("name_vi") or poi.get("name") or pid
+                return {"rule": "MUST_VISIT",
+                        "label": f"diem bat buoc {poi_name} ({pid}) lam vo nghiem",
+                        "poi_id": pid, "poi_name": poi_name}
+        # Keep the generic diagnosis only if the full relaxation works but no
+        # individual POI relaxation did.
+        if must:
+            probe = optimize(
+                stubs, travel, _to_trip(trip, pois_by_id), edge_scores=q,
+                workers=workers,
+                timeout_s=(DIAGNOSE_TIMEOUT_S if deterministic_time is None
+                           else DIAGNOSE_WALL_GUARD_S),
+                deterministic_time=(None if deterministic_time is None
+                                    else DIAGNOSE_DETERMINISTIC_TIME),
+                must_visit=[], precedence=order_prefs,
+                min_stops=base_limits["min_stops"],
+                max_stops=base_limits["max_stops"],
+                required_any=base_limits["required_any"],
+                rest_after_lunch=(base_limits.get("rest_minutes")
+                                  if base_limits.get("rest_after_lunch") else None),
+                late_end_min=base_limits["late_end_min"], cafe_cap=cafe_cap,
+                no_consecutive=taste["no_consecutive"],
+                no_adjacent_food=adjacent_food,
+                lunch_required=bool(base_limits.get("lunch_required")),
+                dinner_required=bool(base_limits.get("dinner_required")),
+                state_bands=state_bands, state_score=state_scores,
+                state_cost=state_costs, category_cap=category_cap,
+                soft_category_cap=taste["soft_category_cap"],
+                soft_no_consecutive=taste["soft_no_consecutive"],
+                max_fee=_max_fee(trip), objective=spec)
+            if probe.get("itinerary") is not None:
+                return {"rule": "MUST_VISIT", "label": "must_visit"}
         return None
 
     acts = (out.get("itinerary") or {}).get("activities", [])

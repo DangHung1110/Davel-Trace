@@ -73,6 +73,39 @@ class TestOrderPrefsModes(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Duplicate request id a"):
                 load_outputs(path)
 
+    def test_diagnose_attributes_order_only_infeasibility_to_order_prefs(self):
+        trip = _trip("08:00", "18:00")
+        trip["order_prefs"] = [["beach1", "mus1"]]
+
+        def infeasible_until_order_relaxed(*args, **kwargs):
+            if not kwargs.get("precedence"):
+                return {"status": "optimal", "itinerary": {"activities": []}}
+            return {"status": "infeasible", "itinerary": None}
+
+        with patch.dict(os.environ, {"DAVEL_OBJECTIVE": "v1", "DAVEL_ORDER_MODE": "hard"}), \
+                patch.object(profiles, "optimize", side_effect=infeasible_until_order_relaxed):
+            plan = profiles.build_plan("balanced", trip, RANKED, BY_ID, CELLS,
+                                       template="", workers=1)
+        self.assertEqual(plan["infeasible_by"]["rule"], "ORDER_PREFS")
+
+    def test_diagnose_names_single_must_visit_blocker(self):
+        trip = _trip("08:00", "18:00", must_visit=["mus1"])
+
+        def feasible_only_after_dropping_museum(*args, **kwargs):
+            if "mus1" not in kwargs.get("must_visit", []):
+                return {"status": "optimal", "itinerary": {"activities": []}}
+            return {"status": "infeasible", "itinerary": None}
+
+        with patch.dict(os.environ, {"DAVEL_OBJECTIVE": "v1", "DAVEL_ORDER_MODE": "hard"}), \
+                patch.object(profiles, "optimize", side_effect=feasible_only_after_dropping_museum):
+            plan = profiles.build_plan("balanced", trip, RANKED, BY_ID, CELLS,
+                                       template="", workers=1)
+        culprit = plan["infeasible_by"]
+        self.assertEqual(culprit["rule"], "MUST_VISIT")
+        self.assertEqual(culprit["poi_id"], "mus1")
+        self.assertEqual(culprit["poi_name"], BY_ID["mus1"]["name"])
+        self.assertIn("mus1", culprit["label"])
+
 
 if __name__ == "__main__":
     unittest.main()
