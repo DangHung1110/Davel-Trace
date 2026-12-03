@@ -35,3 +35,14 @@ Kaggle bundle/data unchanged. Never merge main on the user's behalf.
 - Old labels, evaluation files, bundles, models and datasets remain intact.
 - Record the result and unresolved release criteria in the report/PR. Objective
   promotion remains a separate evidence-based decision.
+
+## Implementation evidence
+
+- Canonical scoring: commit6e80e83; all78 stored HTTP plans replay consistently.
+- Search: commit9866058; distinguish departure time from earliest visit time in
+  hints; prune a pool only after a proven optimal remainder below its quality band.
+- 237 related tests passed. The14 focused cases per version use the same budgets;
+  q01 E4 savings/pool8 improves191.06→52.88s with no J decrease in this sample.
+- Full follow-up: reports/objective_v1/E4_FOLLOWUP_FIXES_20261203.md. The focused
+  HTTP pilot is2/8 complete; local free RAM below0.5GB blocks further heavy requests.
+  Sonnet quota still blocks blind judging. No objective/default promotion.

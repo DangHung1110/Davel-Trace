@@ -33,11 +33,29 @@ def request(base, path, payload=None):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--out', type=Path, required=True)
+    parser.add_argument('--standard-ids', nargs='+', help='Focused gold IDs; default first 10')
+    parser.add_argument('--diverse-ids', nargs='+', help='Focused gold IDs; default first 3')
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     calls_path = args.out / 'api_calls.jsonl'
     rows = [json.loads(l) for l in calls_path.open(encoding='utf-8')] if calls_path.exists() else []
-    gold = json.loads((ROOT / 'BE/eval/gold/t051_scoped_suite.json').read_text(encoding='utf-8'))[:10]
+    gold = json.loads((ROOT / 'BE/eval/gold/t051_scoped_suite.json').read_text(encoding='utf-8'))
+    by_id = {row['query_id']: row for row in gold}
+    standard = [by_id[rid] for rid in args.standard_ids] if args.standard_ids else gold[:10]
+    diverse = [by_id[rid] for rid in args.diverse_ids] if args.diverse_ids else gold[:3]
+    from BE.app.services.plan_pipeline import source_fingerprint
+    manifest = {'source': source_fingerprint(ROOT), 'weather': 'fixed_prior_30c_zero_rain',
+                'standard_ids': [r['query_id'] for r in standard],
+                'diverse_ids': [r['query_id'] for r in diverse]}
+    manifest_path = args.out / 'api_manifest.json'
+    if manifest_path.exists():
+        if json.loads(manifest_path.read_text(encoding='utf-8')) != manifest:
+            raise ValueError('API resume source/case mismatch; use a new folder')
+    elif rows:
+        raise ValueError('Existing calls have no source manifest; use a new folder')
+    else:
+        with manifest_path.open('x', encoding='utf-8') as stream:
+            json.dump(manifest, stream, indent=2)
     entry = args.out / 'fixed_weather_server.py'
     if not entry.exists():
         with entry.open('x', encoding='utf-8') as stream:
@@ -94,7 +112,7 @@ def main():
             summary['readiness'][arm] = {'http': code, 'body': ready}
             if code != 200:
                 raise RuntimeError('PostgreSQL/schema readiness failed')
-            for mode, cases in (('standard', gold), ('diverse', gold[:3])):
+            for mode, cases in (('standard', standard), ('diverse', diverse)):
                 for case in cases:
                     rid = case['query_id']
                     if any(r['arm'] == arm and r['mode'] == mode and r['id'] == rid for r in rows):
@@ -140,7 +158,8 @@ def main():
     with (args.out / f'api_summary_{time.time_ns()}.json').open('x', encoding='utf-8') as stream:
         json.dump(summary, stream, ensure_ascii=False, indent=2)
     print('API PILOT COMPLETE', summary['error'], flush=True)
+    return 1 if summary['error'] else 0
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(main())
