@@ -211,6 +211,7 @@ def itinerary(body: ItineraryIn, diverse: bool = False):
 
     guarantee = None
     pool_stats = None
+    request_first = bool(body.trip.activities or body.trip.must_visit)
     if diverse:
         # Diverse mode: the first profile's pool + every profile's argmax are
         # merged, then greedy MMR picks the top-3 pairwise-different plans.
@@ -231,6 +232,7 @@ def itinerary(body: ItineraryIn, diverse: bool = False):
             for member, q in zip(members, qs):
                 member["_quality"] = q
                 merged.append(member)
+        merged = pool_svc.prefer_complete(merged)
         picked = pool_svc.mmr_select(
             merged, k=DIVERSE_K, qualities=[m["_quality"] for m in merged])
         # USER DECISION: the returned options must be genuinely different, in
@@ -238,7 +240,7 @@ def itinerary(body: ItineraryIn, diverse: bool = False):
         # ceiling; replace the loser from the same merged pool.
         picked, guarantee = pool_svc.enforce_pairwise(
             picked, pool_svc.MAX_PAIRWISE_JACCARD,
-            refill=lambda _plan, _others: merged)
+            refill=lambda _plan, _others: merged, allow_fewer=request_first)
         first_stats = (raw[0].get("solution_pool") or {}) if raw else {}
         pool_stats = pool_svc.pool_report(
             {"found": len(merged), "in_band": len(merged),
@@ -271,9 +273,10 @@ def itinerary(body: ItineraryIn, diverse: bool = False):
             previous.append(plan)
             plans.append(plan)
     else:
+        raw = pool_svc.prefer_complete(raw)
         if len(raw) > 1:
             raw, guarantee = pool_svc.enforce_pairwise(
-                raw, pool_svc.MAX_PAIRWISE_JACCARD, refill=refill)
+                raw, pool_svc.MAX_PAIRWISE_JACCARD, refill=refill, allow_fewer=request_first)
         else:
             _picked, guarantee = pool_svc.enforce_pairwise(raw)
         plans = [decorate(plan, plan.get("profile") or "balanced")
@@ -293,6 +296,12 @@ def itinerary(body: ItineraryIn, diverse: bool = False):
                  "in_band": len(plans), "elapsed_s": 0.0},
                 report_items, len(plans))
             pool_stats.update(_guarantee_fields(guarantee))
+
+    if len(plans) < len(body.profiles) and any(pool_svc.request_complete(p) for p in plans):
+        for plan in plans:
+            plan.setdefault('warnings', []).append(
+                f'chi tra {len(plans)} phuong an dap ung du yeu cau; '
+                'khong chen phuong an thieu yeu cau de du so lua chon')
 
     # Make every returned itinerary immediately selectable. The store keeps
     # the full plan (incl. T061e `_context` for /replan); the public

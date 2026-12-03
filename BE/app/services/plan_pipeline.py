@@ -4,7 +4,7 @@ from BE.app.services import gate as gate_svc, gps_origin, multiday, profiles, pr
 from BE.app.services import matrix as matrix_svc, rank as rank_svc, retrieval as retrieval_svc
 from BE.common import PAID_ACCESS, merged_into
 
-PIPELINE_VERSION = "shared_prepare_v1"
+PIPELINE_VERSION = "shared_prepare_v2_request_first"
 OFFLINE_WEATHER = "fixed_prior_30c_zero_rain"
 
 def source_fingerprint(repo):
@@ -134,6 +134,7 @@ def prepare(trip, pois, cells, *, profile_provided=True, fetch_weather=True, nor
     name_to_id = {(p.get("name") or "").strip().lower(): pid
                   for pid, p in by_id.items()}
     kept_must, dropped_must = [], []
+    requested_must, unresolved_must = [], []
     retired_warnings_merged: list[str] = []
     for m in trip.get("must_visit", []):
         key = (m or "").strip()
@@ -144,6 +145,10 @@ def prepare(trip, pois, cells, *, profile_provided=True, fetch_weather=True, nor
             retired_warnings_merged.append(
                 f"'{by_id[pid].get('name') or m}' da gop vao '{by_id[target].get('name')}'")
             pid = target
+        if pid is None:
+            unresolved_must.append(key)
+        elif pid not in requested_must:
+            requested_must.append(pid)
         if pid is None:
             dropped_must.append((m, "khong co trong du lieu"))
         elif pid in dropped_ids:
@@ -228,7 +233,16 @@ def prepare(trip, pois, cells, *, profile_provided=True, fetch_weather=True, nor
                 allowed_by_id=allowed_by_id, cells=cells, profile_drops=profile_drops,
                 tpl_name=tpl_name, retired_warnings=retired_warnings,
                 retrieval=retrieval, ctx=ctx, ranked=ranked, gps_report=gps_report,
+                requested_must_visit=requested_must, unresolved_must_visit=unresolved_must,
                 profile_provided=profile_provided, fetch_weather=fetch_weather)
+
+
+def requested_trip(prepared):
+    """Canonical original intent for final auditing, before safety/availability pruning."""
+    trip = prepared['trip']
+    return {**trip, 'must_visit': [
+        *prepared.get('requested_must_visit', trip.get('must_visit') or []),
+        *prepared.get('unresolved_must_visit', [])]}
 
 
 def solve_prepared(prepared, profile="balanced", *, workers=1, timeout_s=60,
@@ -250,5 +264,30 @@ def solve_prepared(prepared, profile="balanced", *, workers=1, timeout_s=60,
             pool_size=1 if several else pool_size, workers=workers, timeout_s=timeout_s,
             deterministic_time=deterministic_time,
             **({"diagnose": diagnose} if several and "diagnose" not in extra else {}), **extra))
-    return dict(multiday.build_trip(solve, trip,
+    plan = dict(multiday.build_trip(solve, trip,
         lambda itinerary, whole: gate_svc.report(itinerary, whole, prepared["allowed_by_id"], prepared["cells"])))
+    required = requested_trip(prepared)['must_visit']
+
+    def audit_mandatory(item):
+        # Audit the WHOLE trip, not each day: a later day can fulfill a named place.
+        visited = {a.get('poi_id') for a in item.get('activities') or []}
+        missing = [pid for pid in required if pid not in visited]
+        context = item.get('_context') or {}
+        if 'trip' in context:
+            # A later repair must retain the original intent, not the pruned list.
+            context['trip'] = {**context['trip'], 'must_visit': list(required)}
+        if not missing:
+            return
+        item['passed'] = False
+        item.setdefault('constraint_status', {})['HCS'] = 0
+        if 'HCS' not in item.setdefault('violations', []):
+            item['violations'].append('HCS')
+        names = [(prepared['by_id'].get(pid) or {}).get('name') or pid for pid in missing]
+        item.setdefault('warnings', []).append(
+            'phuong an chua dap ung diem bat buoc: ' + ', '.join(names))
+        item['scores'] = profiles.score_plan(item)
+
+    audit_mandatory(plan)
+    for member in plan.get('_pool_plans') or []:
+        audit_mandatory(member)
+    return plan

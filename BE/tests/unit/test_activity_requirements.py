@@ -13,6 +13,7 @@ Run: python -m pytest BE/tests/unit/test_activity_requirements.py -q
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 
@@ -27,6 +28,27 @@ def _cats(plan):
 
 
 class TestActivityRequirement(unittest.TestCase):
+    def test_unknown_wish_search_is_not_reported_as_proven_infeasible(self):
+        from BE.app.services import profiles
+        original = profiles.optimize
+        by_id = dict(BY_ID, beach1=_poi('beach1', 'beach', hours=('05:00-06:00',)))
+
+        def budget_limited(pois, travel, trip, **kwargs):
+            if kwargs.get('required_any'):
+                return {'status': 'unknown', 'itinerary': None}
+            return original(pois, travel, trip, **kwargs)
+
+        with mock.patch.object(profiles, 'optimize', side_effect=budget_limited):
+            plan = build_plan('balanced', _trip(activities=['tắm biển']), RANKED,
+                by_id, CELLS, template='', workers=1, deterministic_time=1, pool_size=2)
+        self.assertTrue(plan['activities'])
+        self.assertTrue(plan['_pool_plans'])
+        for item in [plan, *plan['_pool_plans']]:
+            self.assertEqual(item['activity_match'][0]['status'], 'unmet')
+            warnings = ' '.join(item.get('warnings') or [])
+            self.assertIn('ngan sach tim kiem', warnings)
+            self.assertNotIn('cung rang buoc cung', warnings)
+
     def test_cap_reserves_a_wish_that_fits_the_whole_visit(self):
         from copy import deepcopy
         from BE.app.services.profiles import _cap_candidates

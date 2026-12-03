@@ -339,9 +339,10 @@ def solve_one(idx: int, base_seed: int) -> dict:
             from BE.app.services import objective
             objective_j = objective.objective_value(objective.plan_features(plan), ctx["spec"])
         segments = {s["to_id"]: s["minutes"] for s in plan.get("segments") or []}
-        from BE.app.services import soft_rules
+        from BE.app.services import soft_rules, pool as pool_svc
         itin = {"activities": [dict(a) for a in acts]}
-        gate_result = gate.report(itin, trip, prepared["allowed_by_id"], prepared["cells"]) if acts else None
+        gate_result = gate.report(itin, plan_pipeline.requested_trip(prepared),
+            prepared["allowed_by_id"], prepared["cells"]) if acts else None
         judge_stops = []
         for activity in acts:
             pid = activity["poi_id"]
@@ -366,6 +367,8 @@ def solve_one(idx: int, base_seed: int) -> dict:
             "solver_candidates_used": len(ctx.get("pois") or []),
             "trip": s["trip"], "profile": s["profile"],
             "prepared_trip": trip, "warnings": list(plan.get("warnings") or []),
+            "activity_match": list(plan.get('activity_match') or []),
+            "request_complete": pool_svc.request_complete(plan),
             "coverage_bucket": s["coverage_bucket"], "conflict_tags": s["conflict_tags"],
             "days": [{"day": d, "solution": [[a["poi_id"], a.get("start"), a.get("end")]
                        for a in acts if a.get("day", 1) == d]}

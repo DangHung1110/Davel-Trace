@@ -530,14 +530,16 @@ def _activity_match(acts: list[dict], report: list[dict],
     return out
 
 
-def _activity_warnings(match: list[dict]) -> list[str]:
+def _activity_warnings(match: list[dict], search_incomplete: bool = False) -> list[str]:
     """Assumption-style lines for activities the plan could not honour."""
     lines = []
     for entry in match:
         cats = ", ".join(entry["categories"])
         if entry["status"] == "unmet":
-            lines.append(f"khong xep duoc hoat dong '{entry['activity']}' ({cats}) "
-                         "cung rang buoc cung, da bo yeu cau nay")
+            detail = ('chua tim duoc trong ngan sach tim kiem; chua chung minh vo nghiem'
+                      if search_incomplete else
+                      'trong pool va khung gio dang xet; phuong an nay chua dap ung')
+            lines.append(f"khong xep duoc hoat dong '{entry['activity']}' ({cats}): {detail}")
         elif entry["status"] == "outside_trip_hours":
             lines.append(f"'{entry['activity']}' chi co y nghia trong khung "
                          f"{hhmm(entry['start_between'][0])}-{hhmm(entry['start_between'][1])}, "
@@ -1014,6 +1016,7 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
     limits_used = limits
     stubs_used = stubs
     unknown_rungs = 0
+    wish_search_incomplete = False
     wishes_given_up = False
     for rung, (step, limits_try, kind, with_wishes) in enumerate(rungs):
         if with_wishes and wishes_given_up:
@@ -1039,6 +1042,8 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
         # SOFT: the pairs still go to the solver; with soft_precedence set it prices a
         # reversed pair instead of forbidding it (optimizer skips the hard constraint).
         out = optimize(stubs_try, travel, _to_trip(trip, pois_by_id), **solve_args)
+        if with_wishes and out.get('status') == 'unknown':
+            wish_search_incomplete = True
         # HYBRID: remember the first rung that works WITHOUT the asked order, but keep
         # climbing the ladder with the order first; the order is dropped only when no
         # rung can keep it (see after the loop).
@@ -1280,7 +1285,7 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
                     f"khong xep duoc lich: {culprit['label']} lam vo nghiem "
                     "(khong tu noi long)"))
     plan["activity_match"] = _activity_match(acts, act_report, pois_by_id)
-    warnings = _activity_warnings(plan["activity_match"])
+    warnings = _activity_warnings(plan["activity_match"], wish_search_incomplete)
     if warnings:
         plan["warnings"] = list(plan.get("warnings") or []) + warnings
     if gone:   # named places no boat or cable car reaches today (warned): a trip of
@@ -1317,6 +1322,9 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
             member["profile"] = profile
             member["activity_match"] = _activity_match(
                 shown, act_report, pois_by_id)
+            member_warnings = _activity_warnings(member['activity_match'], wish_search_incomplete)
+            if member_warnings:
+                member.setdefault('warnings', []).extend(member_warnings)
             member["_objective"] = float(item.get("objective") or 0.0)
             built.append(member)
         plan["_pool_plans"] = built

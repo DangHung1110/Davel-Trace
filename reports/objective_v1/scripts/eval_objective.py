@@ -58,6 +58,7 @@ def solve(rec: dict) -> dict:
     by_id = prepared["allowed_by_id"]
     plan = plan_pipeline.solve_prepared(prepared, _G.get("profile_name") or "balanced",
         workers=1, timeout_s=60, deterministic_time=rec.get("det_time") or 5.0, diagnose=False)
+    trip = plan_pipeline.requested_trip(prepared)
     acts = [[a["poi_id"], a.get("start"), a.get("end")] for a in plan.get("activities") or []]
     rep = None
     if acts:
