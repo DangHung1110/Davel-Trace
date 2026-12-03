@@ -590,7 +590,7 @@ def _cap_candidates(candidates: list[dict], score, must: list[str],
                     wish_groups: list[dict] | None = None,
                     cheap_meals: int = 0,
                     priority_groups: list[list[str]] | None = None,
-                    paid=()) -> list[dict]:
+                    paid=(), trip: dict | None = None) -> list[dict]:
     """Stratified top-K for the solver, in the incoming (rank) order.
 
     Kept: every must_visit, the best POIs of every wish, the `floor` best of every
@@ -603,9 +603,35 @@ def _cap_candidates(candidates: list[dict], score, must: list[str],
     best = sorted(candidates, key=lambda p: (-score(p), p["poi_id"]))
     must_ids = set(must)
     kept = {p["poi_id"] for p in candidates if p["poi_id"] in must_ids}
+    window_cache = {}
+
+    def fits_wish(poi, group, any_hour):
+        if trip is None:
+            return True
+        if poi.get("closed_today"):
+            return False
+        key = poi["poi_id"], any_hour
+        if key not in window_cache:
+            window_cache[key] = poi_to_stub(poi, trip, deadline=deadline(trip), any_hour=any_hour)
+        stub = window_cache[key]
+        lo, hi = to_min(trip.get("start_time", "07:00")), deadline(trip)
+        requested = group.get("start_between")
+        for opening, closing in stub.windows or ((stub.open_min, stub.close_min),):
+            start = max(lo, opening, requested[0] if requested else lo)
+            if (start + stub.visit_min <= min(hi, closing)
+                    and (not requested or start < requested[1])):
+                return True
+        return False
+
     for group in wish_groups or []:
         wanted = set(group.get("poi_ids") or [])
-        kept.update([p["poi_id"] for p in best if p["poi_id"] in wanted][:CANDIDATE_FLOOR_PER_WISH])
+        choices = [p for p in best if p["poi_id"] in wanted]
+        usable = [p for p in choices if fits_wish(p, group, False)]
+        if not usable:
+            # The existing wish ladder can relax sensible hours, never opening hours.
+            usable = [p for p in choices if fits_wish(p, group, True)]
+        kept.update(p["poi_id"] for p in usable[:max(
+            CANDIDATE_FLOOR_PER_WISH, int(group.get("count") or 1))])
     reserved = set()
     for group in priority_groups or []:
         candidate = next((p for p in best if p["poi_id"] in group
@@ -869,6 +895,7 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
         cheap_meals=CANDIDATE_CHEAP_MEALS if ceiling is not None else 0,
         priority_groups=priority_groups,
         paid=paid,
+        trip=trip,
     )
     must_ids = list(trip.get("must_visit") or [])
     capped = _cap_candidates(candidates, _cap_score, must_ids, **cap_args, **cap_extra)
