@@ -335,10 +335,12 @@ def score_plan(plan: dict) -> dict:
     profit = preference per million VND (value-for-money; savings wins
     tight budgets). utility = 0.7 preference/5 + 0.3 route efficiency
     (1 - travel_min/600; experience wins preference-heavy asks).
-    Gate fail (any constraint_status != 1) -> excluded, scores zeroed.
+    The validator's hard-gate verdict owns exclusion; soft statuses do not.
+    Old score-only records without `passed` retain the fail-closed status check.
     """
-    gate = bool(plan.get("constraint_status")) and all(
-        v == 1 for v in plan["constraint_status"].values())
+    gate = (plan["passed"] is True if "passed" in plan else
+            bool(plan.get("constraint_status")) and all(
+                v == 1 for v in plan["constraint_status"].values()))
     if not gate:
         return {"profit": 0.0, "utility": 0.0, "gate": False, "excluded": True}
     pref = float(plan.get("preference", 0.0))
