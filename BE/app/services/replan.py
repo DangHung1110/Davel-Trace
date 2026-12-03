@@ -183,8 +183,13 @@ def replan(state: dict, event: dict, pois: list[dict],
         day_cafe_cap = day_cafe_cap if "CAFE_CAP" in spec.strict else None
         taste = {**taste, "soft_category_cap": None, "soft_no_consecutive": False}
         adjacent_food = bool({"NO_ADJACENT_FOOD", "NO_CONSECUTIVE"} & spec.strict)
+    profile = trip.get("profile") or {}
     out = optimize(stub, travel2, StubTrip(start, deadline(trip), origin_id,
-                                           origin_transfer=origin_transfer),
+                                           origin_transfer=origin_transfer,
+                                           budget_m=float(trip.get("budget") or 0) / 1e6,
+                                           travelers=int(trip.get("travelers") or 1),
+                                           pace=int(profile.get("pace") or 2),
+                                           outdoor_bias=float(profile.get("outdoor_bias") or 0.0)),
                    edge_scores=q, workers=REPLAN_WORKERS,
                    deterministic_time=objective_mod.search_budget(REPLAN_DETERMINISTIC_TIME, spec),
                    not_first=not_first,
