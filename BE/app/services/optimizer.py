@@ -319,6 +319,7 @@ def _hint_place(poi: StubPOI, prev_id: str | None, clock: int,
                 used_slots: set[int],
                 blocked_window: tuple[int, int] | None = None,
                 prev_transfer: transfers_mod.Service | None = None,
+                earliest_start: int | None = None,
                 ) -> tuple[int, int, int | None] | None:
     """(start, travel_min, meal_slot) for placing `poi`, or None if it cannot
     fit the matrix leg, opening window, free meal slot or locked rest window.
@@ -344,6 +345,9 @@ def _hint_place(poi: StubPOI, prev_id: str | None, clock: int,
             if arrive is None:
                 return None  # the last car or boat of the leg has gone
             ready = arrive
+    if earliest_start is not None:
+        # A visit may wait for its window after arrival; the leg can depart earlier.
+        ready = max(ready, earliest_start)
     for open_min, close_min in _windows(poi):  # earliest window that fits
         close = min(close_min, trip.end_min)
         start = max(ready, open_min)
@@ -769,9 +773,10 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
             floor = max(clock, (meal or span or (clock,))[0])
             if closing:
                 floor = max(floor, closer_span[0])
-            spot = _hint_place(poi, previous, floor, trip, travel, used_slots,
+            spot = _hint_place(poi, previous, clock, trip, travel, used_slots,
                                blocked_window,
-                               prev_transfer=pois[node_of[previous] - 1].transfer if previous else None)
+                               prev_transfer=pois[node_of[previous] - 1].transfer if previous else None,
+                               earliest_start=floor)
             if spot is None:
                 continue
             start, leg, slot = spot
@@ -2278,6 +2283,10 @@ def _pool_search(pois: list[StubPOI], travel: dict, trip: StubTrip,
             break
         sets.append(key)
         generated.append(member)
+        if out.get("status") == "optimal" and float(member["objective"]) < floor - 1e-9:
+            # Every later nogood only shrinks this feasible region: a proven
+            # optimum below the band means no remaining in-band set exists.
+            break
     kept = [it for it in generated
             if float(it["objective"]) >= floor - 1e-9]
     kept.sort(key=lambda it: -float(it["objective"]))
