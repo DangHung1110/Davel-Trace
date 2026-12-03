@@ -1,6 +1,6 @@
 # Spec delta: request-first planner options — V1
 
-Status: approved in conversation; implementation pending.
+Status: implemented and verified; objective activation remains separate.
 Inherits the shared-pipeline spec and objective-followup constraints.
 
 ## Objective and approved behavior
@@ -42,13 +42,18 @@ option must not be sacrificed merely to reach three different options.
 
 ## Plan / tasks
 
-- [ ] T1: usable wish reservations (profiles.py + fixture tests).
-- [ ] T2: full-coverage option selection and truthful partial/pool warnings
+- [x] T1: usable wish reservations (profiles.py + fixture tests).
+- [x] T2: full-coverage option selection and truthful partial/pool warnings
   (profiles.py, itinerary.py, pool.py as needed + tests).
-- [ ] T3: final mandatory audit in shared pipeline + tests, preserving aliases and
+- [x] T3: final mandatory audit in shared pipeline + tests, preserving aliases and
   final multiday validation.
-- [ ] Checkpoint: related tests, real q06 on all profiles/arms, focused HTTP pilot.
-- [ ] Record provenance, measured trade-offs and any remaining limitations; update PR.
+- [x] Checkpoint: related tests, real q06 on all profiles/arms, focused HTTP pilot.
+- [x] Record provenance, measured trade-offs and any remaining limitations; update PR.
+
+Evidence: `reports/objective_v1/REQUEST_FIRST_POLICY_20261203.md`: 264 related
+tests passed; six real HTTP requests returned 18 gate-passing, request-complete
+plans. Both arms retain all three profiles on q06 standard and diverse. This
+focused regression check does not decide the objective default or a general SLA.
 
 Commands: focused `python -m pytest BE/tests/unit/test_activity_requirements.py
 BE/tests/unit/test_pool_diverse.py BE/tests/unit/test_plan_pipeline.py -q`; extend

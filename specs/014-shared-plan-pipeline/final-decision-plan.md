@@ -9,13 +9,15 @@ Use the project's spec directory; unrelated tasks/ work must remain untouched.
 
 ## Part 1: Freeze a reviewable candidate
 
-- [ ] q06: preserve usable wish candidates so all three profiles meet the feasible
+- [x] q06: preserve usable wish candidates so all three profiles meet the feasible
   beach+seafood request; preserve feasible wishes when another wish cannot fit.
   Check actual capped POI windows/durations before diagnosing unavailability;
   distinguish UNKNOWN from proven infeasibility. Use bounded subset/partial-wish
   trials only as needed, with deterministic handling and explicit warnings.
   Acceptance: beach survives the q06 seafood conflict, strict constraints and
   sourced opening hours remain unchanged, added solve cost is measured.
+  Completed in request-first-policy.md; all three profiles fulfill both activities
+  on v1 and E4. See REQUEST_FIRST_POLICY_20261203.md for the six-request API pilot.
 - [ ] gv2-000295: build/repair a feasible initial route serving applicable main
   meals and mandatory visits before adding optional stops. Do not blindly increase
   the solver budget or turn all meal preferences into hard constraints.
