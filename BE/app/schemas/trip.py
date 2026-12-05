@@ -106,6 +106,11 @@ class TripRequest(BaseModel):
     budget: int = Field(default=3000000, ge=0)
     transport: list[str] = Field(default_factory=lambda: ["motorbike"])
     must_visit: list[str] = Field(default_factory=list)
+    # must_visit entries the traveller keeps after being warned that their profile
+    # (allergy / must_avoid / accessibility) or day template rules them out. They are
+    # planned anyway and the plan says why it warned. Unknown/unverified places are
+    # still not planned (there is nothing verified to schedule).
+    must_visit_override: list[str] = Field(default_factory=list)
     avoid: list[str] = Field(default_factory=list)
     activities: list[str] = Field(default_factory=list)
     food_prefs: list[str] = Field(default_factory=list)

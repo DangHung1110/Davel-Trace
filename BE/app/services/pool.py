@@ -35,6 +35,26 @@ DEFAULT_K = 3
 MAX_PAIRWISE_JACCARD = 0.6
 
 
+def _met_activities(plan: dict) -> set[str]:
+    return {m['activity'] for m in plan.get('activity_match') or [] if m.get('status') == 'met'}
+
+
+def request_complete(plan: dict) -> bool:
+    """A gate-passing option covering every reported user activity."""
+    return (plan.get('passed', True) is True
+            and all(m.get('status') == 'met' for m in plan.get('activity_match') or []))
+
+
+def prefer_complete(plans: list[dict]) -> list[dict]:
+    """User coverage before profile utility; keep explicit partials if necessary."""
+    eligible = [p for p in plans if p.get('passed', True) is True] or plans
+    complete = [p for p in eligible if request_complete(p)]
+    if complete:
+        return complete
+    best = max((len(_met_activities(p)) for p in eligible), default=0)
+    return [p for p in eligible if len(_met_activities(p)) == best]
+
+
 def poi_set(plan_or_pool_item: dict) -> set[str]:
     """POI set of a pool item (`poi_ids`) or of a plan (`activities`)."""
     ids = plan_or_pool_item.get("poi_ids")
@@ -218,7 +238,7 @@ def _worst_pair(plans: list[dict], ceiling: float) -> tuple[int, int, float] | N
 
 
 def enforce_pairwise(plans: list[dict], ceiling: float = MAX_PAIRWISE_JACCARD,
-                     refill=None) -> tuple[list[dict], dict]:
+                     refill=None, *, allow_fewer: bool = False) -> tuple[list[dict], dict]:
     """Guarantee pairwise POI-set Jaccard <= `ceiling` for returned options.
 
     For every pair above the ceiling, the LOWER-QUALITY plan is replaced with
@@ -228,7 +248,9 @@ def enforce_pairwise(plans: list[dict], ceiling: float = MAX_PAIRWISE_JACCARD,
     (quality first) and the first one that satisfies the ceiling against ALL
     other kept plans wins. A plan that cannot be replaced is kept as the
     best-effort least-similar option and reported (`exhausted`), so the
-    endpoint never crashes and never silently drops an option.
+    endpoint never crashes and never silently drops an option. With `allow_fewer`,
+    the API can instead report exhaustion and omit the conflicting lower-quality
+    option rather than pad the response with near-duplicates.
 
     Returns `(plans, report)` with the report carrying the pairwise distances,
     `satisfied`, `replaced` and `exhausted` — the `solution_pool` evidence.
@@ -257,6 +279,12 @@ def enforce_pairwise(plans: list[dict], ceiling: float = MAX_PAIRWISE_JACCARD,
                 alternatives += list(refill(current[idx], others) or [])
             except Exception:  # noqa: BLE001 - never lose the whole response
                 pass
+        fulfilled = _met_activities(current[idx])
+        if request_complete(current[idx]) or fulfilled:
+            alternatives = [p for p in alternatives
+                            if p.get('passed', True) is True
+                            and fulfilled <= _met_activities(p)
+                            and (not request_complete(current[idx]) or request_complete(p))]
         ordered = _mmr_candidates(alternatives)
 
         chosen = None
@@ -305,6 +333,10 @@ def enforce_pairwise(plans: list[dict], ceiling: float = MAX_PAIRWISE_JACCARD,
                        if fallback is None else
                        "moi phuong an deu vuot nguong Jaccard"),
         })
+        if allow_fewer:
+            current.pop(idx)
+            tried.pop(idx)
+            continue
         if fallback is not None:
             tried[idx].add(frozenset(poi_set(fallback)))
             fallback.pop("mmr", None)

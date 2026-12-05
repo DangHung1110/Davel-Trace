@@ -36,6 +36,7 @@ cannot be crammed; reported visit end stays `start + visit_min`.
 from __future__ import annotations
 
 import time
+import os
 from dataclasses import dataclass
 from fractions import Fraction
 
@@ -206,6 +207,10 @@ class StubTrip:
     # The base itself sits behind a timetabled gateway (the Bà Nà summit hotel): its
     # first leg down rides the cable car, and a stop up there is a walk from it.
     origin_transfer: transfers_mod.Service | None = None
+    budget_m: float = 0.0
+    travelers: int = 1
+    pace: int = 2
+    outdoor_bias: float = 0.0
 
 
 def poi_visit_min(poi: dict) -> int:
@@ -314,6 +319,7 @@ def _hint_place(poi: StubPOI, prev_id: str | None, clock: int,
                 used_slots: set[int],
                 blocked_window: tuple[int, int] | None = None,
                 prev_transfer: transfers_mod.Service | None = None,
+                earliest_start: int | None = None,
                 ) -> tuple[int, int, int | None] | None:
     """(start, travel_min, meal_slot) for placing `poi`, or None if it cannot
     fit the matrix leg, opening window, free meal slot or locked rest window.
@@ -339,6 +345,9 @@ def _hint_place(poi: StubPOI, prev_id: str | None, clock: int,
             if arrive is None:
                 return None  # the last car or boat of the leg has gone
             ready = arrive
+    if earliest_start is not None:
+        # A visit may wait for its window after arrival; the leg can depart earlier.
+        ready = max(ready, earliest_start)
     for open_min, close_min in _windows(poi):  # earliest window that fits
         close = min(close_min, trip.end_min)
         start = max(ready, open_min)
@@ -728,6 +737,7 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
                     + sum(g["need"] for g in open_groups) + int(closer_left))
         best: tuple[tuple, int, int, int | None] | None = None
         closing_later: tuple[tuple, int, int, int | None] | None = None
+        pointer_items = []
         for i in range(1, len(pois) + 1):
             if i in placed:
                 continue
@@ -763,9 +773,10 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
             floor = max(clock, (meal or span or (clock,))[0])
             if closing:
                 floor = max(floor, closer_span[0])
-            spot = _hint_place(poi, previous, floor, trip, travel, used_slots,
+            spot = _hint_place(poi, previous, clock, trip, travel, used_slots,
                                blocked_window,
-                               prev_transfer=pois[node_of[previous] - 1].transfer if previous else None)
+                               prev_transfer=pois[node_of[previous] - 1].transfer if previous else None,
+                               earliest_start=floor)
             if spot is None:
                 continue
             start, leg, slot = spot
@@ -815,8 +826,37 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
                 # it left a dinner that closes at 19:30 no time to start).
                 closing_later = (key, i, start, slot)
                 continue
+            if os.environ.get("DAVEL_POINTER", "").strip():
+                prev_poi = pois[node_of[previous] - 1] if previous else None
+                pointer_items.append((key, i, start, slot, poi, {
+                    "clock": clock, "arrival": start, "end_min": trip.end_min,
+                    "leg": leg, "must": mandatory, "must_remaining": len(must_left),
+                    "same_zone": bool(prev_poi and prev_poi.zone == poi.zone),
+                    "category_count": used_cats.get(poi.category, 0),
+                    "progress": len(hint), "pool_position": i - 1,
+                    "budget_m": trip.budget_m, "travelers": trip.travelers,
+                    "pace": trip.pace, "outdoor_bias": trip.outdoor_bias,
+                    "visited": {pois[j - 1].poi_id for j in placed},
+                    "pool_ids": set(node_of),
+                    "precedence": precedence or []}))
             if best is None or key < best[0]:
                 best = (key, i, start, slot)
+        # Score all feasible actions together so model B's candidate-context
+        # summary uses the same candidate group seen during training.
+        if pointer_items:
+            try:
+                from BE.app.services import pointer_hint
+                learned_scores = pointer_hint.score_group(
+                    [(item[4], item[5]) for item in pointer_items])
+                if learned_scores is not None:
+                    best = None
+                    for item, learned in zip(pointer_items, learned_scores):
+                        key = (*item[0][:2], -learned, *item[0][2:])
+                        candidate = (key, item[1], item[2], item[3])
+                        if best is None or key < best[0]:
+                            best = candidate
+            except (OSError, ValueError, ImportError):
+                pass  # Optional artifacts never gate planning.
         best = best or closing_later
         if best is None:
             break
@@ -1484,6 +1524,7 @@ def optimize(pois: list[StubPOI], travel: dict[tuple[str, str], int],
              trip: StubTrip, timeout_s: float = TIMEOUT_S,
              edge_scores: dict[tuple[str, str], float] | None = None,
              precedence: list[tuple[str, str]] | None = None,
+             soft_precedence: float | None = None,
              workers: int = 0,
              must_visit: list[str] | None = None,
              min_stops: int | None = None,
@@ -1517,7 +1558,8 @@ def optimize(pois: list[StubPOI], travel: dict[tuple[str, str], int],
     """The best day over `pois` (see the module docstring for the model).
 
     edge_scores[(a, b)]: bonus when transition a->b is used.
-    precedence[(A, B)]: when BOTH are visited, t[B] >= t[A]+dur[A].
+    precedence[(A, B)]: when BOTH are visited, t[B] >= t[A]+dur[A]; with
+    soft_precedence set, each reversed visited pair pays that many U.
     workers: 0 = solver default (wall-clock search, may vary run to run); 1 = a single
     deterministic worker.
     deterministic_time: search budget in OR-Tools work units (single worker). It stops
@@ -1590,6 +1632,7 @@ def optimize(pois: list[StubPOI], travel: dict[tuple[str, str], int],
             budget=pool_timeout_s,
             kwargs=dict(timeout_s=timeout_s,
                         edge_scores=edge_scores, precedence=precedence,
+                        soft_precedence=soft_precedence,
                         workers=workers, must_visit=must_visit,
                         min_stops=min_stops,
                         max_stops=max_stops, required_any=required_any,
@@ -1917,11 +1960,12 @@ def optimize(pois: list[StubPOI], travel: dict[tuple[str, str], int],
     for pid in not_first or ():
         if pid in node:
             m.Add(arc[(0, node[pid])] == 0)
-    for prec in precedence or []:
-        ia, ib = node.get(prec[0]), node.get(prec[1])
-        if ia is not None and ib is not None:
-            m.Add(t[ib] >= t[ia] + dur[ia]).OnlyEnforceIf(
-                [visit[ia], visit[ib]])
+    if soft_precedence is None:
+        for prec in precedence or []:
+            ia, ib = node.get(prec[0]), node.get(prec[1])
+            if ia is not None and ib is not None:
+                m.Add(t[ib] >= t[ia] + dur[ia]).OnlyEnforceIf(
+                    [visit[ia], visit[ib]])
     obj = sum(int(sco[i] * 1000) * visit[i] for i in range(1, n + 1))
     # The base a day starts from is the depot, not a stop: a score keyed on it prices
     # the first leg (arc 0 -> j), so the first drive costs what any other drive does.
@@ -1938,6 +1982,18 @@ def optimize(pois: list[StubPOI], travel: dict[tuple[str, str], int],
     unit = max((p.score for p in pois), default=1.0)
     if unit <= 0:
         unit = 1.0
+    if soft_precedence is not None and soft_precedence > 0:
+        for k, (first, then) in enumerate(precedence or []):
+            ia, ib = node.get(first), node.get(then)
+            if ia is None or ib is None:
+                continue
+            violated = m.NewBoolVar(f"order_violated_{k}")
+            m.Add(violated <= visit[ia])
+            m.Add(violated <= visit[ib])
+            m.Add(t[ib] <= t[ia] + dur[ia] - 1).OnlyEnforceIf(violated)
+            m.Add(t[ib] >= t[ia] + dur[ia]).OnlyEnforceIf(
+                [visit[ia], visit[ib], violated.Not()])
+            obj -= int(unit * float(soft_precedence) * 1000) * violated
     div_weight = (DIVERSITY_WEIGHT if diversity_weight is None
                   else float(diversity_weight))
     if div_weight > 0 and objective is None:
@@ -2143,6 +2199,11 @@ def optimize(pois: list[StubPOI], travel: dict[tuple[str, str], int],
 
     order, acts = _take()
     obj_value = solver.ObjectiveValue()
+    order_violations = sum(
+        1 for first, then in (precedence or [])
+        if first in node and then in node
+        and solver.Value(visit[node[first]]) and solver.Value(visit[node[then]])
+        and solver.Value(t[node[then]]) < solver.Value(t[node[first]]) + dur[node[first]])
     return {"status": "optimal" if status == cp_model.OPTIMAL else "feasible-timeout",
             "from_hint": from_hint, "rescued": rescued,
             "elapsed_s": round(elapsed, 3),
@@ -2151,6 +2212,8 @@ def optimize(pois: list[StubPOI], travel: dict[tuple[str, str], int],
                           "total_min": (int(solver.Value(t[order[-1]]))
                                         + dur[order[-1]] - trip.start_min) if order else 0},
             "objective": obj_value,
+            "soft_precedence_violations": (order_violations
+                                           if soft_precedence is not None else 0),
             "unit": unit,
             "rest_taken": (None if rest_taken is None else bool(solver.Value(rest_taken))),
             "pool": [{"activities": acts, "objective": round(obj_value, 3),
@@ -2220,6 +2283,10 @@ def _pool_search(pois: list[StubPOI], travel: dict, trip: StubTrip,
             break
         sets.append(key)
         generated.append(member)
+        if out.get("status") == "optimal" and float(member["objective"]) < floor - 1e-9:
+            # Every later nogood only shrinks this feasible region: a proven
+            # optimum below the band means no remaining in-band set exists.
+            break
     kept = [it for it in generated
             if float(it["objective"]) >= floor - 1e-9]
     kept.sort(key=lambda it: -float(it["objective"]))
