@@ -7,6 +7,29 @@ The user asked how to handle the remaining three parts. Keep the current E4 weig
 files and frozen Kaggle artifacts unchanged during mechanical/search corrections.
 Use the project's spec directory; unrelated tasks/ work must remain untouched.
 
+## Decisions recorded 05/12/2026 (user)
+
+**Latency gates.** Measure on one fixed set (30 gold + 10 held-out), through the
+real API, sequential, on the same machine. p95 is over requests, not solver calls.
+
+| Gate | standard p95 | diverse p95 | slowest request |
+|---|---|---|---|
+| Release (required before E4 becomes the default) | ≤ 40 s | ≤ 90 s | ≤ 120 s |
+| After pointer | ≤ 20 s | ≤ 45 s | ≤ 60 s, aim ≤ 30 s |
+
+**Must-visit policy.** A must-visit dropped by the profile (allergy, must_avoid,
+accessibility) or by the day template, an unverified place, or an unknown name is
+a warning; the plan stays valid. A traveller who insists sends the place in
+`must_visit_override`: it is planned despite the profile warning, and the plan
+repeats the warning. A must-visit that was handed to the solver and is missing
+from the plan still fails the gate (request-first).
+
+**Teacher data.** The Kaggle run on the shared_prepare_v1 bundle is stopped. The
+teacher data is regenerated once, after the candidate in Part 1 is frozen.
+
+**PRs.** PR #58 is split into three stacked PRs into `main`: planner runtime,
+evaluation evidence, ML training. `dev` follows later.
+
 ## Part 1: Freeze a reviewable candidate
 
 - [x] q06: preserve usable wish candidates so all three profiles meet the feasible
