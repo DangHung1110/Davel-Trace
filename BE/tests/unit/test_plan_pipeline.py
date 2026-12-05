@@ -70,24 +70,48 @@ def _waived_plan(ids, **kwargs):
             '_context': {'trip': kwargs.get('trip', {})}}
 
 
-def test_filtered_mandatory_place_cannot_be_certified_as_fulfilled():
+def test_unverified_mandatory_place_is_a_warning_not_a_failed_plan():
+    # User decision 05/12/2026: a must-visit the planner may not schedule (unsafe for
+    # the profile, unverified, unknown) is warned about; the plan itself stays valid.
     pois = [{**p, 'verified': False} if p['poi_id'] == 'beach1' else p for p in POIS]
     prepared = pipeline.prepare(_trip(must_visit=['beach1']), pois, CELLS, fetch_weather=False)
-    assert prepared['trip']['must_visit'] == []  # Never feed unsafe POIs to the solver.
+    assert prepared['trip']['must_visit'] == []  # Never feed unverified POIs to the solver.
+    assert any('chua xac minh' in w for w in prepared['retired_warnings'])
     plan = pipeline.solve_prepared(prepared, builder=lambda **kw: _waived_plan(['rest1'], **kw))
-    assert plan['passed'] is False
-    assert plan['constraint_status']['HCS'] == 0
-    assert plan['scores']['gate'] is False and plan['scores']['excluded'] is True
-    assert any('diem bat buoc' in w for w in plan['warnings'])
-    assert 'beach1' in plan['_context']['trip']['must_visit']
+    assert plan['passed'] is True
     assert prepared['trip']['must_visit'] == []  # Audit does not mutate shared inputs.
 
 
-def test_unresolved_mandatory_name_is_explicitly_incomplete():
+def test_unresolved_mandatory_name_is_a_warning_not_a_failed_plan():
     prepared = pipeline.prepare(_trip(must_visit=['not-a-place']), POIS, CELLS, fetch_weather=False)
+    assert any('not-a-place' in w for w in prepared['retired_warnings'])
     plan = pipeline.solve_prepared(prepared, builder=lambda **kw: _waived_plan(['rest1'], **kw))
-    assert plan['passed'] is False
-    assert any('not-a-place' in w for w in plan['warnings'])
+    assert plan['passed'] is True
+
+
+def test_profile_dropped_must_visit_is_warned_and_plan_stays_valid():
+    raw = _trip(must_visit=['beach1'], profile={'party_type': 'solo', 'pace': 2, 'fitness': 2,
+                                                  'must_avoid': ['beach']})
+    prepared = pipeline.prepare(raw, POIS, CELLS, fetch_weather=False)
+    assert 'beach1' not in prepared['trip']['must_visit']
+    assert 'beach1' not in prepared['allowed_by_id']
+    assert any('bi loai boi ho so' in w for w in prepared['retired_warnings'])
+    plan = pipeline.solve_prepared(prepared, builder=lambda **kw: _waived_plan(['rest1'], **kw))
+    assert plan['passed'] is True
+
+
+def test_traveller_can_insist_on_a_profile_dropped_must_visit():
+    raw = _trip(must_visit=['beach1'], must_visit_override=['beach1'],
+                profile={'party_type': 'solo', 'pace': 2, 'fitness': 2, 'must_avoid': ['beach']})
+    prepared = pipeline.prepare(raw, POIS, CELLS, fetch_weather=False)
+    assert prepared['trip']['must_visit'] == ['beach1']
+    assert 'beach1' in prepared['allowed_by_id']
+    assert any('theo yeu cau du ho so canh bao' in w for w in prepared['retired_warnings'])
+    # Once handed to the solver, leaving it out is a failed plan again (request-first).
+    missing = pipeline.solve_prepared(prepared, builder=lambda **kw: _waived_plan(['rest1'], **kw))
+    assert missing['passed'] is False
+    kept = pipeline.solve_prepared(prepared, builder=lambda **kw: _waived_plan(['beach1'], **kw))
+    assert kept['passed'] is True
 
 
 def test_mandatory_alias_is_judged_as_its_canonical_place():

@@ -136,6 +136,10 @@ def prepare(trip, pois, cells, *, profile_provided=True, fetch_weather=True, nor
     kept_must, dropped_must = [], []
     requested_must, unresolved_must = [], []
     retired_warnings_merged: list[str] = []
+    insisted_warnings: list[str] = []
+    override = {(o or "").strip() for o in trip.get("must_visit_override") or []}
+    override |= {name_to_id[o.lower()] for o in list(override) if o.lower() in name_to_id}
+    drop_detail = {d["poi_id"]: d for d in profile_drops}
     for m in trip.get("must_visit", []):
         key = (m or "").strip()
         pid = key if key in by_id else name_to_id.get(key.lower())
@@ -149,17 +153,29 @@ def prepare(trip, pois, cells, *, profile_provided=True, fetch_weather=True, nor
             unresolved_must.append(key)
         elif pid not in requested_must:
             requested_must.append(pid)
+        insisted = pid is not None and (pid in override or key in override)
         if pid is None:
             dropped_must.append((m, "khong co trong du lieu"))
-        elif pid in dropped_ids:
+        elif pid in dropped_ids and not insisted:
             dropped_must.append((m, "bi loai boi ho so ca nhan"))
-        elif tpl_name and not templates.allows(by_id[pid], tpl_name):
+        elif tpl_name and not templates.allows(by_id[pid], tpl_name) and not insisted:
             dropped_must.append((m, f"khong hop template {tpl_name}"))
         else:
+            if insisted and pid in dropped_ids:
+                # The traveller was warned and keeps it: plan it, say why we warned.
+                allowed_by_id[pid] = by_id[pid]
+                pois = [*pois, by_id[pid]]
+                insisted_warnings.append(
+                    f"giu '{by_id[pid].get('name') or pid}' theo yeu cau du ho so canh bao: "
+                    f"{profile_filter.warning(drop_detail[pid])}")
+            elif insisted and tpl_name and not templates.allows(by_id[pid], tpl_name):
+                insisted_warnings.append(
+                    f"giu '{by_id[pid].get('name') or pid}' theo yeu cau du khong hop template {tpl_name}")
             kept_must.append(pid)
     trip["must_visit"] = kept_must
     retired_warnings = [
-        f"khong dua vao lich '{m}': {why}" for m, why in dropped_must] + retired_warnings_merged
+        f"khong dua vao lich '{m}': {why}" for m, why in dropped_must] + retired_warnings_merged \
+        + insisted_warnings
 
     # A day that starts at the traveller's base (or where a replan resumes) charges
     # its first drive; a base the matrix cannot route from keeps the open tour. A GPS
@@ -233,7 +249,10 @@ def prepare(trip, pois, cells, *, profile_provided=True, fetch_weather=True, nor
                 allowed_by_id=allowed_by_id, cells=cells, profile_drops=profile_drops,
                 tpl_name=tpl_name, retired_warnings=retired_warnings,
                 retrieval=retrieval, ctx=ctx, ranked=ranked, gps_report=gps_report,
-                requested_must_visit=requested_must, unresolved_must_visit=unresolved_must,
+                # Final audit covers only the must-visits handed to the solver: places
+                # dropped by the profile/template, unknown or unverified ones are
+                # warnings, not a failed plan (user decision 05/12/2026).
+                requested_must_visit=list(trip["must_visit"]), unresolved_must_visit=[],
                 profile_provided=profile_provided, fetch_weather=fetch_weather)
 
 
