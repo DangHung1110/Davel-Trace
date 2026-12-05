@@ -92,6 +92,50 @@ class TestOptimizerPool(unittest.TestCase):
     """A pool of DISTINCT POI sets, all inside the 95 % band of the argmax."""
 
     @staticmethod
+    def _result(pid, value, status="optimal"):
+        return {"status": status, "itinerary": {"activities": []},
+                "objective": value, "pool": [{"poi_ids": [pid], "objective": value}]}
+
+    def test_pool_stops_when_remaining_optimum_is_below_band(self):
+        for best, below in ((100, 94), (-100, -106)):
+            with self.subTest(best=best):
+                answers = [self._result("a", best), self._result("b", below)]
+                with mock.patch.object(opt, "optimize", side_effect=answers) as solve:
+                    out = opt._pool_search([], {}, opt.StubTrip(0, 600, None),
+                        k=8, band=.95, budget=20, kwargs={"deterministic_time": 5})
+                self.assertEqual(solve.call_count, 2)
+                self.assertEqual([x["poi_ids"] for x in out["pool"]], [["a"]])
+
+    def test_pool_keeps_searching_without_proof_or_at_band_boundary(self):
+        for value, status in ((94, "feasible-timeout"), (95, "optimal"),
+                              (95 - 1e-10, "optimal")):
+            with self.subTest(value=value, status=status):
+                answers = [self._result("a", 100), self._result("b", value, status),
+                           self._result("c", 96)]
+                with mock.patch.object(opt, "optimize", side_effect=answers) as solve:
+                    out = opt._pool_search([], {}, opt.StubTrip(0, 600, None),
+                        k=3, band=.95, budget=20, kwargs={"deterministic_time": 5})
+                self.assertEqual(solve.call_count, 3)
+                self.assertIn(["c"], [x["poi_ids"] for x in out["pool"]])
+
+    def test_hint_reserves_time_for_a_named_food_group(self):
+        # The optional short stop would leave room for a 30-minute generic meal,
+        # but strand the requested 60-minute seafood stop before the 12:00 deadline.
+        from BE.app.services import objective
+        pois = [opt.StubPOI("museum", 75, 549, 624, 5, category="museum"),
+                opt.StubPOI("short", 20, 644, 720, 10, category="temple"),
+                opt.StubPOI("seafood", 60, 660, 810, .1, restaurant=True, category="restaurant"),
+                opt.StubPOI("generic", 30, 660, 810, 10, restaurant=True, category="restaurant")]
+        travel = {(a.poi_id, b.poi_id): 5 for a in pois for b in pois if a != b}
+        spec = objective.build_spec({'start_time': '07:00', 'end_time': '12:00',
+                                     'meals': True}, w=objective.weights('v2_candidate_e4'))
+        hint = opt._greedy_hint(pois, travel, opt.StubTrip(420, 720, None), {'museum'},
+            required_any=[{'poi_ids': ['seafood'], 'count': 1}], objective=spec)
+        chosen = {pois[node-1].poi_id: start for node, start in hint}
+        self.assertIn('seafood', chosen)
+        self.assertLessEqual(chosen['seafood'] + 60, 720)
+
+    @staticmethod
     def _fixture():
         # Two capped categories x 3 interchangeable POIs each, capacity for one
         # of each. Every combination has the SAME objective, so the pool is

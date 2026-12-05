@@ -335,10 +335,12 @@ def score_plan(plan: dict) -> dict:
     profit = preference per million VND (value-for-money; savings wins
     tight budgets). utility = 0.7 preference/5 + 0.3 route efficiency
     (1 - travel_min/600; experience wins preference-heavy asks).
-    Gate fail (any constraint_status != 1) -> excluded, scores zeroed.
+    The validator's hard-gate verdict owns exclusion; soft statuses do not.
+    Old score-only records without `passed` retain the fail-closed status check.
     """
-    gate = bool(plan.get("constraint_status")) and all(
-        v == 1 for v in plan["constraint_status"].values())
+    gate = (plan["passed"] is True if "passed" in plan else
+            bool(plan.get("constraint_status")) and all(
+                v == 1 for v in plan["constraint_status"].values()))
     if not gate:
         return {"profit": 0.0, "utility": 0.0, "gate": False, "excluded": True}
     pref = float(plan.get("preference", 0.0))
@@ -354,8 +356,13 @@ def _to_trip(trip: dict, pois_by_id: dict | None = None) -> StubTrip:
     place with a matrix row), else the open tour (optimizer T061a). A base behind a
     boat or cable car (the Bà Nà summit hotel) brings its timetable along."""
     origin = trip.get("origin_id") or None
+    profile = trip.get("profile") or {}
     return StubTrip(to_min(trip.get("start_time", "07:00")), deadline(trip), origin,
-                    origin_transfer=_base_transfer(trip, pois_by_id))
+                    origin_transfer=_base_transfer(trip, pois_by_id),
+                    budget_m=float(trip.get("budget") or 0) / 1e6,
+                    travelers=int(trip.get("travelers") or 1),
+                    pace=int(profile.get("pace") or 2),
+                    outdoor_bias=float(profile.get("outdoor_bias") or 0.0))
 
 
 def _base_transfer(trip: dict, pois_by_id: dict | None) -> "transfers_mod.Service | None":
@@ -523,14 +530,16 @@ def _activity_match(acts: list[dict], report: list[dict],
     return out
 
 
-def _activity_warnings(match: list[dict]) -> list[str]:
+def _activity_warnings(match: list[dict], search_incomplete: bool = False) -> list[str]:
     """Assumption-style lines for activities the plan could not honour."""
     lines = []
     for entry in match:
         cats = ", ".join(entry["categories"])
         if entry["status"] == "unmet":
-            lines.append(f"khong xep duoc hoat dong '{entry['activity']}' ({cats}) "
-                         "cung rang buoc cung, da bo yeu cau nay")
+            detail = ('chua tim duoc trong ngan sach tim kiem; chua chung minh vo nghiem'
+                      if search_incomplete else
+                      'trong pool va khung gio dang xet; phuong an nay chua dap ung')
+            lines.append(f"khong xep duoc hoat dong '{entry['activity']}' ({cats}): {detail}")
         elif entry["status"] == "outside_trip_hours":
             lines.append(f"'{entry['activity']}' chi co y nghia trong khung "
                          f"{hhmm(entry['start_between'][0])}-{hhmm(entry['start_between'][1])}, "
@@ -583,7 +592,7 @@ def _cap_candidates(candidates: list[dict], score, must: list[str],
                     wish_groups: list[dict] | None = None,
                     cheap_meals: int = 0,
                     priority_groups: list[list[str]] | None = None,
-                    paid=()) -> list[dict]:
+                    paid=(), trip: dict | None = None) -> list[dict]:
     """Stratified top-K for the solver, in the incoming (rank) order.
 
     Kept: every must_visit, the best POIs of every wish, the `floor` best of every
@@ -596,9 +605,35 @@ def _cap_candidates(candidates: list[dict], score, must: list[str],
     best = sorted(candidates, key=lambda p: (-score(p), p["poi_id"]))
     must_ids = set(must)
     kept = {p["poi_id"] for p in candidates if p["poi_id"] in must_ids}
+    window_cache = {}
+
+    def fits_wish(poi, group, any_hour):
+        if trip is None:
+            return True
+        if poi.get("closed_today"):
+            return False
+        key = poi["poi_id"], any_hour
+        if key not in window_cache:
+            window_cache[key] = poi_to_stub(poi, trip, deadline=deadline(trip), any_hour=any_hour)
+        stub = window_cache[key]
+        lo, hi = to_min(trip.get("start_time", "07:00")), deadline(trip)
+        requested = group.get("start_between")
+        for opening, closing in stub.windows or ((stub.open_min, stub.close_min),):
+            start = max(lo, opening, requested[0] if requested else lo)
+            if (start + stub.visit_min <= min(hi, closing)
+                    and (not requested or start < requested[1])):
+                return True
+        return False
+
     for group in wish_groups or []:
         wanted = set(group.get("poi_ids") or [])
-        kept.update([p["poi_id"] for p in best if p["poi_id"] in wanted][:CANDIDATE_FLOOR_PER_WISH])
+        choices = [p for p in best if p["poi_id"] in wanted]
+        usable = [p for p in choices if fits_wish(p, group, False)]
+        if not usable:
+            # The existing wish ladder can relax sensible hours, never opening hours.
+            usable = [p for p in choices if fits_wish(p, group, True)]
+        kept.update(p["poi_id"] for p in usable[:max(
+            CANDIDATE_FLOOR_PER_WISH, int(group.get("count") or 1))])
     reserved = set()
     for group in priority_groups or []:
         candidate = next((p for p in best if p["poi_id"] in group
@@ -857,11 +892,25 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
             priority_groups.append(eligible)
             if spec.vegetarian_requested:
                 priority_groups.append(vegetarian)
-    capped = _cap_candidates(candidates, _cap_score,
-                             list(trip.get("must_visit") or []), wish_groups=act_groups,
-                             cheap_meals=CANDIDATE_CHEAP_MEALS if ceiling is not None else 0,
-                             priority_groups=priority_groups, paid=paid,
-                             **cap_extra)
+    cap_args = dict(
+        wish_groups=act_groups,
+        cheap_meals=CANDIDATE_CHEAP_MEALS if ceiling is not None else 0,
+        priority_groups=priority_groups,
+        paid=paid,
+        trip=trip,
+    )
+    must_ids = list(trip.get("must_visit") or [])
+    capped = _cap_candidates(candidates, _cap_score, must_ids, **cap_args, **cap_extra)
+    if os.environ.get("DAVEL_LEARNED_FILTER", "").strip():
+        from BE.app.services import learned_filter
+        # Reuse the cap's reserved choices (must-visits, wishes, E4 meal variants,
+        # affordable meals, and category floors) before the model fills the pool.
+        protected = _cap_candidates(candidates, _cap_score, must_ids,
+                                    limit=0, **cap_args)
+        limit = int(cap_limit or MAX_SOLVER_CANDIDATES)
+        capped = learned_filter.select(
+            candidates, trip, ranked, pois_by_id, cells,
+            {p["poi_id"] for p in protected}, limit)
     if len(capped) < len(candidates):
         candidates = capped
         ids = [p["poi_id"] for p in candidates]
@@ -951,39 +1000,60 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
     if max_rung is not None:
         rungs = rungs[:max_rung + 1]
     order_prefs = [tuple(pair) for pair in trip.get("order_prefs") or [] if len(pair) == 2]
+    order_mode = os.environ.get("DAVEL_ORDER_MODE", "hybrid").strip().lower()
+    soft_order_weight = None
+    if order_mode.startswith("soft:"):
+        try:
+            soft_order_weight = float(order_mode.split(":", 1)[1])
+        except ValueError as exc:
+            raise ValueError("DAVEL_ORDER_MODE must be hard, hybrid, soft:30, or soft:100") from exc
+        if soft_order_weight not in (30.0, 100.0):
+            raise ValueError("DAVEL_ORDER_MODE must be hard, hybrid, soft:30, or soft:100")
+    elif order_mode not in {"hard", "hybrid"}:
+        raise ValueError("DAVEL_ORDER_MODE must be hard, hybrid, soft:30, or soft:100")
+    order_fallback = False
+    hybrid_fallback = None
     limits_used = limits
     stubs_used = stubs
     unknown_rungs = 0
+    wish_search_incomplete = False
     wishes_given_up = False
     for rung, (step, limits_try, kind, with_wishes) in enumerate(rungs):
         if with_wishes and wishes_given_up:
             continue
         stubs_try = stubs_by_kind[kind]
-        out = optimize(stubs_try, travel, _to_trip(trip, pois_by_id),
-                       edge_scores=q, workers=workers, must_visit=must,
-                       precedence=order_prefs,
-                       min_stops=limits_try["min_stops"],
-                       max_stops=limits_try["max_stops"],
-                       required_any=limits_try["required_any"],
-                       rest_after_lunch=(limits_try.get("rest_minutes")
-                                         if limits_try.get(
-                                             "rest_after_lunch") else None),
-                       late_end_min=limits_try["late_end_min"],
-                       cafe_cap=cafe_cap, no_consecutive=taste["no_consecutive"],
-                       no_adjacent_food=adjacent_food,
-                       lunch_required=bool(limits_try.get("lunch_required")),
-                       dinner_required=bool(limits_try.get("dinner_required")),
-                       state_bands=state_bands,
-                       state_score=state_scores,
-                       state_cost=state_costs,
-                       category_cap=category_cap,
-                       soft_category_cap=taste["soft_category_cap"],
-                       soft_no_consecutive=taste["soft_no_consecutive"],
-                       diversity_weight=DIVERSITY_WEIGHT_BY_PROFILE.get(prof),
-                       max_fee=_max_fee(trip),
-                       solution_pool=pool_size,
-                       objective=spec,
-                       **solver_opts)
+        solve_args = dict(
+            edge_scores=q, workers=workers, must_visit=must,
+            precedence=order_prefs, soft_precedence=soft_order_weight,
+            min_stops=limits_try["min_stops"], max_stops=limits_try["max_stops"],
+            required_any=limits_try["required_any"],
+            rest_after_lunch=(limits_try.get("rest_minutes")
+                              if limits_try.get("rest_after_lunch") else None),
+            late_end_min=limits_try["late_end_min"], cafe_cap=cafe_cap,
+            no_consecutive=taste["no_consecutive"], no_adjacent_food=adjacent_food,
+            lunch_required=bool(limits_try.get("lunch_required")),
+            dinner_required=bool(limits_try.get("dinner_required")),
+            state_bands=state_bands, state_score=state_scores, state_cost=state_costs,
+            category_cap=category_cap, soft_category_cap=taste["soft_category_cap"],
+            soft_no_consecutive=taste["soft_no_consecutive"],
+            diversity_weight=DIVERSITY_WEIGHT_BY_PROFILE.get(prof),
+            max_fee=_max_fee(trip), solution_pool=pool_size, objective=spec,
+            **solver_opts)
+        # SOFT: the pairs still go to the solver; with soft_precedence set it prices a
+        # reversed pair instead of forbidding it (optimizer skips the hard constraint).
+        out = optimize(stubs_try, travel, _to_trip(trip, pois_by_id), **solve_args)
+        if with_wishes and out.get('status') == 'unknown':
+            wish_search_incomplete = True
+        # HYBRID: remember the first rung that works WITHOUT the asked order, but keep
+        # climbing the ladder with the order first; the order is dropped only when no
+        # rung can keep it (see after the loop).
+        if (out.get("itinerary") is None and order_mode == "hybrid"
+                and order_prefs and hybrid_fallback is None):
+            relaxed = optimize(stubs_try, travel, _to_trip(trip, pois_by_id),
+                               **{**solve_args, "precedence": [],
+                                  "soft_precedence": None})
+            if relaxed.get("itinerary") is not None:
+                hybrid_fallback = (relaxed, step, rung, limits_try, stubs_try)
         if out.get("itinerary") is not None:
             relaxed_step = step
             rung_used = rung
@@ -995,6 +1065,9 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
             if not with_wishes:
                 break
             wishes_given_up, unknown_rungs = True, 0
+    if rung_used is None and hybrid_fallback is not None:
+        out, relaxed_step, rung_used, limits_used, stubs_used = hybrid_fallback
+        order_fallback = True
 
     def _diagnose(base_limits: dict) -> dict | None:
         """Which single HARD rule makes this pool infeasible? (diagnostic only)
@@ -1023,9 +1096,12 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
              {"rest_after_lunch": None, "lunch_required": False}),
             ("PACE_BAND", "khung so diem / nhom loai bat buoc",
              {"min_stops": None, "max_stops": None, "required_any": []}),
-            ("MUST_VISIT", "must_visit", {"must_visit": []}),
+            ("ORDER_PREFS", "thu tu di (order_prefs) khong kip trong khung gio",
+             {"precedence": []}),
         )
         for name, label, override in trials:
+            if name == "ORDER_PREFS" and not order_prefs:
+                continue
             probe = optimize(
                 stubs, travel, _to_trip(trip, pois_by_id), edge_scores=q,
                 workers=workers,
@@ -1034,6 +1110,7 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
                 deterministic_time=(None if deterministic_time is None
                                     else DIAGNOSE_DETERMINISTIC_TIME),
                 must_visit=override.pop("must_visit", must),
+                precedence=override.pop("precedence", order_prefs),
                 min_stops=override.pop("min_stops", base_limits["min_stops"]),
                 max_stops=override.pop("max_stops", base_limits["max_stops"]),
                 required_any=override.pop("required_any",
@@ -1072,6 +1149,66 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
                         cat for cat, n in counts.items()
                         if n > soft_rules.CATEGORY_DAILY_CAP)
                 return culprit
+        # Probe each requested POI independently before the broad legacy probe.
+        for pid in must:
+            probe = optimize(
+                stubs, travel, _to_trip(trip, pois_by_id), edge_scores=q,
+                workers=workers,
+                timeout_s=(DIAGNOSE_TIMEOUT_S if deterministic_time is None
+                           else DIAGNOSE_WALL_GUARD_S),
+                deterministic_time=(None if deterministic_time is None
+                                    else DIAGNOSE_DETERMINISTIC_TIME),
+                must_visit=[other for other in must if other != pid],
+                precedence=order_prefs,
+                min_stops=base_limits["min_stops"],
+                max_stops=base_limits["max_stops"],
+                required_any=base_limits["required_any"],
+                rest_after_lunch=(base_limits.get("rest_minutes")
+                                  if base_limits.get("rest_after_lunch") else None),
+                late_end_min=base_limits["late_end_min"], cafe_cap=cafe_cap,
+                no_consecutive=taste["no_consecutive"],
+                no_adjacent_food=adjacent_food,
+                lunch_required=bool(base_limits.get("lunch_required")),
+                dinner_required=bool(base_limits.get("dinner_required")),
+                state_bands=state_bands, state_score=state_scores,
+                state_cost=state_costs, category_cap=category_cap,
+                soft_category_cap=taste["soft_category_cap"],
+                soft_no_consecutive=taste["soft_no_consecutive"],
+                max_fee=_max_fee(trip), objective=spec)
+            if probe.get("itinerary") is not None:
+                poi = pois_by_id.get(pid) or {}
+                poi_name = poi.get("name_vi") or poi.get("name") or pid
+                return {"rule": "MUST_VISIT",
+                        "label": f"diem bat buoc {poi_name} ({pid}) lam vo nghiem",
+                        "poi_id": pid, "poi_name": poi_name}
+        # Keep the generic diagnosis only if the full relaxation works but no
+        # individual POI relaxation did.
+        if must:
+            probe = optimize(
+                stubs, travel, _to_trip(trip, pois_by_id), edge_scores=q,
+                workers=workers,
+                timeout_s=(DIAGNOSE_TIMEOUT_S if deterministic_time is None
+                           else DIAGNOSE_WALL_GUARD_S),
+                deterministic_time=(None if deterministic_time is None
+                                    else DIAGNOSE_DETERMINISTIC_TIME),
+                must_visit=[], precedence=order_prefs,
+                min_stops=base_limits["min_stops"],
+                max_stops=base_limits["max_stops"],
+                required_any=base_limits["required_any"],
+                rest_after_lunch=(base_limits.get("rest_minutes")
+                                  if base_limits.get("rest_after_lunch") else None),
+                late_end_min=base_limits["late_end_min"], cafe_cap=cafe_cap,
+                no_consecutive=taste["no_consecutive"],
+                no_adjacent_food=adjacent_food,
+                lunch_required=bool(base_limits.get("lunch_required")),
+                dinner_required=bool(base_limits.get("dinner_required")),
+                state_bands=state_bands, state_score=state_scores,
+                state_cost=state_costs, category_cap=category_cap,
+                soft_category_cap=taste["soft_category_cap"],
+                soft_no_consecutive=taste["soft_no_consecutive"],
+                max_fee=_max_fee(trip), objective=spec)
+            if probe.get("itinerary") is not None:
+                return {"rule": "MUST_VISIT", "label": "must_visit"}
         return None
 
     acts = (out.get("itinerary") or {}).get("activities", [])
@@ -1086,7 +1223,8 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
         return _day_features(day, stubs_used, travel, trip, spec, q, state_bands,
                              state_scores, state_costs, limits_used)[1]
 
-    acts = _polished(acts, stubs_used, travel, trip, limits_used, order_prefs + keep_order,
+    polish_order = ([] if soft_order_weight is not None else order_prefs) + keep_order
+    acts = _polished(acts, stubs_used, travel, trip, limits_used, polish_order,
                      pois_by_id, cells, ctx,
                      j_of=_day_j if spec is not None and out.get("itinerary") is not None
                      else None)
@@ -1107,6 +1245,10 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
     if rung_used is not None:
         plan["_rung"] = rung_used
     extra = list(date_warnings)
+    if order_fallback:
+        names = [f"{pois_by_id.get(a, {}).get('name') or a} truoc "
+                 f"{pois_by_id.get(b, {}).get('name') or b}" for a, b in order_prefs]
+        extra.append("da thu lai lich sau khi noi long thu tu yeu cau: " + "; ".join(names))
     if acts and stubs_used is short_stubs:
         extra.append("rut ngan thoi gian o cac diem da chon de kip trong khung gio: "
                      + ", ".join(str(pois_by_id[m].get("name")) for m in must))
@@ -1143,7 +1285,7 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
                     f"khong xep duoc lich: {culprit['label']} lam vo nghiem "
                     "(khong tu noi long)"))
     plan["activity_match"] = _activity_match(acts, act_report, pois_by_id)
-    warnings = _activity_warnings(plan["activity_match"])
+    warnings = _activity_warnings(plan["activity_match"], wish_search_incomplete)
     if warnings:
         plan["warnings"] = list(plan.get("warnings") or []) + warnings
     if gone:   # named places no boat or cable car reaches today (warned): a trip of
@@ -1161,7 +1303,7 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
                            (spec.w.get("polish_pool_plans") is True or
                             os.environ.get("DAVEL_OBJECTIVE_POLISH_POOL_PLANS") == "1"))
             shown = (_polished(raw, stubs_used, travel, trip, limits_used,
-                               order_prefs + order, pois_by_id, cells, ctx,
+                               polish_order + order, pois_by_id, cells, ctx,
                                j_of=_day_j) if pool_polish else raw)
             member_out = {**out, "itinerary": {"activities": raw},
                           "objective": item["objective"]}
@@ -1180,6 +1322,9 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
             member["profile"] = profile
             member["activity_match"] = _activity_match(
                 shown, act_report, pois_by_id)
+            member_warnings = _activity_warnings(member['activity_match'], wish_search_incomplete)
+            if member_warnings:
+                member.setdefault('warnings', []).extend(member_warnings)
             member["_objective"] = float(item.get("objective") or 0.0)
             built.append(member)
         plan["_pool_plans"] = built
