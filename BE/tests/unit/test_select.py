@@ -9,6 +9,7 @@ import math
 import os
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 
@@ -72,6 +73,7 @@ class TestEvaluatePlan(unittest.TestCase):
             {"itinerary_id": "it-x", "activities": []}))
 
 
+@patch.object(select_mod, "_save_acceptance", new=lambda *args: {})
 class TestSelectUsesRealGate(unittest.TestCase):
     def setUp(self):
         select_mod.reset_store()
