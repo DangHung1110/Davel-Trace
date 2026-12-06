@@ -38,7 +38,7 @@ def test_groq_endpoint_model_json_mode_and_readiness_ignore_stale_gemini_setting
 
 
 def test_missing_groq_key_fails_before_transport():
-    config = Settings(llm_provider="groq", _env_file=None)
+    config = Settings(llm_provider="groq", groq_api_key="", _env_file=None)
     assert provider_metadata(config)["configured"] is False
     with pytest.raises(LLMError) as error:
         complete_json("JSON", transport=lambda *args: pytest.fail("must not call provider"), settings=config)
