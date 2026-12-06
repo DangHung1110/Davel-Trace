@@ -670,7 +670,8 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
                deterministic_time: float | None = None,
                distinct_from: list[frozenset[str]] | None = None,
                max_rung: int | None = None,
-               diagnose: bool = True) -> dict:
+               diagnose: bool = True,
+               pool_wall_cap_s: float = 0.0) -> dict:
     """One profile -> one real plan dict (POST /v1/itinerary and the eval).
 
     Adapts the ranked candidate POIs, runs the optimizer as an OPEN tour, validates and
@@ -697,6 +698,7 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
     - `pool_size` > 1 asks for a solution pool; every member is built into a full plan
       and attached privately as `_pool_plans` (the router's diverse mode picks from it).
     - `timeout_s` / `deterministic_time` / `workers` go to CP-SAT.
+    - `pool_wall_cap_s`: API enumeration guard; 0 keeps offline work budgets unchanged.
     - `distinct_from` (router refill): every returned day keeps POI-set Jaccard <=
       `pool.MAX_PAIRWISE_JACCARD` to these sets, a HARD constraint. `max_rung` caps the
       ladder at the rung the replaced plan used (private `_rung`), so an alternative never
@@ -978,7 +980,7 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
     out: dict = {"itinerary": None, "reason": "khong co ung vien"}
     relaxed_step = 0
     rung_used = None
-    solver_opts = {}
+    solver_opts = {"pool_wall_cap_s": float(pool_wall_cap_s)}
     if timeout_s is not None:
         solver_opts["timeout_s"] = float(timeout_s)
     if deterministic_time is not None:

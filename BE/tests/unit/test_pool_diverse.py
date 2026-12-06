@@ -118,6 +118,46 @@ class TestOptimizerPool(unittest.TestCase):
                 self.assertEqual(solve.call_count, 3)
                 self.assertIn(["c"], [x["poi_ids"] for x in out["pool"]])
 
+    def test_work_pool_wall_cap_stops_before_next_member(self):
+        with mock.patch.object(opt, "optimize", return_value=self._result("a", 100)) as solver, \
+                mock.patch.object(opt.time, "monotonic", side_effect=[0, 25, 25]):
+            out = opt._pool_search([], {}, opt.StubTrip(0, 600, None),
+                k=8, band=.95, budget=20, wall_cap_s=25,
+                kwargs={"deterministic_time": 5, "timeout_s": 30})
+        self.assertEqual(solver.call_count, 1)
+        self.assertEqual(out["pool_stats"]["attempts"], 0)
+
+    def test_work_pool_clamps_in_flight_timeout_without_rounding_up(self):
+        for per_solve, expected in ((30, .25), (.1, .1)):
+            with self.subTest(per_solve=per_solve), \
+                    mock.patch.object(opt, "optimize", side_effect=[
+                        self._result("a", 100), self._result("b", 99)]) as solver, \
+                    mock.patch.object(opt.time, "monotonic", side_effect=[0, 24.75, 25, 25]):
+                opt._pool_search([], {}, opt.StubTrip(0, 600, None),
+                    k=8, band=.95, budget=20, wall_cap_s=25,
+                    kwargs={"deterministic_time": 5, "timeout_s": per_solve})
+            self.assertEqual(solver.call_count, 2)
+            self.assertEqual(solver.call_args.kwargs["timeout_s"], expected)
+            self.assertEqual(solver.call_args.kwargs["deterministic_time"],
+                             opt.POOL_STEP_DETERMINISTIC_TIME)
+
+    def test_offline_work_pool_ignores_api_env_wall_cap(self):
+        with mock.patch.dict(os.environ, {"DAVEL_POOL_ENUM_WALL_S": "1"}), \
+                mock.patch.object(opt, "optimize", side_effect=[
+                    self._result("a", 100), self._result("b", 99)]) as solver, \
+                mock.patch.object(opt.time, "monotonic", side_effect=[0, 1000, 1000]):
+            opt._pool_search([], {}, opt.StubTrip(0, 600, None),
+                k=2, band=.95, budget=20,
+                kwargs={"deterministic_time": 5, "timeout_s": 60})
+        self.assertEqual(solver.call_count, 2)
+        self.assertEqual(solver.call_args.kwargs["timeout_s"], 60)
+
+    def test_optimizer_passes_explicit_cap_to_enumeration(self):
+        with mock.patch.object(opt, "_pool_search", return_value={}) as search:
+            opt.optimize([], {}, opt.StubTrip(0, 600, None),
+                         solution_pool=8, pool_wall_cap_s=25)
+        self.assertEqual(search.call_args.kwargs["wall_cap_s"], 25)
+
     def test_hint_reserves_time_for_a_named_food_group(self):
         # The optional short stop would leave room for a 30-minute generic meal,
         # but strand the requested 60-minute seafood stop before the 12:00 deadline.
@@ -193,8 +233,13 @@ class TestBuildPlanPool(unittest.TestCase):
         trip = {"trip_id": "t", "budget": 3000000, "start_time": "08:00",
                 "end_time": "18:00", "must_visit": [], "avoid": [],
                 "profile": {"party_type": "solo", "pace": 2}}
-        plan = build_plan("balanced", trip, ranked, by_id, cells, template="",
-                          pool_size=3)
+        from BE.app.services import profiles
+        with mock.patch.object(profiles, "optimize", wraps=opt.optimize) as solver:
+            plan = build_plan("balanced", trip, ranked, by_id, cells, template="",
+                              pool_size=3, pool_wall_cap_s=25)
+        self.assertTrue(solver.call_args_list)
+        self.assertTrue(all(c.kwargs["pool_wall_cap_s"] == 25
+                            for c in solver.call_args_list))
         members = plan["_pool_plans"]
         self.assertGreaterEqual(len(members), 1)
         self.assertEqual(plan["solution_pool"]["requested"], 3)
