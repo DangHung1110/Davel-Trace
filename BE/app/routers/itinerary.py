@@ -101,8 +101,9 @@ class ItineraryIn(BaseModel):
 # are with those settings).
 PLAN_WORKERS = 1
 PLAN_DETERMINISTIC_TIME = 5.0
-# Only a last guard for an overloaded machine; it should never be what stops a solve.
-PLAN_WALL_LIMIT_S = 60.0
+# API wall guards; offline callers retain their own deterministic budgets.
+PLAN_WALL_LIMIT_S = float(os.environ.get("DAVEL_PLAN_WALL_S") or 30.0)
+POOL_ENUM_WALL_CAP_S = float(os.environ.get("DAVEL_POOL_ENUM_WALL_S") or 25.0)
 
 
 from BE.app.services.plan_pipeline import _place_id, is_gps, _origin_id, _gps_report
@@ -180,6 +181,7 @@ def itinerary(body: ItineraryIn, diverse: bool = False):
                   deterministic_time: float = PLAN_DETERMINISTIC_TIME, **extra) -> dict:
         plan = plan_pipeline.solve_prepared(prepared, profile_name, pool_size=pool_size,
             workers=PLAN_WORKERS, timeout_s=PLAN_WALL_LIMIT_S,
+            pool_wall_cap_s=POOL_ENUM_WALL_CAP_S,
             deterministic_time=deterministic_time, builder=build_plan, **extra)
         plan["profile"] = profile_name
         return plan

@@ -121,7 +121,12 @@ def main():
                     code, body = request(base, '/v1/itinerary' + ('?diverse=true' if mode == 'diverse' else ''),
                         {'trip': {**case['trip'], 'profile': case.get('profile') or {}}})
                     prior = next((r for r in rows if r['arm'] == 'v1' and r['mode'] == mode and r['id'] == rid), None)
-                    schema_ok = prior is None or schema_equal(signature(prior['body']), signature(body))
+                    # `solution_pool` is optional: main omits it when one plan is returned
+                    # (request-first may return fewer complete options), so it is not a
+                    # contract difference between arms.
+                    strip = lambda b: {k: v for k, v in b.items() if k != 'solution_pool'}
+                    schema_ok = prior is None or schema_equal(signature(strip(prior['body'])),
+                                                              signature(strip(body)))
                     row = {'arm': arm, 'mode': mode, 'id': rid, 'http': code,
                         'elapsed_s': round(time.perf_counter()-started, 4), 'schema_equal_v1': schema_ok,
                         'gate_pass': bool(body.get('plans')) and all(p.get('passed') is True for p in body.get('plans', [])),

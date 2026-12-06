@@ -1554,7 +1554,8 @@ def optimize(pois: list[StubPOI], travel: dict[tuple[str, str], int],
              deterministic_time: float | None = None,
              not_first: set[str] | None = None,
              max_fee: int | None = None,
-             objective: "objective_mod.Spec | None" = None) -> dict:
+             objective: "objective_mod.Spec | None" = None,
+             pool_wall_cap_s: float = 0.0) -> dict:
     """The best day over `pois` (see the module docstring for the model).
 
     edge_scores[(a, b)]: bonus when transition a->b is used.
@@ -1616,6 +1617,8 @@ def optimize(pois: list[StubPOI], travel: dict[tuple[str, str], int],
     solution_pool/pool_band/pool_timeout_s: enumerate up to `solution_pool` DISTINCT POI
     sets with objective >= `pool_band` * best, inside the enumeration budget. The result
     then carries `pool` [{activities, objective, poi_ids}] + `pool_stats`.
+    pool_wall_cap_s: wall guard for the enumeration AFTER the first argmax, including
+    the member in flight. 0 = off, so offline work budgets stay wall-independent.
     forbidden_sets: pool-internal (`_pool_search`), one nogood per POI set already taken.
     distinct_from/distinct_ceiling: cross-option guarantee (router refill). The POI set A
     must keep Jaccard(A, S) <= `distinct_ceiling` for every S, i.e.
@@ -1629,7 +1632,7 @@ def optimize(pois: list[StubPOI], travel: dict[tuple[str, str], int],
         # before building anything, so the single-plan path stays untouched.
         return _pool_search(
             pois, travel, trip, k=int(solution_pool), band=float(pool_band),
-            budget=pool_timeout_s,
+            budget=pool_timeout_s, wall_cap_s=pool_wall_cap_s,
             kwargs=dict(timeout_s=timeout_s,
                         edge_scores=edge_scores, precedence=precedence,
                         soft_precedence=soft_precedence,
@@ -2229,7 +2232,7 @@ def optimize(pois: list[StubPOI], travel: dict[tuple[str, str], int],
 
 def _pool_search(pois: list[StubPOI], travel: dict, trip: StubTrip,
                  k: int, band: float, budget: float | None,
-                 kwargs: dict) -> dict:
+                 kwargs: dict, wall_cap_s: float = 0.0) -> dict:
     """Distinct-solution pool: argmax + banded nogood re-solves.
 
     Why not `enumerate_all_solutions`: it must run objective-free and
@@ -2266,7 +2269,11 @@ def _pool_search(pois: list[StubPOI], travel: dict, trip: StubTrip,
     t0 = time.monotonic()
     attempts = 0
     while len(sets) < int(k):
-        left = allowed - (time.monotonic() - t0)
+        elapsed = time.monotonic() - t0
+        left = allowed - elapsed
+        wall_left = wall_cap_s - elapsed
+        if wall_cap_s > 0 and wall_left <= 0:
+            break
         if left <= 0.2 and not by_work:
             break
         attempts += 1
@@ -2274,6 +2281,10 @@ def _pool_search(pois: list[StubPOI], travel: dict, trip: StubTrip,
         # `base` still stands behind each member.
         step = ({"deterministic_time": POOL_STEP_DETERMINISTIC_TIME} if by_work
                 else {"timeout_s": max(0.5, min(POOL_STEP_TIMEOUT_S, left))})
+        if wall_cap_s > 0:
+            # Never round up beyond the remaining enumeration or per-solve guard.
+            step["timeout_s"] = min(float(base.get("timeout_s", TIMEOUT_S)), wall_left,
+                                    float(step.get("timeout_s", wall_left)))
         out = optimize(pois, travel, trip, **{**base, **step, "forbidden_sets": sets})
         member = (out.get("pool") or [None])[0]
         if out.get("itinerary") is None or not member:
