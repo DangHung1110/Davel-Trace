@@ -120,6 +120,7 @@ def solve(rec: dict) -> dict:
                              ("total_cost", "total_km", "total_min", "travel_min", "preference")}}
     return {"id": rec["id"], "config": _G["config"], "trip": trip, "teacher": rec["solution"],
             "teacher_elapsed": rec["elapsed_s"], "solution": acts, "gate": rep,
+            "warnings": prepared["retired_warnings"] + list(plan.get("warnings") or []),
             "features": features, "stops": len(acts),
             "restaurants": sum(1 for row in acts
                                if _G["soft_rules"].poi_category(by_id.get(row[0])) == "restaurant"),

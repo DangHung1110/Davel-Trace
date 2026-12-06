@@ -78,7 +78,15 @@ def test_fewer_full_options_are_allowed_when_diversity_is_exhausted():
     assert report['exhausted']
 
 
-def test_teacher_and_evaluator_audit_original_mandatory_intent():
+@pytest.mark.parametrize('case,valid,warning', [
+    ('unverified', True, 'chua xac minh'),
+    ('unknown', True, 'khong co trong du lieu'),
+    ('profile', True, 'bi loai boi ho so'),
+    ('template', True, 'khong hop template'),
+    ('required', False, 'diem bat buoc'),
+    ('override', False, 'theo yeu cau du ho so canh bao'),
+])
+def test_teacher_and_evaluator_audit_original_mandatory_intent(case, valid, warning):
     # The teacher generator and the evaluator ship in later PRs of this stack.
     pytest.importorskip("BE.ml.objective.gen_teacher_data_v4")
     pytest.importorskip("reports.objective_v1.scripts.eval_objective")
@@ -89,7 +97,18 @@ def test_teacher_and_evaluator_audit_original_mandatory_intent():
     from BE.tests.unit.test_plan_pipeline import _waived_plan
 
     raw = _trip('09:00', '10:00', must_visit=['beach1'])
-    pois = [{**p, 'verified': False} if p['poi_id'] == 'beach1' else p for p in POIS]
+    pois = [{**p, 'verified': False} if case == 'unverified' and p['poi_id'] == 'beach1'
+            else p for p in POIS]
+    if case == 'unknown':
+        raw['must_visit'] = ['not-a-place']
+    elif case in ('profile', 'override'):
+        raw['profile']['must_avoid'] = ['beach']
+        if case == 'override':
+            raw['must_visit_override'] = ['beach1']
+    elif case == 'template':
+        raw['must_visit'] = ['bar1']
+        raw['profile']['party_type'] = 'family'
+    required = [] if valid else ['beach1']
     by_id = {p['poi_id']: p for p in pois}
     builder = lambda **kw: _waived_plan(['lm1'], **kw)
     sample = {'trip': raw, 'profile': raw['profile'], 'origin': 'unit',
@@ -103,13 +122,16 @@ def test_teacher_and_evaluator_audit_original_mandatory_intent():
          patch.object(teacher, 'worker_rss_mb', return_value=0):
         row = teacher.solve_one(0, 1)
     assert 'error' not in row, row
-    assert row['gate']['passed'] is False
-    assert row['request_complete'] is False
-    assert row['prepared_trip']['must_visit'] == []
+    assert row['gate']['passed'] is valid
+    assert row['request_complete'] is valid
+    assert row['prepared_trip']['must_visit'] == required
+    assert row['trip']['must_visit'] == raw['must_visit']  # Keep original request provenance.
+    assert any(warning in w for w in row['warnings'])
     with patch.dict(evaluator._G, {'pois': pois, 'by_id': by_id, 'cells': CELLS,
              'profiles': profiles, 'gate': gate, 'soft_rules': soft_rules, 'config': 'v1'}, clear=True), \
          patch.object(profiles, 'build_plan', side_effect=builder):
         row = evaluator.solve({'id': 'unit', 'trip': raw, 'profile': raw['profile'],
                                'solution': [], 'elapsed_s': 0, 'det_time': .1})
-    assert row['gate']['passed'] is False
-    assert row['trip']['must_visit'] == ['beach1']
+    assert row['gate']['passed'] is valid
+    assert row['trip']['must_visit'] == required
+    assert any(warning in w for w in row['warnings'])

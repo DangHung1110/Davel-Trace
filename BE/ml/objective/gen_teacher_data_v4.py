@@ -329,6 +329,7 @@ def solve_one(idx: int, base_seed: int) -> dict:
         plan = plan_pipeline.solve_prepared(prepared, profile_name, builder=capture_day, workers=1,
             timeout_s=_G["wall"], deterministic_time=_G["det"])
         trip = prepared["trip"]
+        warnings = prepared["retired_warnings"] + list(plan.get("warnings") or [])
         acts = plan.get("activities") or []
         ctx = plan.get("_context") or {}
         final = next((c["status"] for c in reversed(calls)
@@ -366,7 +367,7 @@ def solve_one(idx: int, base_seed: int) -> dict:
             "solver_candidate_cap": _G["planner"]["solver_candidate_cap"],
             "solver_candidates_used": len(ctx.get("pois") or []),
             "trip": s["trip"], "profile": s["profile"],
-            "prepared_trip": trip, "warnings": list(plan.get("warnings") or []),
+            "prepared_trip": trip, "warnings": warnings,
             "activity_match": list(plan.get('activity_match') or []),
             "request_complete": pool_svc.request_complete(plan),
             "coverage_bucket": s["coverage_bucket"], "conflict_tags": s["conflict_tags"],
@@ -379,7 +380,7 @@ def solve_one(idx: int, base_seed: int) -> dict:
             "solution": [[a["poi_id"], a.get("start"), a.get("end")] for a in acts],
             "total_cost": plan.get("total_cost"),
             "infeasible_by": (plan.get("infeasible_by") or {}).get("rule"),
-            "n_warnings": len(plan.get("warnings") or []),
+            "n_warnings": len(warnings),
             "solver_calls": list(calls),
             "final_status": final if acts else None,
             "infeasible_reason": ((plan.get("infeasible_by") or {}).get("label")
