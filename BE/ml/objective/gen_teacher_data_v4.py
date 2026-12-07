@@ -149,12 +149,12 @@ def init_worker(repo: str, snapshot: str, det: float, wall: float, profile: str,
     except Exception:
         rev = None
     rev = rev or repo_rev or None
-    from BE.app.services.plan_pipeline import source_fingerprint
+    from BE.app.services.plan_pipeline import PIPELINE_VERSION, source_fingerprint
     from BE.app.services import scorer
     transition_backend = scorer.describe()["backend"]
     planner = {"pipeline_sha256": source_fingerprint(repo), "transition_backend": transition_backend, "rev": rev, "objective_version": objective_version,
                "objective_sha256": objective_sha256, "repo_rev": repo_rev,
-               "pipeline_version": "shared_prepare_v1", "weather_policy": "fixed_prior_30c_zero_rain",
+               "pipeline_version": PIPELINE_VERSION, "pool_wall_cap_s": 0.0, "weather_policy": "fixed_prior_30c_zero_rain",
                "order_mode": "hybrid", "det_time": det, "wall_time_s": wall,
                "solver_candidate_cap": solver_candidate_cap, "profile_policy": profile}
     _G.update(planner=planner)
@@ -327,7 +327,7 @@ def solve_one(idx: int, base_seed: int) -> dict:
                 "solution": [[a["poi_id"], a.get("start"), a.get("end")] for a in day_plan.get("activities") or []]})
             return day_plan
         plan = plan_pipeline.solve_prepared(prepared, profile_name, builder=capture_day, workers=1,
-            timeout_s=_G["wall"], deterministic_time=_G["det"])
+            timeout_s=_G["wall"], deterministic_time=_G["det"], pool_wall_cap_s=0.0)
         trip = prepared["trip"]
         warnings = prepared["retired_warnings"] + list(plan.get("warnings") or [])
         acts = plan.get("activities") or []
@@ -544,7 +544,7 @@ def main(argv=None) -> int:
     workers = args.workers or min(2, max(1, (os.cpu_count() or 2) - 1))
     if not 1 <= workers <= 2:
         ap.error("--workers must be 1 or 2")
-    from BE.app.services.plan_pipeline import source_fingerprint
+    from BE.app.services.plan_pipeline import PIPELINE_VERSION, source_fingerprint
     source_sha = source_fingerprint(repo)
     from BE.app.services import scorer
     if not scorer._ensure_model(os.path.join(repo, "BE/ml/patm/model.txt")):
@@ -557,7 +557,9 @@ def main(argv=None) -> int:
                 old = json.loads(line)
                 provenance = old.get("planner") or {}
                 if (provenance.get("pipeline_sha256") != source_sha
-                        or provenance.get("pipeline_version") != "shared_prepare_v1"
+                        or provenance.get("pipeline_version") != PIPELINE_VERSION
+                        or provenance.get("pool_wall_cap_s") != 0.0
+                        or old.get("objective_version") != objective["version"]
                         or provenance.get("weather_policy") != "fixed_prior_30c_zero_rain"
                         or provenance.get("order_mode") != "hybrid"
                         or provenance.get("profile_policy") != args.profile
@@ -581,6 +583,16 @@ def main(argv=None) -> int:
     tag = args.tag or f"{socket.gethostname()}-{os.getpid()}-{int(time.time())}"
     out_path = os.path.join(out_dir, f"teacher_{tag}.jsonl")
     prog_path = os.path.join(out_dir, f"progress_{tag}.json")
+    manifest = {"gen": GEN_VERSION, "pipeline_version": PIPELINE_VERSION,
+                "pipeline_sha256": source_sha, "objective_version": objective["version"],
+                "objective_sha256": objective_sha256, "repo_rev": repo_rev,
+                "pool_wall_cap_s": 0.0, "det_time": args.det, "wall_time_s": args.wall,
+                "order_mode": "hybrid", "weather_policy": "fixed_prior_30c_zero_rain",
+                "profile_policy": args.profile, "seed": args.seed, "start": args.start,
+                "count": args.count, "shard": args.shard, "workers": workers,
+                "bucket_percent": {"gold_variant": 35, "conflict": 25, "multiday": 15, "random": 25}}
+    with open(os.path.join(out_dir, f"manifest_{tag}.json"), "w", encoding="utf-8") as stream:
+        json.dump(manifest, stream, ensure_ascii=False, indent=2)
     print(f"[gen] {len(todo)} bài cần làm (bỏ qua {args.count - len(todo)} đã có), "
           f"{workers} worker, phân phối gold=35% / conflict=25% / multi-day=15% / random=25%, "
           f"objective={objective['version']} sha256={objective_sha256}, ghi {out_path}", flush=True)

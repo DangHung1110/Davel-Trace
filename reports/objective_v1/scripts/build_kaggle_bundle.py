@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -23,8 +24,26 @@ def repo_revision() -> str:
     return result.stdout.strip() or "unknown"
 
 
-def notebook(smoke: list[dict]) -> dict:
-    baseline = {r["id"]: {k: r.get(k) for k in ("solver_status", "objective_j")} for r in smoke}
+def bundle_contract() -> dict:
+    sys.path.insert(0, str(ROOT))
+    from BE.app.services.plan_pipeline import PIPELINE_VERSION, source_fingerprint
+    weights = ROOT / "BE/app/services/objective_weights/v2_candidate_e4.json"
+    return {"pipeline_sha256": source_fingerprint(ROOT), "pipeline_version": PIPELINE_VERSION,
+            "objective_version": json.loads(weights.read_bytes())["version"],
+            "objective_sha256": hashlib.sha256(weights.read_bytes()).hexdigest(),
+            "pool_wall_cap_s": 0.0, "repo_rev": repo_revision()}
+
+
+def contract_check(contract: dict) -> str:
+    return ("# This notebook is tied to the newly published E4 bundle.\n"
+            "EXPECTED_BUNDLE = " + repr(contract) + "\n"
+            "assert json.loads((bundle_repo / 'bundle_manifest.json').read_text()) == EXPECTED_BUNDLE, 'Wrong code bundle version'\n"
+            "assert expected_source == EXPECTED_BUNDLE['pipeline_sha256'], 'Bundle source was modified'\n"
+            "assert expected_objective == EXPECTED_BUNDLE['objective_sha256'], 'Bundle objective was modified'\n")
+
+
+def notebook(smoke: list[dict], contract: dict | None = None) -> dict:
+    contract = contract or bundle_contract()
     def code(source):
         return {"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [], "source": source.splitlines(True)}
     setup = """from pathlib import Path
@@ -81,21 +100,30 @@ print({'bundle_kind': kind, 'bundle_path': str(bundle_path)})
 os.chdir(WORK)
 print({'CPU': os.cpu_count(), 'GPU': os.environ.get('CUDA_VISIBLE_DEVICES'), 'workers': WORKERS, 'dry_run': DRY_RUN})
 """
-    setup += 'LOCAL_SMOKE = json.loads(' + repr(json.dumps(baseline, ensure_ascii=False)) + ')\n'
+    setup += 'LOCAL_SMOKE = None  # optional local reference; timeout solutions may differ\n'
+    setup += 'OBJECTIVE = \"BE/app/services/objective_weights/v2_candidate_e4.json\"\n'
+    setup += 'bundle_repo = WORK\nsys.path.insert(0, str(WORK))\nimport hashlib\nfrom BE.app.services.plan_pipeline import source_fingerprint\nexpected_source = source_fingerprint(WORK)\nexpected_objective = hashlib.sha256((WORK / OBJECTIVE).read_bytes()).hexdigest()\n'
+    setup += contract_check(contract)
     setup += 'REPO_REV = ' + repr(repo_revision()) + '\n'
     smoke_code = """smoke_dir = Path('/kaggle/working/shared_pipeline_smoke')
-for rid in LOCAL_SMOKE:
+smoke_ids = LOCAL_SMOKE or dict.fromkeys(['gv4-300000', 'gv4-300035', 'gv4-300060', 'gv4-300075', 'gv4-300076'])
+for rid in smoke_ids:
     idx = int(rid.rsplit('-', 1)[1])
-    subprocess.run([sys.executable, 'BE/ml/objective/gen_teacher_data_v4.py', '--repo', str(WORK), '--repo-rev', REPO_REV, '--out', str(smoke_dir), '--start', str(idx), '--count', '1', '--workers', str(WORKERS), '--seed', str(SEED), '--profile', 'mixed', '--tag', 'smoke'], check=True)
+    subprocess.run([sys.executable, 'BE/ml/objective/gen_teacher_data_v4.py', '--repo', str(WORK), '--repo-rev', REPO_REV, '--objective', OBJECTIVE, '--out', str(smoke_dir), '--start', str(idx), '--count', '1', '--workers', str(WORKERS), '--seed', str(SEED), '--profile', 'mixed', '--tag', 'smoke'], check=True)
 rows = [json.loads(line) for path in smoke_dir.glob('teacher_*.jsonl') for line in path.read_text().splitlines() if line.strip()]
-assert len({r['id'] for r in rows}) == len(LOCAL_SMOKE)
+assert len({r['id'] for r in rows}) == len(smoke_ids)
 assert all('error' not in r for r in rows), 'Smoke errors; stop before full generation'
 assert all((r.get('planner') or {}).get('transition_backend') == 'model' for r in rows), 'PATM model must load'
-drift = [{'id': r['id'], 'local': LOCAL_SMOKE[r['id']], 'kaggle_status': r.get('solver_status'), 'kaggle_j': r.get('objective_j')} for r in rows if r.get('solver_status') != LOCAL_SMOKE[r['id']].get('solver_status') or (r.get('objective_j') is not None and LOCAL_SMOKE[r['id']].get('objective_j') is not None and abs(r['objective_j']-LOCAL_SMOKE[r['id']]['objective_j']) > 1e-6)]
+drift = [{'id': r['id'], 'local': LOCAL_SMOKE[r['id']], 'kaggle_status': r.get('solver_status'), 'kaggle_j': r.get('objective_j')} for r in rows if LOCAL_SMOKE and (r.get('solver_status') != LOCAL_SMOKE[r['id']].get('solver_status') or (r.get('objective_j') is not None and LOCAL_SMOKE[r['id']].get('objective_j') is not None and abs(r['objective_j']-LOCAL_SMOKE[r['id']]['objective_j']) > 1e-6))]
+for row in rows:
+    assert row['objective_version'] == EXPECTED_BUNDLE['objective_version']
+    assert row['objective_sha256'] == expected_objective
+    assert row['planner']['pipeline_sha256'] == expected_source
+    assert row['planner']['pool_wall_cap_s'] == 0.0
 print({'smoke_count': len(rows), 'planned': sum(bool(r.get('solution')) for r in rows), 'drift': drift})
 """
     run = """if not DRY_RUN:
-    subprocess.run([sys.executable, 'BE/ml/objective/gen_teacher_data_v4.py', '--repo', str(WORK), '--repo-rev', REPO_REV, '--out', str(OUT_DIR), '--start', str(START), '--count', str(N_REQUESTS), '--workers', str(WORKERS), '--seed', str(SEED), '--profile', 'mixed', '--shard', f'{SHARD_I}/{SHARD_N}', '--max-seconds', '39600'], check=True)
+    subprocess.run([sys.executable, 'BE/ml/objective/gen_teacher_data_v4.py', '--repo', str(WORK), '--repo-rev', REPO_REV, '--objective', OBJECTIVE, '--out', str(OUT_DIR), '--start', str(START), '--count', str(N_REQUESTS), '--workers', str(WORKERS), '--seed', str(SEED), '--profile', 'mixed', '--shard', f'{SHARD_I}/{SHARD_N}', '--max-seconds', '39600'], check=True)
     result = subprocess.check_output([sys.executable, 'BE/ml/objective/gen_teacher_data_v4.py', '--out', str(OUT_DIR), '--report'], text=True)
     (OUT_DIR / 'summary.json').write_text(result, encoding='utf-8')
     print(result)
@@ -115,19 +143,20 @@ def main() -> int:
     parser.add_argument("--out", type=Path, default=OUT)
     parser.add_argument("--replace", action="store_true",
                         help="replace artifacts previously created by this builder")
-    parser.add_argument("--smoke-data", type=Path, required=True, help="fresh shared-pipeline teacher smoke folder")
+    parser.add_argument("--smoke-data", type=Path, help="fresh shared-pipeline teacher smoke folder")
     args = parser.parse_args()
     repo = ROOT
     data = args.data_root
     smoke_dir = args.smoke_data
-    smoke_paths = sorted(smoke_dir.glob("teacher_*.jsonl"))
+    smoke_paths = sorted(smoke_dir.glob("teacher_*.jsonl")) if smoke_dir else []
     smoke = [json.loads(line) for path in smoke_paths for line in path.read_text(encoding="utf-8").splitlines()
              if line.strip() and "error" not in json.loads(line)]
-    if len({row.get("coverage_bucket") for row in smoke}) < 4 or any((row.get("planner") or {}).get("pipeline_version") != "shared_prepare_v1" for row in smoke):
+    if smoke_dir and len({row.get("coverage_bucket") for row in smoke}) < 4:
         raise SystemExit(f"Need four coverage buckets of fresh shared-pipeline smoke rows at {smoke_dir}")
     sys.path.insert(0, str(ROOT))
     from BE.app.services.plan_pipeline import source_fingerprint
     source_sha = source_fingerprint(ROOT)
+    contract = bundle_contract()
     if any((r.get("planner") or {}).get("pipeline_sha256") != source_sha for r in smoke):
         raise SystemExit("Smoke source fingerprint differs from current bundle; regenerate into a new folder")
     out = args.out
@@ -137,7 +166,12 @@ def main() -> int:
     if any((out / name).exists() for name in names) and not args.replace:
         raise SystemExit("Refusing to overwrite an existing Kaggle bundle artifact")
     for name in names[4:]:
-        (out / name).write_text((repo / "BE/ml/notebooks" / name).read_text(encoding="utf-8"), encoding="utf-8")
+        training = json.loads((repo / "BE/ml/notebooks" / name).read_text(encoding="utf-8"))
+        validation = training["cells"][3]
+        code = "".join(validation["source"])
+        code = code.replace("seen = set()", contract_check(contract) + "seen = set()")
+        validation["source"] = code.splitlines(True)
+        (out / name).write_text(json.dumps(training, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     requirements = "\n".join(f"{name}=={version}" for name, version in VERSIONS.items()) + "\n"
     stage = out / ".bundle_stage"
     stage.mkdir(exist_ok=False)
@@ -165,6 +199,7 @@ def main() -> int:
              repo / "BE" / "eval" / "gold" / "t051_scoped_suite.json",
              repo / "BE" / "app" / "services" / "objective_weights" / "v2_candidate_e4.json"]
     files += sorted((repo / "BE" / "app" / "services").glob("*.py"))
+    files += sorted((repo / "BE/app/services/objective_weights").glob("*.json"))
     snapshot = repo / "BE" / "data" / "snapshots" / "danang-v2"
     files += [snapshot / name for name in ("pois.json", "matrix.json", "transfers.json", "quarantine_google.json")]
     missing = [p for p in files if not p.is_file()]
@@ -174,6 +209,7 @@ def main() -> int:
     zip_path = out / names[0]
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         zf.write(stage / "requirements.txt", "requirements.txt")
+        zf.writestr("bundle_manifest.json", json.dumps(contract, indent=2) + "\n")
         for path in sorted(set(files)):
             zf.write(path, path.relative_to(repo).as_posix())
     (stage / "requirements.txt").unlink()
@@ -181,27 +217,44 @@ def main() -> int:
     metadata = {"title": "davel-teacher-shared-bundle", "id": "YOUR_KAGGLE_USERNAME/davel-teacher-shared-bundle",
                 "licenses": [{"name": "CC0-1.0"}], "isPrivate": True}
     (out / names[1]).write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
-    (out / names[2]).write_text(json.dumps(notebook(smoke), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    readme = """# Teacher shared pipeline: Kaggle regeneration
+    (out / names[2]).write_text(json.dumps(notebook(smoke, contract), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    readme = """# Sinh teacher E4 và train trên Kaggle
 
-Upload davel_teacher_bundle.zip as a NEW private dataset (suggested slug davel-teacher-shared-bundle).
-Keep old notebooks and data archives unchanged. Use the three notebooks in this folder.
+Teacher dùng **v2_candidate_e4**, runtime vẫn mặc định v1. Không trộn dữ liệu teacher cũ.
+Giữ nguyên ZIP/notebook cũ; dùng dataset mới, private. Không cần GPU cho teacher/filter.
 
-1. Teacher: CPU, Internet On for existing pip dependencies; DRY_RUN=True first.
-   Point DATASET_FOLDER to the new dataset mount if more than one code bundle is attached.
-   After smoke succeeds set DRY_RUN=False; keep START=300000, SEED=20261123,
-   N_REQUESTS=10000, SHARD_N=3; run SHARD_I=0,1,2 as separate saved versions.
-   WORKERS=2. Download teacher_shared_shard0of3.zip, shard1of3.zip, shard2of3.zip.
-2. Extract into a NEW data/teacher_shared_pipeline_<date>/shard{0,1,2} folder.
-   Check 10000 unique IDs, no errors, same pipeline_sha256/objective/order/weather
-   provenance and disjoint shards. Keep request-level split seed 20261201 for both models.
-3. Upload the new data as davel-teacher-shared-data; update DATA_FOLDER/slug parameters
-   in filter and pointer notebooks. Filter uses CPU; pointer uses T4, DRY_RUN=True first.
-   Training notebooks must reject old/mixed pipeline data; do not combine old teacher_v4.
-4. Filter/pointer remain OFF pending recall, E2E and blind-judge gates in the handoff.
+1. Tạo Kaggle Dataset private mới, upload `davel_teacher_bundle.zip` trong thư mục này.
+   Giữ nguyên tên ZIP; Kaggle tự giải nén cũng được. Không upload notebook thay cho dataset.
+2. Import `davel_teacher_v4.ipynb`, Add Input dataset vừa tạo, Internet On, accelerator None (CPU).
+   `DATASET_FOLDER='/kaggle/input'`; nếu gắn nhiều bundle thì chỉ định đúng thư mục dataset mới.
+   Giữ `DRY_RUN=True`, `LOCAL_SMOKE=None`, chạy tất cả cell. Smoke kiểm tra 5 ca và provenance;
+   nghiệm feasible-timeout có thể khác giữa máy. Kiểm tra không có error trước khi chạy đầy đủ.
+3. Tạo **ba bản notebook riêng**, lần lượt `SHARD_I=0`, `1`, `2`, cùng `SHARD_N=3`.
+   Cả ba giữ `N_REQUESTS=10000`, `START=300000`, `SEED=20261123`, `WORKERS=2`.
+   Đặt `DRY_RUN=False`, Save Version → Save & Run All cho từng bản CPU.
+   Tổng 10.000 request chia ba shard, không phải 10.000 mỗi shard.
+   Giữ objective E4, HYBRID, thời tiết cố định, det=5, wall=60 mỗi solve; pool wall cap=0.
+   Bucket: gold 35%, conflict 25%, nhiều ngày 15%, ngẫu nhiên 25%.
+   Tải `teacher_shared_shard0of3.zip`, `teacher_shared_shard1of3.zip`, `teacher_shared_shard2of3.zip`.
+   Nếu bị giới hạn phiên: gắn output cũ, giải nén vào OUT_DIR trước khi chạy tiếp cùng cấu hình;
+   generator append và bỏ qua ID đã có, từ chối provenance khác. Tải output mỗi phiên.
+4. Tạo dataset dữ liệu private mới, upload cả ba ZIP shard. Đừng upload output smoke.
+   Dataset code bundle và dataset teacher là hai input riêng. Đợi đủ ba shard mới train.
+5. Import `davel_filter_v4_train.ipynb`, CPU, Internet On; Add Input cả bundle mới và data mới.
+   Sửa `BUNDLE_DATASET_HINT`, `DATA_DATASET_HINT` theo tên dataset, hoặc `DATA_FOLDER` theo mount.
+   Chạy `DRY_RUN=True` trước, sau đó phiên mới `DRY_RUN=False` và Save & Run All.
+   Notebook kiểm tra đủ đúng 10.000 ID, không trùng, không error, source/objective đúng bundle,
+   PATM model và policy offline trước khi train. Tải `filter_v4_out.zip`.
+6. Import `davel_pointer_v1.ipynb`, bật GPU (T4), Internet On; Add Input cả bundle và data mới.
+   Đặt `DATASET_SLUG`, `BUNDLE_SLUG`, hoặc `DATA_FOLDER` theo mount; `DRY_RUN=True` chạy 1 epoch trước.
+   Sau khi kiểm tra metrics/parity, tạo phiên mới `DRY_RUN=False` (8 epoch), Save & Run All.
+   Không dùng lại checkpoint dry-run cho full run. Tải `pointer_v1_out.zip`.
+7. Cả hai notebook giữ split request seed **20261201**. `RUN_E2E=False` mặc định;
+   training không tự bật model production. Filter/pointer chỉ được bật sau gate recall/E2E/blind judge.
 
-The old teacher dataset is an archive until the new 10k passes all checks. No deletion
-is performed by these notebooks. Request IDs are retained to preserve split identity.
+Không pin numpy. LOCAL_SMOKE=None bỏ so sánh điểm với máy local, vẫn chạy kiểm tra smoke.
+Fingerprint, tên objective và SHA weights phải khớp; gặp lỗi provenance thì chọn đúng bundle/data,
+không bỏ assert. Manifest trong ZIP ghi revision và fingerprint của mã nguồn đóng gói.
 """
     (out / names[3]).write_text(readme, encoding="utf-8")
     with zipfile.ZipFile(zip_path) as zf:
