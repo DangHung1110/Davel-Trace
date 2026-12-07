@@ -31,7 +31,16 @@ def parse_response(response, expected):
         raise ValueError('Judge must return an array')
     seen = set()
     for row in labels:
-        key = (row['pair'], row['pass'])
+        # Sonnet sometimes echoes the heading ("P3" / "P3-2") instead of the integer;
+        # accept that only when it names the same pass, never guess otherwise.
+        pair, pas = row['pair'], row['pass']
+        if isinstance(pair, str):
+            m = re.fullmatch(r'P?(\d+)(?:-(\d+))?', pair.strip())
+            if not m or (m.group(2) and int(m.group(2)) != int(pas)):
+                raise ValueError('Invalid, duplicate or unexpected label')
+            row['pair'] = pair = int(m.group(1))
+        row['pass'] = pas = int(pas)
+        key = (pair, pas)
         if key not in expected or key in seen or row['winner'] not in ('left', 'right', 'tie'):
             raise ValueError('Invalid, duplicate or unexpected label')
         seen.add(key)
