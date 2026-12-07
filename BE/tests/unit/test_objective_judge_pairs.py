@@ -28,3 +28,23 @@ def test_judge_cli_defaults_to_sonnet_and_records_provenance(tmp_path, monkeypat
     assert all(command[command.index('--model') + 1] == 'sonnet' for command in calls)
     provenance = json.loads((output.parent / 'chunk01.labels.jsonl.provenance.json').read_text())
     assert provenance['model_requested'] == 'sonnet'
+
+
+def test_heading_style_pair_ids_are_normalized_and_pass_is_not_guessed():
+    import pytest
+
+    for pair in (3, '3', 'P3', 'P3-2'):
+        result = judge_pairs.parse_response({'result': json.dumps([
+            {'pair': pair, 'pass': '2', 'winner': 'left'}])}, {(3, 2)})
+        assert result == [{'pair': 3, 'pass': 2, 'winner': 'left'}]
+    for labels in (
+        [{'pair': 'P3-1', 'pass': 2, 'winner': 'left'}],
+        [{'pair': 'P3-2', 'pass': 1, 'winner': 'left'}],
+        [{'pair': 'P4', 'pass': 2, 'winner': 'left'}],
+        [{'pair': 'garbage', 'pass': 2, 'winner': 'left'}],
+        [{'pair': 'P3', 'pass': 2, 'winner': 'left'},
+         {'pair': 'P3-2', 'pass': 2, 'winner': 'right'}],
+        [],
+    ):
+        with pytest.raises(ValueError):
+            judge_pairs.parse_response({'result': json.dumps(labels)}, {(3, 2)})
