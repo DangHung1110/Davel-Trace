@@ -64,10 +64,13 @@ def test_teacher_replay_rows_equal_runtime_for_same_prefix(monkeypatch):
         return captured[-1][1]
     monkeypatch.setattr(T,'candidate_group',capture)
     compared_records=0
+    emitted=total_actions=0
     for row in rows:
         captured.clear()
         audit={}
         x,y,groups=request_groups(row,by_id,cells,vocab,audit)
+        emitted+=len(groups)
+        total_actions+=audit['teacher_actions_including_end']
         if not groups:
             assert audit['masked_target_prefixes'] > 0
             continue
@@ -89,6 +92,7 @@ def test_teacher_replay_rows_equal_runtime_for_same_prefix(monkeypatch):
             offset+=size
         monkeypatch.delenv('DAVEL_POINTER',raising=False)
     assert compared_records >= 3
+    assert emitted/total_actions >= .8  # Frozen teacher regression: previously 10/41 groups.
 
 
 def test_frozen_teacher_allow_list_keeps_objective_guard():

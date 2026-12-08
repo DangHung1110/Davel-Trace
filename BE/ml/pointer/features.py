@@ -13,6 +13,7 @@ FEATURES = (
 )
 WIDTH = len(FEATURES)
 FEATURE_SCHEMA = 2
+CANDIDATE_POLICY = "hard_feasible_v1"
 
 
 def candidate_group(state: dict, vocab: dict) -> list[list[float]]:

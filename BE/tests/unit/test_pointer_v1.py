@@ -1,7 +1,7 @@
 import numpy as np
 import json
 
-from BE.ml.pointer.features import FEATURES, FEATURE_SCHEMA, WIDTH, encode_candidate, numpy_forward
+from BE.ml.pointer.features import FEATURES, FEATURE_SCHEMA, CANDIDATE_POLICY, WIDTH, encode_candidate, numpy_forward
 from BE.ml.pointer.train import request_groups
 from BE.app.services import pointer_hint
 
@@ -76,7 +76,7 @@ def test_pointer_b_numpy_artifact_inference(tmp_path, monkeypatch):
         "out_b": rng.normal(size=1).astype(np.float32),
     }
     np.savez(tmp_path / "model.npz", **weights)
-    (tmp_path / "meta.json").write_text(json.dumps({"model": "b", "feature_schema": FEATURE_SCHEMA, "features": list(FEATURES),
+    (tmp_path / "meta.json").write_text(json.dumps({"model": "b", "feature_schema": FEATURE_SCHEMA, "candidate_policy": CANDIDATE_POLICY, "features": list(FEATURES),
                                                       "category_vocab": {"attraction": 0}}))
     monkeypatch.setenv("DAVEL_POINTER", str(tmp_path))
     from BE.app.services.optimizer import StubPOI, StubTrip

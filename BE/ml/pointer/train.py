@@ -11,7 +11,7 @@ import numpy as np
 from BE.common import load_matrix_cells, load_pois
 from BE.app.services.soft_rules import poi_category
 from BE.ml.filter.train import SPLIT_SEED, split_ids
-from BE.ml.pointer.features import FEATURES, FEATURE_SCHEMA, candidate_group
+from BE.ml.pointer.features import FEATURES, FEATURE_SCHEMA, CANDIDATE_POLICY, candidate_group
 
 
 def _records(folder: str):
@@ -41,7 +41,18 @@ def training_records(data: str, limit: int | None = None):
     return train_rows, test_rows, test_ids
 
 
-def replay_day(row: dict, day: dict, by_id: dict, cells: dict):
+def recorded_order_fallback(row: dict, day: dict) -> bool:
+    """Recover only the explicit HYBRID warning, including multiday scoping.
+
+    _merge_warnings leaves a warning unprefixed only if it occurs on every day.
+    Other rung parameters cannot be recovered from the frozen teacher format.
+    """
+    text = 'da thu lai lich sau khi noi long thu tu yeu cau: '
+    day_text = f"ngay {day.get('day',1)}: {text}"
+    return any(w.startswith(text) or w.startswith(day_text) for w in row.get('warnings') or [])
+
+
+def replay_day(row: dict, day: dict, by_id: dict, cells: dict, *, recover_recorded=True):
     """Canonical hint walk inputs over the stored day pool, without running CP-SAT.
 
     Old teacher files store the final pool, not the ladder rung. Replay the base
@@ -78,11 +89,13 @@ def replay_day(row: dict, day: dict, by_id: dict, cells: dict):
         no_adjacent_food=bool({'NO_ADJACENT_FOOD','NO_CONSECUTIVE'} & spec.strict),
         max_fee=profiles._max_fee(trip), precedence=[tuple(p) for p in trip.get('order_prefs') or [] if len(p)==2],
         dup_free=_hint_dup_kinds(spec), objective=spec)
+    if recover_recorded and recorded_order_fallback(row,day):
+        options['precedence'] = []
     return stubs, travel, profiles._to_trip(trip, dated), must, options
 
 
 def request_groups(row: dict, by_id: dict, cells: dict, cat_vocab: dict,
-                   audit: dict | None = None) -> tuple[list[list[float]], list[int], list[int]]:
+                   audit: dict | None = None, *, pointer_mask=None) -> tuple[list[list[float]], list[int], list[int]]:
     """Teacher-force POI order through the optimizer walk; timestamps are not state."""
     from BE.app.services.optimizer import _greedy_hint
     all_x, all_y, groups = [], [], []
@@ -90,7 +103,10 @@ def request_groups(row: dict, by_id: dict, cells: dict, cat_vocab: dict,
     for day in row['days']:
         if not day.get('solution'):
             continue
-        stubs, travel, trip, must, options = replay_day(row, day, by_id, cells)
+        stubs, travel, trip, must, options = replay_day(row, day, by_id, cells,
+            recover_recorded=pointer_mask is not False)
+        if pointer_mask is not False and recorded_order_fallback(row,day):
+            audit['recorded_order_relaxation_days'] = audit.get('recorded_order_relaxation_days',0)+1
         steps = [stop[0] for stop in day['solution']]
         audit['days'] = audit.get('days',0)+1
         audit['teacher_actions_including_end'] = audit.get('teacher_actions_including_end',0)+len(steps)+1
@@ -101,6 +117,25 @@ def request_groups(row: dict, by_id: dict, cells: dict, cat_vocab: dict,
             action = next((i for i,item in enumerate(items) if item[4].poi_id == target), None)
             if target is not None and action is None:
                 audit['masked_target_prefixes'] = audit.get('masked_target_prefixes',0)+1
+                why = state['rejections'].get(target, 'missing_pool_or_no_candidate')
+                rules = audit.setdefault('cut_rules', {})
+                rules[why] = rules.get(why,0)+1
+                from BE.common import to_min
+                stub = next((p for p in stubs if p.poi_id == target), None)
+                teacher_start = to_min(day['solution'][progress][1])
+                teacher_end = to_min(day['solution'][progress][2])
+                audit.setdefault('cuts', []).append(dict(id=row.get('id'),day=day.get('day'),
+                    progress=progress,target=target,rule=why,clock=state['clock'],
+                    teacher_start=day['solution'][progress][1],
+                    teacher_end=day['solution'][progress][2],
+                    candidate_count=len(items),rung_recovered=False,
+                    clock_ahead_of_teacher=state['clock'] > teacher_start,
+                    stub_visit_min=stub.visit_min if stub else None,
+                    teacher_visit_min=teacher_end-teacher_start,
+                    teacher_shorter_than_stub=bool(stub and teacher_end-teacher_start < stub.visit_min),
+                    teacher_start_fits_base_windows=bool(stub and any(
+                        lo <= teacher_start and teacher_start+stub.visit_min <= min(hi,trip.end_min)
+                        for lo,hi in (stub.windows or ((stub.open_min,stub.close_min),))))))
                 return None
             x = candidate_group(state, cat_vocab)
             y = [0]*len(x)
@@ -110,8 +145,12 @@ def request_groups(row: dict, by_id: dict, cells: dict, cat_vocab: dict,
             if target is None:
                 audit['end_groups'] = audit.get('end_groups',0)+1
                 return None
+            from BE.common import to_min
+            if items[action][2] != to_min(day['solution'][progress][1]):
+                audit['replaced_teacher_timestamp_with_feasible_start'] = audit.get('replaced_teacher_timestamp_with_feasible_start',0)+1
             return items[action][1]
-        _greedy_hint(stubs, travel, trip, must, **options, _select=choose)
+        extra = {} if pointer_mask is None else {'_pointer_mask':pointer_mask}
+        _greedy_hint(stubs, travel, trip, must, **options, _select=choose, **extra)
     return all_x, all_y, groups
 
 
@@ -178,11 +217,11 @@ def train(data: str, snapshot: str, out: str, limit: int | None = None) -> dict:
                "exact_sequence_rate": exact_requests / len(test_records) if test_records else None,
                "test_requests_with_groups": requests_with_groups, "fully_replayed_test_requests": fully_replayed,
                "kendall_tau_vs_teacher": tau_total / group_n if group_n else None,
-               "features": list(FEATURES), "feature_schema": FEATURE_SCHEMA, "split_seed": SPLIT_SEED,
+               "features": list(FEATURES), "feature_schema": FEATURE_SCHEMA, "candidate_policy": CANDIDATE_POLICY, "split_seed": SPLIT_SEED,
                "replay_audit": replay_audit}
     out_path = Path(out); out_path.mkdir(parents=True, exist_ok=True)
     model.booster_.save_model(str(out_path / "model.txt"))
-    (out_path / "meta.json").write_text(json.dumps({"features": FEATURES, "feature_schema": FEATURE_SCHEMA, "category_vocab": vocab,
+    (out_path / "meta.json").write_text(json.dumps({"features": FEATURES, "feature_schema": FEATURE_SCHEMA, "candidate_policy": CANDIDATE_POLICY, "category_vocab": vocab,
         "k": 40, "metrics": metrics}, indent=2), encoding="utf-8")
     return metrics
 

@@ -394,7 +394,7 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
                  dup_free: frozenset = frozenset(),
                  objective: "objective_mod.Spec | None" = None,
                  _closer: int | None = None,
-                 _select=None) -> list[tuple[int, int]]:
+                 _select=None, _pointer_mask=None) -> list[tuple[int, int]]:
     """Deterministic feasible-ish tour used as a CP-SAT solution hint.
 
     Why: with the expanded candidate pool (all verified snapshot POIs) the
@@ -429,6 +429,8 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
     """
     if not pois:
         return []
+    if _pointer_mask is None:
+        _pointer_mask = _select is not None or bool(os.environ.get("DAVEL_POINTER", "").strip())
     avoid = set(avoid_ids or ())
     node_of = {poi.poi_id: i for i, poi in enumerate(pois, 1)}
     must_left = {node_of[pid] for pid in must_set if pid in node_of}
@@ -476,7 +478,8 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
 
     def _clock_after(poi: StubPOI, start: int) -> int:
         """Advance the seed clock; lunch is followed by the rest window."""
-        if (rest_after_lunch is not None and poi.restaurant
+        hard_rest = objective is None or "REST_FOLLOWS_LUNCH" in objective.strict
+        if (rest_after_lunch is not None and (not _pointer_mask or hard_rest) and poi.restaurant
                 and LUNCH_REQUIRED[0] <= start < LUNCH_REQUIRED[1]):
             return start + poi.visit_min + int(rest_after_lunch)
         return start + poi.visit_min + STOP_OVERHEAD_MIN
@@ -513,7 +516,7 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
             return True
         if no_adjacent_food and poi.restaurant and previous_food:
             return True
-        if dup_free and poi.poi_id not in must_set and _duplicates(poi):
+        if not _pointer_mask and dup_free and poi.poi_id not in must_set and _duplicates(poi):
             return True
         if cafe_cap is not None and poi.category == "cafe":
             if len(cafe_starts) >= int(cafe_cap):
@@ -739,11 +742,16 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
         best: tuple[tuple, int, int, int | None] | None = None
         closing_later: tuple[tuple, int, int, int | None] | None = None
         pointer_items = []
+        rejected = {}
         for i in range(1, len(pois) + 1):
             if i in placed:
                 continue
             poi = pois[i - 1]
-            if poi.poi_id in avoid or _order_blocks(poi.poi_id):
+            if poi.poi_id in avoid:
+                rejected[poi.poi_id] = "forbidden_set"
+                continue
+            if _order_blocks(poi.poi_id):
+                rejected[poi.poi_id] = "must_visit_order"
                 continue
             mandatory = i in must_left
             closing = closer_left and i == _closer
@@ -751,10 +759,12 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
             span = next((g["span"] for g in open_groups if g["span"] and i in g["nodes"]), None)
             required = (mandatory or closing or meal is not None
                         or any(i in g["nodes"] for g in open_groups))
-            if not required:
+            if not required and not _pointer_mask:
                 if max_stops is not None and len(hint) + reserved >= int(max_stops):
+                    rejected[poi.poi_id] = "reserved_stop_slots"
                     continue
                 if poi.category and used_cats.get(poi.category, 0) >= CATEGORY_SOFT_CAP:
+                    rejected[poi.poi_id] = "soft_category_cap"
                     continue
                 # Its cap and the no-neighbour rules would then block the named place,
                 # or the stop kept for the evening.
@@ -762,39 +772,67 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
                 if closer_left:
                     kept.add(pois[_closer - 1].category)
                 if poi.category in kept:
+                    rejected[poi.poi_id] = "reserved_category"
                     continue
-            if max_fee is not None and not mandatory:
+            if max_fee is not None and (_pointer_mask or not mandatory):
                 meals_after = int(need_lunch) + int(need_dinner) - (1 if meal else 0)
                 owed_nodes = list(must_left) + ([_closer] if closer_left and not closing else [])
                 held = sum(pois[j - 1].fee for j in owed_nodes) + meals_after * cheapest_meal
                 # Its tickets / cano and those of what is owed, each once.
                 held += _charges([i, *owed_nodes], bought)
-                if spent + poi.fee + held > int(max_fee):
+                actual = spent + poi.fee + _charges([i], bought)
+                if (_pointer_mask and actual > int(max_fee)) or (not _pointer_mask and spent + poi.fee + held > int(max_fee)):
+                    rejected[poi.poi_id] = "budget" if actual > int(max_fee) else "budget_reserve"
                     continue
-            floor = max(clock, (meal or span or (clock,))[0])
-            if closing:
+            floor = clock if _pointer_mask else max(clock, (meal or span or (clock,))[0])
+            if closing and not _pointer_mask:
                 floor = max(floor, closer_span[0])
-            spot = _hint_place(poi, previous, clock, trip, travel, used_slots,
+            slots = (used_slots if not _pointer_mask or objective is None or "A1" in objective.strict else set())
+            spot = _hint_place(poi, previous, clock, trip, travel, slots,
                                blocked_window,
                                prev_transfer=pois[node_of[previous] - 1].transfer if previous else None,
                                earliest_start=floor)
             if spot is None:
+                if _select is not None:
+                    # Attribute the actual failed placement, with counterfactuals
+                    # that remove only heuristic timing or meal/rest occupancy.
+                    kw = dict(prev_transfer=pois[node_of[previous]-1].transfer if previous else None)
+                    without_floor = _hint_place(poi, previous, clock, trip, travel, used_slots, blocked_window, **kw)
+                    bare = _hint_place(poi, previous, clock, trip, travel, set(), None, **kw)
+                    if without_floor is not None:
+                        why = "required_wait_placement"
+                    elif bare is not None:
+                        why = "meal_slot_or_rest_placement"
+                    elif (previous or trip.origin_id) and (previous or trip.origin_id, poi.poi_id) not in travel:
+                        why = "missing_matrix_leg"
+                    elif poi.transfer or (kw['prev_transfer'] or trip.origin_transfer):
+                        why = "timetable_or_window"
+                    elif clock + poi.visit_min > trip.end_min:
+                        why = "past_day_end"
+                    else:
+                        why = "closed_or_window"
+                    rejected[poi.poi_id] = why
                 continue
             start, leg, slot = spot
-            if (meal and start >= meal[1]) or (span and start >= span[1]):
+            if not _pointer_mask and ((meal and start >= meal[1]) or (span and start >= span[1])):
+                rejected[poi.poi_id] = "required_wait_window"
                 continue
             # An all-day stop through the lunch window is the lunch (eaten on site).
             feeds = need_lunch and not poi.restaurant and holds_lunch(start, start + poi.visit_min)
-            if any(start + poi.visit_min + STOP_OVERHEAD_MIN + _leg(poi.poi_id, nodes) > when
+            if not _pointer_mask and any(start + poi.visit_min + STOP_OVERHEAD_MIN + _leg(poi.poi_id, nodes) > when
                    for when, nodes, owes in owed
                    if i not in nodes and not (feeds and owes == "lunch")):
+                rejected[poi.poi_id] = "owed_deadline_lookahead"
                 continue
             # TASK-3: do not seed a <2.5h restaurant pair either.
-            if poi.restaurant and not mandatory and any(
+            if not _pointer_mask and poi.restaurant and not mandatory and any(
                     abs(start - other) < RESTAURANT_PAIR_MAX_GAP
                     for other in restaurant_starts):
+                rejected[poi.poi_id] = "restaurant_spacing_heuristic"
                 continue
             if _blocked_by_cat(poi, start):
+                rejected[poi.poi_id] = ("soft_duplicate" if not _pointer_mask and dup_free
+                    and poi.poi_id not in must_set and _duplicates(poi) else "hard_category_or_adjacency")
                 continue
             wait = start - clock
             value = poi.score - _band_cost(poi, start)
@@ -802,10 +840,11 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
                 value += unit * _v1_gain(poi, start, leg, wait)
             elif poi.category and used_cats.get(poi.category, 0) == 0:
                 value += presence_value  # reward a new category (TASK-1)
-            if value <= 0 and not required:
+            if not _pointer_mask and value <= 0 and not required:
                 # Worth nothing to the objective: an open-air stop in the rain, or a
                 # dear place the savings profile scores below zero. The model would
                 # only take it for a rule the walk does not owe it to.
+                rejected[poi.poi_id] = "nonpositive_marginal_value"
                 continue
             minutes = wait + poi.visit_min + STOP_OVERHEAD_MIN + leg
             efficiency = value / max(1, minutes)
@@ -821,25 +860,26 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
             closes += int(mandatory and _feeds_lunch(poi))
             key = (not (required and wait <= HINT_READY_MIN), -closes, -efficiency,
                    -poi.score, poi.poi_id)
-            if closing and wait > HINT_READY_MIN:
+            if not _pointer_mask and closing and wait > HINT_READY_MIN:
                 # The stop kept for the evening closes the day: until its hour comes it
                 # goes only when nothing else can (taken early on its value per minute,
                 # it left a dinner that closes at 19:30 no time to start).
                 closing_later = (key, i, start, slot)
+                rejected[poi.poi_id] = "closing_later_deferral"
                 continue
-            if _select is not None or os.environ.get("DAVEL_POINTER", "").strip():
+            if _select is not None or _pointer_mask:
                 pointer_items.append((key, i, start, slot, poi, leg))
             if best is None or key < best[0]:
                 best = (key, i, start, slot)
         # Score all feasible actions together so model B's candidate-context
         # summary uses the same candidate group seen during training.
-        if _select is not None or os.environ.get("DAVEL_POINTER", "").strip():
+        if _select is not None or _pointer_mask:
             state = dict(candidates=pointer_items, clock=clock, trip=trip,
                 must_left={pois[j-1].poi_id for j in must_left},
                 previous=pois[node_of[previous]-1] if previous else None,
                 used_cats=dict(used_cats), progress=len(hint), pool_size=len(pois),
                 visited={pois[j-1].poi_id for j in placed}, pool_ids=set(node_of),
-                precedence=list(precedence or []))
+                precedence=list(precedence or []), rejections=rejected)
             if _select is not None:
                 # Teacher forcing uses this exact walk, never teacher timestamps.
                 # A target outside the runtime mask ends this replay prefix.
@@ -860,12 +900,22 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
                             break
                         best = None
                         for item, learned in zip(pointer_items, learned_scores[:-1]):
-                            key = (*item[0][:2], -learned, *item[0][2:])
+                            key = (-learned, *item[0])
                             candidate = (key, item[1], item[2], item[3])
                             if best is None or key < best[0]:
                                 best = candidate
                 except (OSError, ValueError, ImportError):
-                    pass  # Optional artifacts never gate planning.
+                    # Refused/missing artifacts must use the original greedy
+                    # path, not an unscored walk over the broader pointer mask.
+                    return _greedy_hint(pois, travel, trip, must_set,
+                        blocked_window=blocked_window, max_stops=max_stops,
+                        cafe_cap=cafe_cap, no_consecutive=no_consecutive,
+                        no_adjacent_food=no_adjacent_food, rest_after_lunch=rest_after_lunch,
+                        category_cap=category_cap, avoid_ids=avoid_ids, precedence=precedence,
+                        max_fee=max_fee, required_any=required_any, lunch_required=lunch_required,
+                        dinner_required=dinner_required, state_bands=state_bands, state_cost=state_cost,
+                        late_end_min=late_end_min, dup_free=dup_free, objective=objective,
+                        _closer=_closer, _pointer_mask=False)
         best = best or closing_later
         if best is None:
             break
@@ -938,7 +988,7 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
                     lunch_required=lunch_required, dinner_required=dinner_required,
                     state_bands=state_bands, state_cost=state_cost, late_end_min=late_end_min,
                     dup_free=dup_free, objective=objective,
-                    _closer=node)
+                    _closer=node, _pointer_mask=_pointer_mask)
                 if again and _ends_late(again):
                     return again
     meal_missed = (("lunch" in {name for name, _lo, _hi in required_meals} and need_lunch)

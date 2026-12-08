@@ -31,7 +31,7 @@ def main():
     from BE.common import load_pois,load_matrix_cells
     from BE.app.services import optimizer as O
     from BE.ml.pointer.train import request_groups,replay_day,training_records,train
-    from BE.ml.pointer.features import FEATURE_SCHEMA
+    from BE.ml.pointer.features import FEATURE_SCHEMA, CANDIDATE_POLICY
     # No solve call may slip into a replay or into this smoke.
     def no_solver(*a,**k):
         raise AssertionError('CPU pointer smoke must not call optimize')
@@ -71,8 +71,9 @@ def main():
             stubs,travel,trip,must,options=replay_day(row,day,by_id,cells)
             assert O._greedy_hint(stubs,travel,trip,must,**options)==frozen._greedy_hint(stubs,travel,trip,must,**options),row['id']
             compared+=1
+    assert audit['groups']/audit['teacher_actions_including_end'] >= .8, 'Replay coverage below 80%'
     (out/'teacher_compatibility_audit.json').write_text(json.dumps({
-        'feature_schema':FEATURE_SCHEMA,'teacher_requests_validated':len(validation['seen']),
+        'feature_schema':FEATURE_SCHEMA,'candidate_policy':CANDIDATE_POLICY,'teacher_requests_validated':len(validation['seen']),
         'train_records':len(train_rows),'test_records':len(test_rows),'test_ids':len(ids),
         'normalized_changed_files':changes,'optimizer_outside_hint_ast_identical':True,
         'pointer_off_hint_days_compared':compared,'pointer_off_hint_mismatches':0,

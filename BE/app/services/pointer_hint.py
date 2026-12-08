@@ -7,7 +7,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from BE.ml.pointer.features import FEATURES, FEATURE_SCHEMA, candidate_group, numpy_forward
+from BE.ml.pointer.features import FEATURES, FEATURE_SCHEMA, CANDIDATE_POLICY, candidate_group, numpy_forward
 
 
 def model_dir() -> str | None:
@@ -20,6 +20,8 @@ def _load(path: str):
         meta = json.load(stream)
     if meta.get("feature_schema") != FEATURE_SCHEMA:
         raise ValueError(f"pointer requires feature_schema {FEATURE_SCHEMA}; retrain model: {path}")
+    if meta.get("candidate_policy") != CANDIDATE_POLICY:
+        raise ValueError(f"pointer requires candidate_policy {CANDIDATE_POLICY}; retrain model: {path}")
     if meta.get("features") != list(FEATURES) and tuple(meta.get("features", ())) != FEATURES:
         raise ValueError(f"pointer feature schema mismatch: {path}")
     if meta.get("model") == "b":

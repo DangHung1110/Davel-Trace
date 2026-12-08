@@ -160,8 +160,9 @@ def main() -> int:
     source_sha = source_fingerprint(ROOT)
     contract = bundle_contract()
     if args.pointer_only:
-        from BE.ml.pointer.features import FEATURE_SCHEMA
+        from BE.ml.pointer.features import FEATURE_SCHEMA, CANDIDATE_POLICY
         contract["feature_schema"] = FEATURE_SCHEMA
+        contract["candidate_policy"] = CANDIDATE_POLICY
         contract["pointer_files"] = {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
             for name in ("BE/ml/pointer/features.py", "BE/ml/pointer/train.py", "BE/ml/pointer/provenance.py")}
     if any((r.get("planner") or {}).get("pipeline_sha256") != source_sha for r in smoke):
@@ -180,6 +181,7 @@ def main() -> int:
         code = code.replace("seen = set()", contract_check(contract) + "seen = set()")
         if args.pointer_only:
             code += "\nassert FEATURE_SCHEMA == EXPECTED_BUNDLE['feature_schema']\n"
+            code += "assert CANDIDATE_POLICY == EXPECTED_BUNDLE['candidate_policy']\n"
             code += "for name, digest in EXPECTED_BUNDLE['pointer_files'].items():\n"
             code += "    assert hashlib.sha256((bundle_repo / name).read_bytes()).hexdigest() == digest, 'Pointer code was modified'\n"
         validation["source"] = code.splitlines(True)
