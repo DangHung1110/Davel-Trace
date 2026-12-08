@@ -344,14 +344,12 @@ def test_chat_reply_and_pinned_meeting_permissions(group, monkeypatch):
 
 
 def test_member_idea_parsing_does_not_edit_the_group(group, monkeypatch):
+    from BE.app.modules.ai_assistance import api as ai_api
+    from BE.app.modules.ai_assistance.service import AiAssistanceService
+
     service, trip, leader, member, outsider = group
     service.join(member, service.create_invite(leader, trip)["code"], None)
     settings = Settings(app_mode=AppMode.test, database_url=service.database_url)
-    monkeypatch.setattr(group_api, "get_settings", lambda: settings)
-    monkeypatch.setattr(
-        group_api, "load_catalog",
-        lambda: {"pois": [{"poi_id": "museum", "name": "Bảo tàng Chăm"}]},
-    )
     seen = []
 
     def interpret(_service, text, *, catalog, trip_context):
@@ -362,15 +360,23 @@ def test_member_idea_parsing_does_not_edit_the_group(group, monkeypatch):
             "soft_preferences": {"food_preferences": ["Mì Quảng"]},
         }
 
-    monkeypatch.setattr(group_api.AiAssistanceService, "interpret", interpret)
-    text = group_api.SuggestionTextBody(text="Ghé Bảo tàng Chăm và ăn mì Quảng")
+    monkeypatch.setattr(AiAssistanceService, "interpret", interpret)
+    monkeypatch.setattr(ai_api, "AiAssistanceService", lambda: AiAssistanceService(settings))
+    text = ai_api.GroupSuggestionTextBody(text="Ghé Bảo tàng Chăm và ăn mì Quảng")
+    catalog_reader = lambda: {"pois": [{"poi_id": "museum", "name": "Bảo tàng Chăm", "verified": True}]}
     with pytest.raises(IdentityError):
-        group_api.interpret_suggestions(
-            trip, text, Principal(outsider, uuid4(), frozenset(), "test"),
+        AiAssistanceService(settings).interpret_group_suggestions(
+            Principal(outsider, uuid4(), frozenset(), "test"),
+            trip,
+            text.text,
+            catalog_reader=catalog_reader,
         )
     assert not seen
-    proposal = group_api.interpret_suggestions(
-        trip, text, Principal(member, uuid4(), frozenset(), "test"),
+    proposal = AiAssistanceService(settings).interpret_group_suggestions(
+        Principal(member, uuid4(), frozenset(), "test"),
+        trip,
+        text.text,
+        catalog_reader=catalog_reader,
     )
     assert seen == [text.text]
     assert proposal["items"] == [

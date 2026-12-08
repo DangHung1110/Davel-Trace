@@ -5,6 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 
 from BE.app.core.config import get_settings
 from BE.app.db.models import ItineraryVersionModel
@@ -24,7 +25,6 @@ from BE.app.modules.planning_lifecycle.infrastructure import active_for_trip, is
 from BE.app.modules.routing.application import route_for_places
 from BE.app.modules.trip_groups.models import GroupPlanVoteModel
 from BE.app.modules.trip_groups.service import group_planning_inputs, require_trip_group
-from sqlalchemy import select
 
 router = APIRouter(prefix="/v1/trip-groups", tags=["trip-group-planning"])
 

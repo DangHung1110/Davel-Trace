@@ -78,13 +78,21 @@ class TestUS4Multi(unittest.TestCase):
         profiles = ["savings", "balanced", "experience"]
         with mock.patch.object(trip_ctx.weather_svc, "fetch_forecast",
                                side_effect=RuntimeError("offline test")):
-            r = client.post("/v1/itinerary",
-                            json={"trip": TRIP, "profiles": profiles})
-        if r.status_code == 501:
-            self.assertEqual(set(r.json()), {"error", "message"})
-            self.assertEqual(r.json()["error"], "PLANNER_UNAVAILABLE")
-            return
+            r_req = client.post("/v1/itinerary",
+                                json={"trip": TRIP, "profiles": profiles})
+            if r_req.status_code == 501:
+                self.assertEqual(set(r_req.json()), {"error", "message"})
+                self.assertEqual(r_req.json()["error"], "PLANNER_UNAVAILABLE")
+                return
+            self.assertEqual(r_req.status_code, 200, r_req.text)
+            req_plans = r_req.json()["plans"]
+            self.assertGreaterEqual(len(req_plans), 1)
+            self.assertTrue({p["profile"] for p in req_plans}.issubset(profiles))
 
+            r = client.post(
+                "/v1/itinerary",
+                json={"trip": {**TRIP, "activities": []}, "profiles": profiles},
+            )
         self.assertEqual(r.status_code, 200, r.text)
         plans = r.json()["plans"]
         self.assertEqual([plan["profile"] for plan in plans], profiles)

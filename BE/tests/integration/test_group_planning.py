@@ -11,7 +11,7 @@ from BE.app.modules.identity.dependencies import current_principal
 from BE.app.modules.identity.domain import Principal
 from BE.app.modules.identity.service import IdentityError
 from BE.app.modules.planning_lifecycle.service import PlanningLifecycleService
-from BE.app.modules.trip_groups import planning_api
+from BE.app.modules.planning_lifecycle import group_api as planning_api
 from BE.tests.integration.test_trip_groups import group  # noqa: F401
 
 

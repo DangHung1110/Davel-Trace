@@ -6,6 +6,7 @@ import 'package:pointer_interceptor/pointer_interceptor.dart';
 
 import '../../../theme/app_theme.dart';
 import '../../management/domain/models.dart';
+import '../data/geolocator_location_provider.dart';
 import '../domain/location_state.dart';
 import 'map_stop.dart';
 import 'widgets/map_canvas.dart';

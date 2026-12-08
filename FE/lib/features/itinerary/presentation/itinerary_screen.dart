@@ -6,11 +6,11 @@ import '../../../core/networking/api_client.dart';
 import '../../../shared/widgets/app_header.dart';
 import '../../../shared/widgets/surface_card.dart';
 import '../../../theme/app_theme.dart';
+import '../../groups/groups.dart';
 import '../../management/domain/models.dart';
-import '../../groups/presentation/group_replan_screen.dart';
-import '../../map/presentation/planned_route_map.dart';
+import '../../map/map.dart';
 import '../../planning/domain/models.dart';
-import '../../profile/presentation/profile_screen.dart';
+import '../../profile/profile.dart';
 import 'hotel_picker.dart';
 import 'planning_request_review.dart';
 

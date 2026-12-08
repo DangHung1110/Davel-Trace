@@ -47,7 +47,7 @@ from BE.app.modules.routing import api as routing_api
 from BE.app.modules.planning_lifecycle import api as planning_lifecycle_api
 from BE.app.modules.ai_assistance import api as ai_assistance_api
 from BE.app.modules.trip_groups import api as trip_groups_api
-from BE.app.modules.trip_groups import planning_api as group_planning_api
+from BE.app.modules.planning_lifecycle import group_api as group_planning_api
 from BE.app.modules.routing.infrastructure import load_matrix, matrix_estimate, osrm_route
 from BE.app.modules.identity.service import IdentityError
 

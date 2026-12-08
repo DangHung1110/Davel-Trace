@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel, ConfigDict, Field
 
 from BE.app.modules.ai_assistance.service import AiAssistanceService
 from BE.app.modules.identity.dependencies import current_principal
@@ -31,6 +31,12 @@ ERROR_CODES = {
 
 class InterpretationBody(BaseModel):
     text: str = Field(min_length=3, max_length=4000)
+
+
+class GroupSuggestionTextBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    text: str = Field(min_length=3, max_length=1600)
 
 
 def _provider_error(exc: LLMError):
@@ -83,3 +89,16 @@ def shadow(
     current: Principal = Depends(current_principal),
 ):
     return AiAssistanceService().shadow_owned(current, request_id)
+
+
+@router.post("/v1/trip-groups/{trip_id}/suggestions/interpret")
+def interpret_group_suggestions(
+    trip_id: UUID,
+    body: GroupSuggestionTextBody,
+    request: Request,
+    current: Principal = Depends(current_principal),
+):
+    reader = getattr(request.app.state, "catalog_reader", None)
+    return AiAssistanceService().interpret_group_suggestions(
+        current, trip_id, body.text, catalog_reader=reader
+    )

@@ -5,7 +5,7 @@ import '../../../shared/widgets/app_header.dart';
 import '../../../shared/widgets/surface_card.dart';
 import '../../../theme/app_theme.dart';
 import '../../management/domain/models.dart';
-import '../../profile/presentation/profile_screen.dart';
+import '../../profile/profile.dart';
 import 'itinerary_screen.dart';
 
 class TripsScreen extends StatefulWidget {

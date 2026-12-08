@@ -2,8 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../../management/data/management_repository.dart';
-import '../../management/domain/models.dart';
+import '../../management/management.dart';
 import '../../planning/domain/models.dart';
 import 'map_screen.dart';
 import 'map_stop.dart';

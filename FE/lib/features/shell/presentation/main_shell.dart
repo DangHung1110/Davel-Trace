@@ -5,14 +5,11 @@ import 'package:flutter/material.dart';
 import '../../../app_state.dart';
 import '../../../core/networking/api_client.dart';
 import '../../../theme/app_theme.dart';
+import '../../auth/auth.dart';
 import '../../expenses/expenses.dart';
-import '../../groups/presentation/group_trips_screen.dart';
-import '../../itinerary/presentation/itinerary_screen.dart';
-import '../../itinerary/presentation/trips_screen.dart';
+import '../../groups/groups.dart';
+import '../../itinerary/itinerary.dart';
 import '../../map/map.dart';
-import '../../map/presentation/planned_route_map.dart';
-import '../../auth/application/auth_controller.dart';
-import '../../auth/presentation/account_screen.dart';
 
 class MainShell extends StatefulWidget {
   const MainShell({super.key, required this.state, this.auth, this.api});

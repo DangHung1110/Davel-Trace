@@ -5,7 +5,7 @@ import '../../../app_state.dart';
 import '../../../core/errors/api_exception.dart';
 import '../../../core/networking/api_client.dart';
 import '../../management/domain/models.dart';
-import '../../map/domain/location_state.dart';
+import '../../map/map.dart';
 
 class GroupReplanScreen extends StatefulWidget {
   const GroupReplanScreen({

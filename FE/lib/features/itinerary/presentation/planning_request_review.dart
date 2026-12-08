@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../management/data/management_repository.dart';
-import '../../management/domain/models.dart';
+import '../../management/management.dart';
 import '../../planning/domain/models.dart';
 
 /// Editable confirmation; place IDs remain data, never text the traveler must enter.

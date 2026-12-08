@@ -6,17 +6,10 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from BE.app.core.config import get_settings
-from BE.app.db.session import session_scope
-from BE.app.modules.ai_assistance.service import AiAssistanceService
-from BE.app.modules.catalog.domain import CatalogUnavailable
-from BE.app.modules.catalog.infrastructure import load_catalog
 from BE.app.modules.identity.dependencies import current_principal
 from BE.app.modules.identity.domain import Principal
-from BE.app.modules.identity.service import IdentityError
-from BE.app.services.llm import LLMError
 
-from .service import TripGroupService, require_trip_group
+from .service import TripGroupService
 
 router = APIRouter(prefix="/v1/trip-groups", tags=["trip-groups"])
 Actor = Annotated[Principal, Depends(current_principal)]
@@ -47,10 +40,6 @@ class SuggestionBody(Body):
 
 class ToggleBody(Body):
     enabled: bool
-
-
-class SuggestionTextBody(Body):
-    text: str = Field(min_length=3, max_length=1600)
 
 
 class SuggestionsBody(Body):
@@ -141,54 +130,6 @@ def confirm_suggestions(trip_id: UUID, body: SuggestionsBody, current: Actor):
     return TripGroupService().suggest_many(
         current.account_id, trip_id, [item.model_dump() for item in body.items]
     )
-
-
-@router.post("/{trip_id}/suggestions/interpret")
-def interpret_suggestions(trip_id: UUID, body: SuggestionTextBody, current: Actor):
-    settings = get_settings()
-    with session_scope(settings.database_url) as session:
-        trip = require_trip_group(session, current.account_id, trip_id)
-        if trip.lifecycle_state != "available":
-            raise IdentityError("GROUP_READ_ONLY", "Chuyến này chỉ có thể xem.", 409)
-    try:
-        places = {
-            row["poi_id"]: row
-            for row in load_catalog()["pois"] if row.get("status") != "excluded"
-        }
-        draft = AiAssistanceService(settings).interpret(
-            body.text, catalog=list(places.values()), trip_context={}
-        )
-    except (LLMError, CatalogUnavailable, ValueError) as exc:
-        raise IdentityError(
-            "GROUP_INTERPRETATION_UNAVAILABLE",
-            "Chưa đọc được góp ý lúc này. Bạn có thể chọn từng mục.",
-            503,
-        ) from exc
-    hard = draft["hard_constraints"]
-    soft = draft["soft_preferences"]
-    items = [
-        {"kind": kind, "poi_id": poi_id, "title": places[poi_id]["name"]}
-        for key, kind in (("must_visit", "place"), ("avoid", "avoid"))
-        for poi_id in hard.get(key, []) if poi_id in places
-    ]
-    items.extend(
-        {"kind": kind, "title": title[:200]}
-        for values, kind in (
-            (hard.get("accessibility", []), "accessibility"),
-            (soft.get("activities", []), "interest"),
-            (soft.get("food_preferences", []), "food"),
-        )
-        for title in values
-    )
-    items.extend(
-        {
-            "kind": "avoid" if item["constraint"] == "avoid" else "place",
-            "title": item["name"][:200],
-            "candidates": item["candidates"],
-        }
-        for item in draft.get("place_resolutions", []) if item.get("candidates")
-    )
-    return {"items": items[:20], "unresolved": draft.get("unresolved", [])}
 
 
 @router.delete("/{trip_id}/suggestions/{suggestion_id}")

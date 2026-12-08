@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../management/data/management_repository.dart';
-import '../../management/domain/models.dart';
+import '../../management/management.dart';
 
 class HotelPicker extends StatefulWidget {
   const HotelPicker({super.key, required this.repository});

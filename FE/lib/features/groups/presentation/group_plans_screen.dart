@@ -5,8 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/errors/api_exception.dart';
 import '../../management/domain/models.dart';
-import '../../map/presentation/map_screen.dart';
-import '../../map/presentation/map_stop.dart';
+import '../../map/map.dart';
 import '../data/group_repository.dart';
 import 'group_shared.dart';
 
