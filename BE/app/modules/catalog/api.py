@@ -1,6 +1,6 @@
 """Public, read-only HTTP surface for the versioned Da Nang catalog."""
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 
 from BE.app.modules.catalog.application import CatalogNotFound, get_place, search
 from BE.app.modules.catalog.domain import CatalogUnavailable
@@ -25,18 +25,34 @@ def list_pois(request: Request, q: str = Query(default="", max_length=120),
 
 
 @router.get("/v1/pois/location-index")
-def place_location_index(request: Request):
-    """Give clients enough public data to find nearby places on-device."""
+def place_location_index(request: Request, response: Response):
+    """Give clients verified, routable public places to find nearby starts on-device."""
     try:
         catalog = request.app.state.catalog_reader()
     except CatalogUnavailable as exc:
         raise HTTPException(status_code=503, detail="Catalog is temporarily unavailable.") from exc
+    matrix_ids = None
+    matrix_reader = getattr(request.app.state, "matrix_reader", None)
+    if matrix_reader is not None:
+        try:
+            cells = matrix_reader()
+            if cells:
+                matrix_ids = (
+                    set(cells.row_ids)
+                    if hasattr(cells, "row_ids")
+                    else {key.split("->", 1)[0] for key in cells if isinstance(key, str)}
+                )
+        except (OSError, CatalogUnavailable, ValueError):
+            matrix_ids = None
+    response.headers["Cache-Control"] = "public, max-age=300"
     return {
         "snapshot_version": catalog["snapshot"],
         "items": [
             {"poi_id": row["poi_id"], "name": row["name"], "lat": row["lat"], "lon": row["lon"]}
             for row in catalog["pois"]
             if row.get("status") != "excluded"
+            and row.get("verified") is True
+            and (matrix_ids is None or row["poi_id"] in matrix_ids)
         ],
     }
 

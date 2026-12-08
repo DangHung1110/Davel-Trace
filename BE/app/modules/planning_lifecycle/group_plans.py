@@ -3,10 +3,11 @@
 from collections import Counter
 from datetime import date, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import exists, func, select
 
 from BE.app.db.models import (
     ItineraryAlternativeModel,
+    ItineraryVersionModel,
     PlanningRequestModel,
     TripActivityModel,
     TripDayModel,
@@ -26,13 +27,23 @@ def group_hard_inputs(inputs):
     }
 
 
-def group_conditions_match(planning_request, inputs):
-    recorded = planning_request.input_payload
-    planned_headcount = (recorded.get("trip") or {}).get("traveler_count", 1)
-    return int(
-        inputs.get("attendee_count") or 0
-    ) <= planned_headcount and group_hard_inputs(inputs) == recorded.get(
+def group_conditions_match_payload(recorded, inputs, trip_traveler_count=None):
+    recorded = recorded or {}
+    planned_headcount = int((recorded.get("trip") or {}).get("traveler_count") or 1)
+    attendee_count = int(inputs.get("attendee_count") or 0)
+    if trip_traveler_count is not None:
+        expected_headcount = max(int(trip_traveler_count or 1), attendee_count)
+        headcount_ok = planned_headcount == expected_headcount
+    else:
+        headcount_ok = attendee_count <= planned_headcount
+    return headcount_ok and group_hard_inputs(inputs) == recorded.get(
         "group_hard_inputs"
+    )
+
+
+def group_conditions_match(planning_request, inputs, trip_traveler_count=None):
+    return group_conditions_match_payload(
+        planning_request.input_payload, inputs, trip_traveler_count
     )
 
 
@@ -91,16 +102,19 @@ def apply_group_inputs(snapshot, inputs):
     }
 
 
-def ranked_group_plans(plans, group_inputs):
+def ranked_group_plans(plans, group_inputs, retained_poi_ids=()):
     """Prefer plans that cover different travellers before counting more of their picks."""
     priorities = [
         set(points) for points in group_inputs.get("priority_by_attendee", [])
     ]
     if not priorities:
         return plans
+    retained = set(retained_poi_ids or ())
 
     def coverage(plan):
-        places = {activity.get("poi_id") for activity in plan.get("activities") or []}
+        places = retained | {
+            activity.get("poi_id") for activity in plan.get("activities") or []
+        }
         hits = [len(choices & places) for choices in priorities]
         return sum(hit > 0 for hit in hits), sum(hits)
 
@@ -108,8 +122,14 @@ def ranked_group_plans(plans, group_inputs):
 
 
 def latest_group_round(session, trip, data_version):
-    """The most recent viable round. Once it is closed, older rounds stay closed."""
+    """The most recent viable open round. Accepted or superseded rounds stay closed."""
     active = active_for_trip(session, trip.trip_id)
+    has_current_alt = exists(
+        select(ItineraryAlternativeModel.alternative_id).where(
+            ItineraryAlternativeModel.request_id == PlanningRequestModel.request_id,
+            ItineraryAlternativeModel.selectability_state == "current",
+        )
+    )
     query = select(PlanningRequestModel).where(
         PlanningRequestModel.trip_id == trip.trip_id,
         PlanningRequestModel.trip_version == trip.version,
@@ -119,9 +139,22 @@ def latest_group_round(session, trip, data_version):
         PlanningRequestModel.input_payload["group_collaboration"]
         .as_boolean()
         .is_(True),
+        has_current_alt,
     )
     if active is not None:
-        query = query.where(PlanningRequestModel.created_at > active.updated_at)
+        version = session.get(ItineraryVersionModel, active.version_id)
+        if version is not None and version.alternative_id is not None:
+            active_alt = session.get(ItineraryAlternativeModel, version.alternative_id)
+            if active_alt is not None:
+                query = query.where(
+                    PlanningRequestModel.request_id != active_alt.request_id
+                )
+        query = query.where(
+            func.coalesce(
+                PlanningRequestModel.completed_at, PlanningRequestModel.created_at
+            )
+            >= active.updated_at
+        )
     return session.scalar(
         query.order_by(
             PlanningRequestModel.created_at.desc(),
@@ -200,8 +233,11 @@ def trip_stops(session, trip, version):
     populated = {stop["id"]: stop for stop in manual}
     for stop in retained:
         manual_stop = populated.get(stop["id"])
-        if manual_stop is None or manual_stop["status"] == "planned":
+        if manual_stop is None:
             populated[stop["id"]] = stop
+        elif manual_stop["status"] == "planned":
+            # Preserve updated manual details while retaining recorded progress status.
+            populated[stop["id"]] = {**manual_stop, "status": stop["status"]}
     for stop in saved_plan_stops(
         version.plan_payload, trip.start_date, version.version_id
     ):

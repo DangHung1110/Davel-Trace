@@ -39,6 +39,7 @@ from BE.app.modules.planning_lifecycle.application import (
 from BE.app.modules.planning_lifecycle.group_plans import (
     apply_group_inputs,
     group_conditions_match,
+    group_conditions_match_payload,
     group_hard_inputs,
     latest_group_round,
     ranked_group_plans,
@@ -193,8 +194,12 @@ def _actual_spend(session, trip_id, grouped=False):
 
 def _require_routable_start(poi_id, snapshot_dir):
     try:
-        point = resolve_place(load_catalog(), poi_id)
-        routable = point is not None and matrix.has_row(matrix.load_cells(snapshot_dir), poi_id)
+        point = resolve_place(load_catalog(), poi_id, include_excluded=False)
+        routable = (
+            point is not None
+            and point.get("verified") is True
+            and matrix.has_row(matrix.load_cells(snapshot_dir), poi_id)
+        )
     except (OSError, CatalogUnavailable, ValueError):
         raise IdentityError("STARTING_PLACE_UNAVAILABLE", "Chưa thể kiểm tra điểm xuất phát.", 503) from None
     if not routable:
@@ -211,7 +216,9 @@ def _check_group_acceptance(session, trip, request, data_version):
         raise IdentityError(
             "ALTERNATIVE_STALE", "Các phương án đã thay đổi. Hãy mở lại lịch của nhóm.", 409,
         )
-    if not group_conditions_match(request, group_planning_inputs(session, trip.trip_id)):
+    if not group_conditions_match(
+        request, group_planning_inputs(session, trip.trip_id), trip.traveler_count
+    ):
         raise IdentityError(
             "GROUP_INPUTS_CHANGED", "Điều kiện của nhóm đã đổi. Hãy tạo phương án mới.", 409,
         )
@@ -468,7 +475,11 @@ def _trip_request(snapshot: dict, remaining: dict, paid=(), paid_today=()) -> di
         transport=[snapshot.get("preferred_transport") or "mixed"],
         must_visit=must_visit,
         avoid=avoid,
-        soft_poi_weights=snapshot.get("soft_poi_weights") or {},
+        soft_poi_weights={
+            poi_id: weight
+            for poi_id, weight in (snapshot.get("soft_poi_weights") or {}).items()
+            if poi_id not in avoid
+        },
         activities=list(snapshot.get("activities") or []),
         food_prefs=list(snapshot.get("food_preferences") or []),
         areas=_areas(snapshot),
@@ -630,6 +641,13 @@ class PlanningLifecycleService:
                     effective_snapshot, remaining.get("remaining_from"), now
                 )
                 if (
+                    remaining.get("current_poi_id")
+                    and remaining.get("current_poi_date") is None
+                ):
+                    remaining["current_poi_date"] = _moment_date(
+                        remaining.get("remaining_from"), now
+                    )
+                if (
                     remaining.get("include_current_stop")
                     and remaining.get("current_poi_date") not in (
                         None, remaining["window"]["date"]
@@ -684,11 +702,16 @@ class PlanningLifecycleService:
             paid, paid_today = self._paid_access(done_stops, remaining.get("window"))
             planner_input = _trip_request(effective_snapshot, remaining, paid, paid_today)
 
+        retained_completed_pois = {
+            stop["poi_id"]
+            for stop in (remaining.get("group_retained_stops") or [])
+            if stop.get("status") == "completed" and stop.get("poi_id")
+        }
         try:
             planned = self._planner(planner_input, target_count, request_kind)
             plans = list(planned.get("plans") or [])[:target_count]
             if grouped:
-                plans = ranked_group_plans(plans, group_inputs)
+                plans = ranked_group_plans(plans, group_inputs, retained_completed_pois)
         except IdentityError as exc:
             with session_scope(self.settings.database_url) as session:
                 row = session.get(PlanningRequestModel, request_id, with_for_update=True)
@@ -711,10 +734,21 @@ class PlanningLifecycleService:
             trip = owned_trip(session, principal.account_id, trip_id, lock=True) if grouped else None
             row = session.get(PlanningRequestModel, request_id, with_for_update=True)
             if grouped and not group_conditions_match(
-                row, group_planning_inputs(session, trip_id)
+                row, group_planning_inputs(session, trip_id), trip.traveler_count
             ):
                 row.status = "failed"
                 row.failure_code = "GROUP_INPUTS_CHANGED"
+                row.completed_at = _now()
+                session.flush()
+                return request_public(session, row)
+            if (
+                grouped
+                and request_kind == "replan"
+                and _actual_spend(session, trip_id, grouped=True)
+                != remaining.get("actual_spend")
+            ):
+                row.status = "failed"
+                row.failure_code = "GROUP_EXPENSES_CHANGED"
                 row.completed_at = _now()
                 session.flush()
                 return request_public(session, row)
@@ -722,7 +756,12 @@ class PlanningLifecycleService:
             rank = 0
             for plan in plans:
                 poi_ids = {item.get("poi_id") for item in plan.get("activities") or []}
-                if (not set(planner_input.get("must_visit") or []).issubset(poi_ids)
+                required_must = (
+                    plan.get("_effective_must_visit")
+                    if "_effective_must_visit" in plan
+                    else planner_input.get("must_visit") or []
+                )
+                if (not set(required_must).issubset(poi_ids)
                         or set(planner_input.get("avoid") or []).intersection(poi_ids)):
                     continue
                 gate = dict(plan.get("gate") or {})
@@ -742,6 +781,7 @@ class PlanningLifecycleService:
                 seen.add(fingerprint)
                 rank += 1
                 public_plan = dict(plan)
+                public_plan.pop("_effective_must_visit", None)
                 public_plan["preserved_completed"] = remaining.get(
                     "completed_activity_ids", []
                 )
@@ -752,8 +792,9 @@ class PlanningLifecycleService:
                     public_plan["group_retained_stops"] = remaining["group_retained_stops"]
                 if grouped:
                     suggested = group_inputs.get("priority_poi_ids") or []
-                    public_plan["group_priority_matches"] = [pid for pid in suggested if pid in poi_ids]
-                    public_plan["group_priority_unmatched"] = [pid for pid in suggested if pid not in poi_ids]
+                    covered_pois = poi_ids | retained_completed_pois
+                    public_plan["group_priority_matches"] = [pid for pid in suggested if pid in covered_pois]
+                    public_plan["group_priority_unmatched"] = [pid for pid in suggested if pid not in covered_pois]
                     public_plan["group_plan_date"] = planner_input["date"]
                     window = remaining.get("window")
                     resume = planner_input.get("resume") or {}
@@ -804,6 +845,12 @@ class PlanningLifecycleService:
         key = _require_key(idempotency_key)
         with session_scope(self.settings.database_url) as session:
             alternative = owned_alternative(
+                session, principal.account_id, alternative_id
+            )
+            # Always acquire trip lock before alternative lock to match TripService.update
+            # and prevent AB-BA deadlocks.
+            trip = owned_trip(session, principal.account_id, alternative.trip_id, lock=True)
+            alternative = owned_alternative(
                 session, principal.account_id, alternative_id, lock=True
             )
             request = session.get(PlanningRequestModel, alternative.request_id)
@@ -829,7 +876,6 @@ class PlanningLifecycleService:
                     "version": version_detail(version, active.version_id if active else None),
                     "transition": transition_public(replay),
                 }
-            trip = owned_trip(session, principal.account_id, alternative.trip_id, lock=True)
             if request.status != "completed" or alternative.selectability_state != "current":
                 raise IdentityError("ALTERNATIVE_STALE", "Phương án không còn có thể chọn.", 409)
             if trip.version != request.trip_version or request.data_version != self.settings.snapshot_name:
@@ -917,11 +963,21 @@ class PlanningLifecycleService:
                 active.revision += 1
                 active.updated_at = _now()
             alternative.selectability_state = "selected"
-            session.execute(update(ItineraryAlternativeModel).where(
-                ItineraryAlternativeModel.request_id == request.request_id,
+            supersede_filter = [
                 ItineraryAlternativeModel.alternative_id != alternative.alternative_id,
                 ItineraryAlternativeModel.selectability_state == "current",
-            ).values(selectability_state="superseded"))
+            ]
+            if grouped:
+                supersede_filter.append(ItineraryAlternativeModel.trip_id == trip.trip_id)
+            else:
+                supersede_filter.append(
+                    ItineraryAlternativeModel.request_id == request.request_id
+                )
+            session.execute(
+                update(ItineraryAlternativeModel)
+                .where(*supersede_filter)
+                .values(selectability_state="superseded")
+            )
             trip.review_state = "current"
             if grouped:
                 post_plan_event(
@@ -990,6 +1046,19 @@ class PlanningLifecycleService:
             active = active_for_trip(session, trip.trip_id, lock=True)
             if active is None:
                 raise IdentityError("STATE_CONFLICT", "Chuyến đi chưa có lịch đang dùng.", 409)
+            grouped = group_exists(session, trip.trip_id)
+            if grouped:
+                recorded = version.request_payload or {}
+                if not recorded.get("group_collaboration") or not group_conditions_match_payload(
+                    recorded,
+                    group_planning_inputs(session, trip.trip_id),
+                    trip.traveler_count,
+                ):
+                    raise IdentityError(
+                        "GROUP_INPUTS_CHANGED",
+                        "Phiên bản này không còn khớp điều kiện hiện tại của nhóm.",
+                        409,
+                    )
             transition = ItineraryVersionTransitionModel(
                 account_id=principal.account_id,
                 trip_id=trip.trip_id,
@@ -1005,7 +1074,15 @@ class PlanningLifecycleService:
             active.revision += 1
             active.updated_at = _now()
             trip.review_state = "current"
-            if group_exists(session, trip.trip_id):
+            if grouped:
+                session.execute(
+                    update(ItineraryAlternativeModel)
+                    .where(
+                        ItineraryAlternativeModel.trip_id == trip.trip_id,
+                        ItineraryAlternativeModel.selectability_state == "current",
+                    )
+                    .values(selectability_state="superseded")
+                )
                 post_plan_event(
                     session, trip.trip_id, "Trưởng nhóm đã dùng lại một lịch đã lưu.",
                     f"plan-published:{transition.transition_id}",
@@ -1050,20 +1127,44 @@ class PlanningLifecycleService:
             }
             changes = dict(payload.get("changed_constraints") or {})
             overrides = _replan_overrides(source.request_payload, changes)
-            completed = list(dict.fromkeys([
-                *(key for key, item in known.items() if item["status"] == "completed"),
-                *(payload.get("completed_activity_ids") or []),
-            ]))
-            skipped = list(dict.fromkeys([
-                *(key for key, item in known.items() if item["status"] == "skipped"),
-                *(payload.get("skipped_activity_ids") or []),
-            ]))
-            if any(item not in known for item in completed + skipped):
+            req_completed = list(dict.fromkeys(payload.get("completed_activity_ids") or []))
+            req_skipped = list(dict.fromkeys(payload.get("skipped_activity_ids") or []))
+            if any(item not in known for item in req_completed + req_skipped):
                 raise IdentityError("VALIDATION_ERROR", "Hoạt động không thuộc lịch của chuyến đi.", 422)
-            if set(completed) & set(skipped):
+            if set(req_completed) & set(req_skipped):
                 raise IdentityError(
                     "VALIDATION_ERROR", "Mỗi điểm chỉ có thể đánh dấu đã đi hoặc bỏ qua.", 422,
                 )
+            # Explicit status updates may correct a previously retained status.
+            completed = list(dict.fromkeys([
+                *(key for key, item in known.items()
+                  if item["status"] == "completed" and key not in req_skipped),
+                *req_completed,
+            ]))
+            skipped = list(dict.fromkeys([
+                *(key for key, item in known.items()
+                  if item["status"] == "skipped" and key not in req_completed),
+                *req_skipped,
+            ]))
+            if grouped:
+                try:
+                    window_date = _window(
+                        trip_public(session, trip, include_days=False),
+                        payload.get("remaining_from"),
+                        self._clock(),
+                    )["date"]
+                except IdentityError:
+                    window_date = None
+                if window_date is not None:
+                    # Retain earlier-day group stops when replanning on a later day
+                    # so Day-1 stops do not vanish or lose avoid/paid_access protection.
+                    earlier = [
+                        key for key, item in known.items()
+                        if item["date"] < window_date
+                        and key not in completed
+                        and key not in skipped
+                    ]
+                    completed = list(dict.fromkeys([*completed, *earlier]))
             here = _current_stop(completed, known) or {}
             current_poi = payload.get("current_poi_id")
             include_current_stop = bool(payload.get("include_current_stop"))

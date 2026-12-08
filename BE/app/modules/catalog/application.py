@@ -28,12 +28,14 @@ def get_place(catalog: dict, identifier: str) -> dict:
     return public_place(row, catalog["snapshot"], detail=True)
 
 
-def resolve_place(catalog: dict, identifier: str) -> dict | None:
+def resolve_place(
+    catalog: dict, identifier: str, *, include_excluded: bool = True
+) -> dict | None:
     """Public cross-capability contract; does not expose snapshot infrastructure."""
-    try:
-        return get_place(catalog, identifier)
-    except CatalogNotFound:
+    row = next((item for item in catalog["pois"] if place_id(item) == identifier), None)
+    if row is None or (not include_excluded and row.get("status") == "excluded"):
         return None
+    return public_place(row, catalog["snapshot"], detail=True)
 
 
 def normalize_place_name(value: str) -> str:

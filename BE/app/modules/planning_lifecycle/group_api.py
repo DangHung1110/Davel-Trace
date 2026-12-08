@@ -23,8 +23,12 @@ from BE.app.modules.planning_lifecycle.group_plans import (
 )
 from BE.app.modules.planning_lifecycle.infrastructure import active_for_trip, iso
 from BE.app.modules.routing.application import route_for_places
-from BE.app.modules.trip_groups.models import GroupPlanVoteModel
-from BE.app.modules.trip_groups.service import group_planning_inputs, require_trip_group
+from BE.app.modules.trip_groups.models import GroupMemberModel, GroupPlanVoteModel
+from BE.app.modules.trip_groups.service import (
+    group_actual_spend,
+    group_planning_inputs,
+    require_trip_group,
+)
 
 router = APIRouter(prefix="/v1/trip-groups", tags=["trip-group-planning"])
 
@@ -68,20 +72,33 @@ def _stops_public(stops, catalog):
 
 
 def _overview(plan):
-    return {
+    overview = {
         "total_km": plan.get("total_km") or 0,
         "total_cost_vnd": plan.get("total_cost") or 0,
         "priority_matches": plan.get("group_priority_matches") or [],
         "priority_unmatched": plan.get("group_priority_unmatched") or [],
     }
+    if plan.get("access_fees"):
+        overview["access_fees"] = plan["access_fees"]
+    if plan.get("warnings"):
+        overview["warnings"] = plan["warnings"]
+    if plan.get("window"):
+        overview["window"] = plan["window"]
+    return overview
 
 
 def _round_for_review(session, trip, snapshot_name):
     latest = latest_group_round(session, trip, snapshot_name)
-    # A new approved requirement makes previously computed drafts unsafe to vote on.
-    if latest is not None and not group_conditions_match(
-        latest, group_planning_inputs(session, trip.trip_id)
+    # A new approved requirement, headcount change, or expense update makes drafts stale.
+    if latest is None:
+        return None, []
+    if not group_conditions_match(
+        latest, group_planning_inputs(session, trip.trip_id), trip.traveler_count
     ):
+        return None, []
+    if latest.request_kind == "replan" and float(
+        group_actual_spend(session, trip.trip_id)
+    ) != float((latest.remaining_context or {}).get("actual_spend") or 0):
         return None, []
     return latest, available_alternatives(session, latest)
 
@@ -103,8 +120,15 @@ def shared_plan_snapshot(session, trip, account_id, snapshot_name, catalog):
     if current is not None and alternatives:
         votes = list(
             session.scalars(
-                select(GroupPlanVoteModel).where(
-                    GroupPlanVoteModel.request_id == current.request_id
+                select(GroupPlanVoteModel)
+                .join(
+                    GroupMemberModel,
+                    (GroupMemberModel.trip_id == trip.trip_id)
+                    & (GroupMemberModel.account_id == GroupPlanVoteModel.voter_account_id),
+                )
+                .where(
+                    GroupPlanVoteModel.request_id == current.request_id,
+                    GroupMemberModel.active.is_(True),
                 )
             )
         )

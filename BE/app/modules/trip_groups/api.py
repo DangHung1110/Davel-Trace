@@ -74,6 +74,12 @@ class ContributionBody(Body):
     method: Literal["manual", "demo"] = "manual"
 
 
+class ContributionUpdateBody(Body):
+    amount_vnd: int = Field(gt=0, le=10**12, strict=True)
+    note: str = Field(default="", max_length=500)
+    version: int | None = Field(default=None, ge=1)
+
+
 @router.get("")
 def list_groups(current: Actor):
     return TripGroupService().list(current.account_id)
@@ -192,6 +198,18 @@ def contribute(
 ):
     return TripGroupService().save_contribution(
         current.account_id, trip_id, body.model_dump(), key
+    )
+
+
+@router.patch("/{trip_id}/fund/contributions/{contribution_id}")
+def edit_contribution(
+    trip_id: UUID,
+    contribution_id: UUID,
+    body: ContributionUpdateBody,
+    current: Actor,
+):
+    return TripGroupService().update_contribution(
+        current.account_id, trip_id, contribution_id, body.model_dump()
     )
 
 

@@ -395,6 +395,11 @@ def _detail(session, trip: TripModel, actor: GroupMemberModel) -> dict:
         session.get(GroupMessageModel, group.pinned_message_id)
         if group and group.pinned_message_id else None
     )
+    pinned_author = (
+        session.get(GroupMemberModel, pinned.member_id)
+        if pinned is not None and pinned.member_id is not None
+        else None
+    )
     supporters: dict[str, set[UUID]] = defaultdict(set)
     for item in suggestions:
         if item.kind == "place" and item.poi_id:
@@ -402,7 +407,7 @@ def _detail(session, trip: TripModel, actor: GroupMemberModel) -> dict:
     return {
         **_summary(trip, actor, sum(member.active for member in members)),
         "member_id": str(actor.id),
-        "pinned_meeting": _message_public(pinned, None)
+        "pinned_meeting": _message_public(pinned, pinned_author)
         if pinned is not None and pinned.trip_id == trip.trip_id else None,
         "budget_vnd": int(trip.indicative_budget)
         if trip.indicative_budget is not None
@@ -452,13 +457,13 @@ def _detail(session, trip: TripModel, actor: GroupMemberModel) -> dict:
 
 def _catalog_place(poi_id: str) -> dict:
     try:
-        place = resolve_place(load_catalog(), poi_id)
+        place = resolve_place(load_catalog(), poi_id, include_excluded=False)
     except CatalogUnavailable as error:
         raise IdentityError(
             "CATALOG_UNAVAILABLE", "Chưa tải được địa điểm. Hãy thử lại.", 503
         ) from error
-    if place is None:
-        raise _invalid("Địa điểm không còn trong danh sách. Hãy chọn lại.")
+    if place is None or place.get("verified") is not True:
+        raise _invalid("Địa điểm chưa được xác minh hoặc không còn khả dụng. Hãy chọn lại.")
     return place
 
 
@@ -578,6 +583,7 @@ class TripGroupService:
             trip = require_trip_group(
                 session, account_id, trip_id, leader=True, lock=True
             )
+            _require_writable(trip)
             invite = session.get(GroupInviteModel, invite_id)
             if invite is None or invite.trip_id != trip_id:
                 raise _missing()
@@ -595,14 +601,27 @@ class TripGroupService:
             ).one_or_none()
             if fields is None:
                 raise _invalid("Mã lời mời không hợp lệ hoặc đã hết hạn.")
-            trip = _trip(session, fields.trip_id, lock=True)
-            _require_writable(trip)
+            trip = session.scalar(
+                select(TripModel)
+                .where(TripModel.trip_id == fields.trip_id)
+                .with_for_update()
+            )
+            if trip is None or not group_exists(session, fields.trip_id):
+                raise _invalid("Mã lời mời không hợp lệ hoặc đã hết hạn.")
             invite = session.get(GroupInviteModel, fields.id)
             member = _account_member(session, trip.trip_id, account_id)
-            if member is not None and member.active:
+            if (
+                member is not None
+                and member.active
+                and trip.lifecycle_state == "available"
+            ):
                 return _detail(session, trip, member)
+            # Validate invite state before revealing trip lifecycle state to outsiders.
             if invite is None or _invite_status(invite, utc_now()) != "active":
                 raise _invalid("Mã lời mời không hợp lệ hoặc đã hết hạn.")
+            if trip.lifecycle_state in ("deleted", "purged"):
+                raise _invalid("Mã lời mời không hợp lệ hoặc đã hết hạn.")
+            _require_writable(trip)
             _require_capacity(session, trip.trip_id)
             if member is None:
                 member = GroupMemberModel(trip_id=trip.trip_id, account_id=account_id)
@@ -635,16 +654,25 @@ class TripGroupService:
                 raise _missing()
             if member.account_id == trip.account_id:
                 raise _invalid("Nhóm trưởng cần giữ quyền quản lý chuyến đi.")
-            if actor.id != member_id and trip.account_id != account_id:
-                raise IdentityError(
-                    "GROUP_LEADER_REQUIRED",
-                    "Chỉ nhóm trưởng được quản lý thành viên.",
-                    403,
-                )
+            if actor.id != member_id:
+                if trip.account_id != account_id:
+                    raise IdentityError(
+                        "GROUP_LEADER_REQUIRED",
+                        "Chỉ nhóm trưởng được quản lý thành viên.",
+                        403,
+                    )
+                _require_writable(trip)
             member.active = False
             session.execute(
                 delete(GroupSuggestionVoteModel).where(
                     GroupSuggestionVoteModel.member_id == member_id
+                )
+            )
+            # Clear suggestions (including approved & profile copies) so re-joining
+            # cannot resurrect stale preferences or must_visit/avoid conflicts.
+            session.execute(
+                delete(GroupSuggestionModel).where(
+                    GroupSuggestionModel.member_id == member_id
                 )
             )
             if member.account_id is not None:
@@ -895,7 +923,14 @@ class TripGroupService:
             if message_id and (message is None or message.trip_id != trip_id or message.kind != "meeting"):
                 raise _missing()
             group.pinned_message_id = message_id
-            return {"pinned_meeting": _message_public(message, None) if message else None}
+            author = (
+                session.get(GroupMemberModel, message.member_id)
+                if message is not None and message.member_id is not None
+                else None
+            )
+            return {
+                "pinned_meeting": _message_public(message, author) if message else None
+            }
 
     def save_contribution(
         self, account_id: UUID, trip_id: UUID, values: dict, key: str
@@ -945,6 +980,38 @@ class TripGroupService:
             save_receipt(
                 session, account_id, operation, str(trip_id), key_hash, fingerprint, row.id, 201
             )
+            return _detail(session, trip, actor)
+
+    def update_contribution(
+        self, account_id: UUID, trip_id: UUID, contribution_id: UUID, values: dict
+    ) -> dict:
+        with session_scope(self.database_url) as session:
+            trip = _trip(session, trip_id, lock=True)
+            actor = _require_actor(session, account_id, trip)
+            _require_writable(trip)
+            row = self._editable_expense(session, trip, actor, contribution_id)
+            if row.kind != "contribution":
+                raise _invalid("Chỉ điều chỉnh được khoản đóng quỹ qua thao tác này.")
+            if values.get("version") not in (None, row.version):
+                raise IdentityError(
+                    "VERSION_CONFLICT", "Khoản đóng quỹ đã thay đổi. Hãy tải lại.", 409
+                )
+            before = _expense_public(row)
+            new_amount = values["amount_vnd"]
+            contributed, spent = _fund_amounts(
+                [item for item in _costs(session, trip_id) if item is not row]
+            )
+            if contributed + new_amount < spent:
+                raise IdentityError(
+                    "GROUP_FUND_INSUFFICIENT",
+                    "Số tiền đóng mới thấp hơn tổng đã chi từ quỹ.",
+                    409,
+                )
+            row.amount_vnd = new_amount
+            row.note = values.get("note", "")
+            row.version += 1
+            session.flush()
+            _log_expense_change(session, row, actor.id, before)
             return _detail(session, trip, actor)
 
     def save_expense(
@@ -1075,11 +1142,17 @@ class TripGroupService:
         if row is None or row.trip_id != trip.trip_id or row.deleted_at is not None:
             raise _missing()
         if row.author_id != actor.id:
-            raise IdentityError(
-                "GROUP_EXPENSE_FORBIDDEN",
-                "Chỉ người ghi khoản chi được chỉnh sửa.",
-                403,
+            author = session.get(GroupMemberModel, row.author_id)
+            leader_cleanup = (
+                trip.account_id == actor.account_id
+                and (author is None or not author.active)
             )
+            if not leader_cleanup:
+                raise IdentityError(
+                    "GROUP_EXPENSE_FORBIDDEN",
+                    "Chỉ người ghi khoản chi được chỉnh sửa.",
+                    403,
+                )
         return row
 
     def delete_expense(self, account_id: UUID, trip_id: UUID, expense_id: UUID) -> dict:

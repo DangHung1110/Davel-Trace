@@ -30,6 +30,8 @@ def preview(principal, trip_id: str, activity_ids: list[str], catalog: dict,
 
 def preview_places(principal, trip_id: str, poi_ids: list[str], catalog: dict,
                    matrix: dict, trip_reader, route_provider, estimate_provider) -> dict:
+    if not 2 <= len(poi_ids) <= 25 or len(set(poi_ids)) != len(poi_ids):
+        raise ValueError("A route requires 2-25 distinct ordered places.")
     trip_reader.get(principal, UUID(trip_id))
     return route_for_places(poi_ids, catalog, matrix, route_provider, estimate_provider)
 

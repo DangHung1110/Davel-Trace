@@ -384,3 +384,191 @@ def test_member_idea_parsing_does_not_edit_the_group(group, monkeypatch):
         {"kind": "food", "title": "Mì Quảng"},
     ]
     assert not service.detail(member, trip)["suggestions"]
+
+
+def test_removed_member_suggestions_are_cleared_and_do_not_conflict_on_rejoin(
+    group, monkeypatch
+):
+    service, trip, leader, member, _outsider = group
+    monkeypatch.setattr(
+        "BE.app.modules.trip_groups.service._catalog_place",
+        lambda poi_id: {"name": poi_id, "verified": True},
+    )
+    joined = service.join(member, service.create_invite(leader, trip)["code"], None)
+    member_id = UUID(joined["member_id"])
+    added = service.suggest(
+        member,
+        trip,
+        {
+            "kind": "place",
+            "poi_id": "beach",
+            "title": "",
+            "notes": "",
+            "priority": True,
+            "use_profile": False,
+        },
+    )
+    suggestion_id = UUID(added["suggestions"][0]["id"])
+    service.suggestion_action(leader, trip, suggestion_id, "approval", True)
+    service.remove_member(leader, trip, member_id)
+    # Leader can now approve an opposite avoid constraint for the same place.
+    avoided = service.suggest(
+        leader,
+        trip,
+        {
+            "kind": "avoid",
+            "poi_id": "beach",
+            "title": "",
+            "notes": "",
+            "priority": False,
+            "use_profile": False,
+        },
+    )
+    service.suggestion_action(leader, trip, UUID(avoided["suggestions"][0]["id"]), "approval", True)
+    # Re-joining must not resurrect the removed member's old approved place suggestion.
+    service.join(member, service.create_invite(leader, trip)["code"], None)
+    with session_scope(service.database_url) as session:
+        inputs = group_planning_inputs(session, trip)
+        assert inputs["must_visit"] == []
+        assert inputs["avoid"] == ["beach"]
+
+
+def test_catalog_place_rejects_unverified_and_excluded_places(group, monkeypatch):
+    from BE.app.modules.trip_groups import service as group_svc
+
+    monkeypatch.setattr(
+        group_svc,
+        "load_catalog",
+        lambda: {
+            "snapshot": "test",
+            "pois": [
+                {"poi_id": "ok", "name": "Cầu Rồng", "lat": 16.06, "lon": 108.22, "verified": True},
+                {"poi_id": "unverified", "name": "Chưa duyệt", "lat": 16.06, "lon": 108.22, "verified": False},
+                {"poi_id": "excluded", "name": "Loại", "lat": 16.06, "lon": 108.22, "verified": True, "status": "excluded"},
+            ],
+        },
+    )
+    assert group_svc._catalog_place("ok")["name"] == "Cầu Rồng"
+    for bad in ("unverified", "excluded", "missing"):
+        with pytest.raises(IdentityError) as err:
+            group_svc._catalog_place(bad)
+        assert err.value.status == 422
+
+
+def test_join_does_not_leak_archived_state_for_revoked_invite(group):
+    service, trip, leader, _member, outsider = group
+    invite = service.create_invite(leader, trip)
+    service.revoke_invite(leader, trip, UUID(invite["id"]))
+    with session_scope(service.database_url) as session:
+        session.get(TripModel, trip).lifecycle_state = "archived"
+    with pytest.raises(IdentityError) as err:
+        service.join(outsider, invite["code"], None)
+    assert err.value.status == 422
+    assert err.value.code == "VALIDATION_ERROR"
+
+
+def test_leader_can_fix_departed_member_expense_and_adjust_contribution(group):
+    service, trip, leader, member, _outsider = group
+    owner_id = UUID(service.detail(leader, trip)["member_id"])
+    member_id = UUID(
+        service.join(member, service.create_invite(leader, trip)["code"], None)["member_id"]
+    )
+    # Member logs a typo contribution (500k) and an expense, then leaves.
+    contrib = service.save_contribution(
+        member, trip, {"amount_vnd": 500_000, "note": "Gõ nhầm"}, "contrib-typo-1"
+    )
+    contrib_id = UUID(contrib["fund"]["contributions"][0]["id"])
+    service.save_expense(
+        leader,
+        trip,
+        {
+            "payer_id": owner_id,
+            "member_ids": [owner_id, member_id],
+            "kind": "expense",
+            "source": "fund",
+            "amount_vnd": 100_000,
+            "label": "Gửi xe",
+        },
+    )
+    # Member can adjust their own contribution down to 200k (>= 100k spent), but not 50k.
+    with pytest.raises(IdentityError) as low:
+        service.update_contribution(
+            member, trip, contrib_id, {"amount_vnd": 50_000, "note": "Quá thấp", "version": 1}
+        )
+    assert low.value.code == "GROUP_FUND_INSUFFICIENT"
+    adjusted = service.update_contribution(
+        member, trip, contrib_id, {"amount_vnd": 200_000, "note": "Sửa lại", "version": 1}
+    )
+    assert adjusted["fund"]["contributed_vnd"] == 200_000
+    assert adjusted["fund"]["balance_vnd"] == 100_000
+    # Member records a bogus personal expense and leaves; leader can now clean it up.
+    bogus = service.save_expense(
+        member,
+        trip,
+        {
+            "payer_id": owner_id,
+            "member_ids": [owner_id, member_id],
+            "kind": "expense",
+            "amount_vnd": 9_999_999,
+            "label": "Ghi nhầm",
+        },
+    )
+    bogus_id = UUID(
+        next(row["id"] for row in bogus["expenses"] if row["label"] == "Ghi nhầm")
+    )
+    service.remove_member(leader, trip, member_id)
+    cleaned = service.delete_expense(leader, trip, bogus_id)
+    assert all(row["id"] != str(bogus_id) for row in cleaned["expenses"])
+
+
+def test_pinned_meeting_includes_author_display_name(group, monkeypatch):
+    service, trip, leader, member, _outsider = group
+    service.join(member, service.create_invite(leader, trip)["code"], None)
+    monkeypatch.setattr(
+        "BE.app.modules.trip_groups.service._catalog_place",
+        lambda poi_id: {"name": "Cầu Rồng", "verified": True},
+    )
+    meeting = service.post_message(member, trip, "Tập trung cổng chính", "dragon")
+    pinned = service.pin_meeting(leader, trip, UUID(meeting["id"]))["pinned_meeting"]
+    assert pinned["display_name"] == "Minh"
+    assert service.detail(leader, trip)["pinned_meeting"]["display_name"] == "Minh"
+
+
+def test_purge_accounts_cleans_group_membership_suggestions_and_votes(group, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from BE.scripts import purge_accounts
+
+    service, trip, leader, member, _outsider = group
+    monkeypatch.setattr(
+        "BE.app.modules.trip_groups.service._catalog_place",
+        lambda poi_id: {"name": poi_id, "verified": True},
+    )
+    service.join(member, service.create_invite(leader, trip)["code"], None)
+    service.suggest(
+        member,
+        trip,
+        {
+            "kind": "interest",
+            "title": "",
+            "notes": "",
+            "priority": False,
+            "use_profile": True,
+        },
+    )
+    with session_scope(service.database_url) as session:
+        acc = session.get(AccountModel, member)
+        acc.status = "deletion_pending"
+        acc.purge_after = datetime.now(timezone.utc) - timedelta(minutes=1)
+    monkeypatch.setattr(
+        purge_accounts,
+        "get_settings",
+        lambda: Settings(app_mode=AppMode.test, database_url=service.database_url),
+    )
+    assert purge_accounts.purge_due_accounts() == 1
+    detail = service.detail(leader, trip)
+    assert detail["attendee_count"] == 1
+    assert detail["suggestions"] == []
+    assert any(
+        not row["active"] and row["display_name"] == "Tài khoản đã xóa"
+        for row in detail["members"]
+    )

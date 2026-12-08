@@ -217,7 +217,7 @@ class AiAssistanceService:
             places = {
                 row["poi_id"]: row
                 for row in reader()["pois"]
-                if row.get("status") != "excluded"
+                if row.get("status") != "excluded" and row.get("verified") is True
             }
             draft = self.interpret(
                 text, catalog=list(places.values()), trip_context={}

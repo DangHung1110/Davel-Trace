@@ -292,3 +292,186 @@ def test_approved_requirement_closes_old_round_and_cannot_be_dropped(planning_gr
         activity["poi_id"]
         for activity in refreshed["alternatives"][0]["plan"]["activities"]
     }
+
+
+def test_effective_must_visit_allows_profile_dropped_place_without_wiping_plans(
+    group, monkeypatch
+):
+    groups, trip_id, leader_id, member_id, _ = group
+    groups.join(member_id, groups.create_invite(leader_id, trip_id)["code"], None)
+    monkeypatch.setattr(
+        "BE.app.modules.trip_groups.service._catalog_place",
+        lambda poi_id: {"name": poi_id, "verified": True},
+    )
+    detail = groups.suggest(
+        member_id,
+        trip_id,
+        {
+            "kind": "place",
+            "poi_id": "blocked-by-profile",
+            "title": "",
+            "notes": "",
+            "priority": False,
+            "use_profile": False,
+        },
+    )
+    groups.suggestion_action(
+        leader_id, trip_id, UUID(detail["suggestions"][0]["id"]), "approval", True
+    )
+    settings = Settings(app_mode=AppMode.test, database_url=groups.database_url)
+    # Planner drops blocked-by-profile via _effective_must_visit=[] and warns honestly.
+    def planner(_trip, _target, _kind):
+        plan = _alternative("beach", "cafe")
+        plan["_effective_must_visit"] = []
+        plan["warnings"] = ["khong dua vao lich 'blocked-by-profile': bi loai boi ho so"]
+        return {"plans": [plan]}
+
+    service = PlanningLifecycleService(settings, planner=planner)
+    result = service.create_planning_request(_principal(leader_id), trip_id, "effective-must-1")
+    assert result["returned_count"] == 1
+    assert "_effective_must_visit" not in result["alternatives"][0]["plan"]
+
+
+def test_expense_change_closes_replan_voting_round_and_activate_validates_group(
+    planning_group, monkeypatch
+):
+    groups, trip_id, service, actors, client, _captures = planning_group
+    leader, member = actors["leader"], actors["member"]
+    first = service.create_planning_request(leader, trip_id, "round-initial")
+    accepted = service.accept(
+        leader, first["alternatives"][0]["alternative_id"], "accept-initial"
+    )
+    version_id = accepted["version"]["version_id"]
+    path = f"/v1/trip-groups/{trip_id}/plans"
+    stops = client.get(path, headers={"subject": "member"}).json()["active"]["activities"]
+    monkeypatch.setattr(
+        "BE.app.modules.planning_lifecycle.service._require_routable_start",
+        lambda poi, directory: None,
+    )
+    replanned = service.replan(
+        leader,
+        trip_id,
+        "replan-before-expense",
+        {
+            "source_version_id": version_id,
+            "target_count": 2,
+            "remaining_from": "2027-01-08T13:00:00+07:00",
+            "completed_activity_ids": [stops[0]["id"]],
+            "current_poi_id": "meeting",
+        },
+    )
+    assert client.get(path, headers={"subject": "member"}).json()["round"] is not None
+    # Adding a new group expense invalidates the open replan voting round immediately.
+    detail = groups.detail(leader.account_id, trip_id)
+    groups.save_expense(
+        leader.account_id,
+        trip_id,
+        {
+            "payer_id": UUID(detail["member_id"]),
+            "member_ids": [UUID(m["id"]) for m in detail["members"]],
+            "kind": "expense",
+            "label": "Ăn trưa",
+            "amount_vnd": 120_000,
+        },
+    )
+    assert client.get(path, headers={"subject": "member"}).json()["round"] is None
+    # Voting on the stale replan round fails with 409 ROUND_CLOSED.
+    vote_res = client.put(
+        f"{path}/{replanned['request_id']}/vote",
+        headers={"subject": "member"},
+        json={"alternative_id": replanned["alternatives"][0]["alternative_id"]},
+    )
+    assert vote_res.status_code == 409
+    # Approving a new hard constraint blocks reactivating old version_id.
+    sug = groups.suggest(
+        member.account_id,
+        trip_id,
+        {
+            "kind": "avoid",
+            "poi_id": "beach",
+            "title": "",
+            "notes": "",
+            "priority": False,
+            "use_profile": False,
+        },
+    )
+    groups.suggestion_action(
+        leader.account_id, trip_id, UUID(sug["suggestions"][0]["id"]), "approval", True
+    )
+    with pytest.raises(IdentityError) as stale:
+        service.activate(leader, UUID(version_id), "reactivate-stale-group-v1")
+    assert stale.value.code == "GROUP_INPUTS_CHANGED"
+
+
+def test_group_replan_allows_status_override_and_prunes_completed_soft_weights(
+    planning_group, monkeypatch
+):
+    groups, trip_id, service, actors, client, captures = planning_group
+    leader, member = actors["leader"], actors["member"]
+    groups.suggest(
+        member.account_id,
+        trip_id,
+        {
+            "kind": "place",
+            "poi_id": "beach",
+            "title": "",
+            "notes": "",
+            "priority": True,
+            "use_profile": False,
+        },
+    )
+    groups.suggest(
+        leader.account_id,
+        trip_id,
+        {
+            "kind": "place",
+            "poi_id": "market",
+            "title": "",
+            "notes": "",
+            "priority": True,
+            "use_profile": False,
+        },
+    )
+    first = service.create_planning_request(leader, trip_id, "round-for-override")
+    v1 = service.accept(
+        leader, first["alternatives"][0]["alternative_id"], "accept-for-override"
+    )["version"]["version_id"]
+    path = f"/v1/trip-groups/{trip_id}/plans"
+    stops = client.get(path, headers={"subject": "member"}).json()["active"]["activities"]
+    monkeypatch.setattr(
+        "BE.app.modules.planning_lifecycle.service._require_routable_start",
+        lambda poi, directory: None,
+    )
+    r1 = service.replan(
+        leader,
+        trip_id,
+        "replan-mark-skipped",
+        {
+            "source_version_id": v1,
+            "target_count": 2,
+            "remaining_from": "2027-01-08T12:00:00+07:00",
+            "skipped_activity_ids": [stops[0]["id"]],
+            "current_poi_id": "meeting",
+        },
+    )
+    # Completed/skipped beach is pruned from soft_poi_weights so market keeps full weight.
+    assert "beach" not in captures[-1][1]["soft_poi_weights"]
+    assert "market" in captures[-1][1]["soft_poi_weights"]
+    v2 = service.accept(
+        leader, r1["alternatives"][0]["alternative_id"], "accept-r1"
+    )["version"]["version_id"]
+    # Leader can correct stops[0] from skipped -> completed in the next replan without 422.
+    r2 = service.replan(
+        leader,
+        trip_id,
+        "replan-correct-status",
+        {
+            "source_version_id": v2,
+            "target_count": 2,
+            "remaining_from": "2027-01-08T14:00:00+07:00",
+            "completed_activity_ids": [stops[0]["id"]],
+            "current_poi_id": "meeting",
+        },
+    )
+    assert r2["returned_count"] >= 1
+    assert "beach" in r2["alternatives"][0]["plan"]["group_priority_matches"]
