@@ -143,6 +143,8 @@ def main() -> int:
     parser.add_argument("--out", type=Path, default=OUT)
     parser.add_argument("--replace", action="store_true",
                         help="replace artifacts previously created by this builder")
+    parser.add_argument("--pointer-only", action="store_true",
+                        help="schema-2 pointer retraining against the frozen E4 data")
     parser.add_argument("--smoke-data", type=Path, help="fresh shared-pipeline teacher smoke folder")
     args = parser.parse_args()
     repo = ROOT
@@ -157,19 +159,29 @@ def main() -> int:
     from BE.app.services.plan_pipeline import source_fingerprint
     source_sha = source_fingerprint(ROOT)
     contract = bundle_contract()
+    if args.pointer_only:
+        from BE.ml.pointer.features import FEATURE_SCHEMA
+        contract["feature_schema"] = FEATURE_SCHEMA
+        contract["pointer_files"] = {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
+            for name in ("BE/ml/pointer/features.py", "BE/ml/pointer/train.py", "BE/ml/pointer/provenance.py")}
     if any((r.get("planner") or {}).get("pipeline_sha256") != source_sha for r in smoke):
         raise SystemExit("Smoke source fingerprint differs from current bundle; regenerate into a new folder")
     out = args.out
     out.mkdir(parents=True, exist_ok=True)
     names = ["davel_teacher_bundle.zip", "dataset-metadata.json", "davel_teacher_v4.ipynb", "KAGGLE_README.md",
              "davel_filter_v4_train.ipynb", "davel_pointer_v1.ipynb"]
-    if any((out / name).exists() for name in names) and not args.replace:
+    output_names = [names[i] for i in (0, 1, 3, 5)] if args.pointer_only else names
+    if any((out / name).exists() for name in output_names) and not args.replace:
         raise SystemExit("Refusing to overwrite an existing Kaggle bundle artifact")
-    for name in names[4:]:
+    for name in (names[5:] if args.pointer_only else names[4:]):
         training = json.loads((repo / "BE/ml/notebooks" / name).read_text(encoding="utf-8"))
         validation = training["cells"][3]
         code = "".join(validation["source"])
         code = code.replace("seen = set()", contract_check(contract) + "seen = set()")
+        if args.pointer_only:
+            code += "\nassert FEATURE_SCHEMA == EXPECTED_BUNDLE['feature_schema']\n"
+            code += "for name, digest in EXPECTED_BUNDLE['pointer_files'].items():\n"
+            code += "    assert hashlib.sha256((bundle_repo / name).read_bytes()).hexdigest() == digest, 'Pointer code was modified'\n"
         validation["source"] = code.splitlines(True)
         (out / name).write_text(json.dumps(training, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     requirements = "\n".join(f"{name}=={version}" for name, version in VERSIONS.items()) + "\n"
@@ -185,6 +197,7 @@ def main() -> int:
              repo / "BE" / "ml" / "filter" / "train.py",
              repo / "BE" / "ml" / "pointer" / "__init__.py",
              repo / "BE" / "ml" / "pointer" / "features.py",
+             repo / "BE" / "ml" / "pointer" / "provenance.py",
              repo / "BE" / "ml" / "pointer" / "train.py",
              repo / "BE" / "app" / "services" / "pointer_hint.py",
              repo / "reports" / "objective_v1" / "scripts" / "eval_filter_v4_e2e.py",
@@ -216,8 +229,11 @@ def main() -> int:
     stage.rmdir()
     metadata = {"title": "davel-teacher-shared-bundle", "id": "YOUR_KAGGLE_USERNAME/davel-teacher-shared-bundle",
                 "licenses": [{"name": "CC0-1.0"}], "isPrivate": True}
+    if args.pointer_only:
+        metadata.update(title="davel-pointer-align-bundle", id="YOUR_KAGGLE_USERNAME/davel-pointer-align-bundle")
     (out / names[1]).write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
-    (out / names[2]).write_text(json.dumps(notebook(smoke, contract), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    if not args.pointer_only:
+        (out / names[2]).write_text(json.dumps(notebook(smoke, contract), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     readme = """# Sinh teacher E4 và train trên Kaggle
 
 Teacher dùng **v2_candidate_e4**, runtime vẫn mặc định v1. Không trộn dữ liệu teacher cũ.
@@ -256,6 +272,8 @@ Không pin numpy. LOCAL_SMOKE=None bỏ so sánh điểm với máy local, vẫn
 Fingerprint, tên objective và SHA weights phải khớp; gặp lỗi provenance thì chọn đúng bundle/data,
 không bỏ assert. Manifest trong ZIP ghi revision và fingerprint của mã nguồn đóng gói.
 """
+    if args.pointer_only:
+        readme = (ROOT / "BE/ml/pointer/KAGGLE_README.md").read_text(encoding="utf-8")
     (out / names[3]).write_text(readme, encoding="utf-8")
     with zipfile.ZipFile(zip_path) as zf:
         print(f"bundle={zip_path} size={zip_path.stat().st_size} bytes")

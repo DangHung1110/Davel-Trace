@@ -12,6 +12,43 @@ FEATURES = (
     "precedence_satisfied", "end_token",
 )
 WIDTH = len(FEATURES)
+FEATURE_SCHEMA = 2
+
+
+def candidate_group(state: dict, vocab: dict) -> list[list[float]]:
+    """Encode the optimizer hint state, in pool order, followed by END.
+
+    The optimizer owns candidate feasibility and clock stepping. Training replays
+    that same walk, so neither this encoder nor the trainer approximates them.
+    Candidate tuples are (greedy_key, node, feasible_start, meal_slot, poi, leg).
+    """
+    trip = state["trip"]
+    rows = []
+    for _key, node, start, _slot, poi, leg in state["candidates"]:
+        cat = poi.category or "unknown"
+        rows.append(encode_candidate(
+            {"visit_min": poi.visit_min, "open_min": poi.open_min,
+             "close_min": poi.close_min, "windows": poi.windows, "fee": poi.fee},
+            category_id=vocab.get(cat, len(vocab)), score=poi.score, leg_min=leg,
+            arrival_min=start, clock=state["clock"], end_min=trip.end_min,
+            is_must=poi.poi_id in state["must_left"], must_remaining=len(state["must_left"]),
+            same_zone=bool(state["previous"] and state["previous"].zone == poi.zone),
+            restaurant=poi.restaurant,
+            meal_due=bool(poi.restaurant and (660 <= state["clock"] < 840 or 1020 <= state["clock"] < 1260)),
+            category_count=state["used_cats"].get(cat, 0), progress=state["progress"],
+            pool_position=node-1, budget_m=trip.budget_m, travelers=trip.travelers,
+            pace=trip.pace, outdoor_bias=trip.outdoor_bias,
+            precedence_satisfied=not any(
+                second == poi.poi_id and first in state["pool_ids"] and first not in state["visited"]
+                for first, second in state["precedence"])))
+    rows.append(encode_candidate({}, category_id=0, score=0, leg_min=0,
+        arrival_min=state["clock"], clock=state["clock"], end_min=trip.end_min,
+        is_must=False, must_remaining=len(state["must_left"]), same_zone=False,
+        restaurant=False, meal_due=False, category_count=0, progress=state["progress"],
+        pool_position=state["pool_size"], end_token=True,
+        budget_m=trip.budget_m, travelers=trip.travelers, pace=trip.pace,
+        outdoor_bias=trip.outdoor_bias))
+    return rows
 
 
 def encode_candidate(poi: dict, *, category_id: int, score: float, leg_min: float,

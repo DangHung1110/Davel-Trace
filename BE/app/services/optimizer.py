@@ -393,7 +393,8 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
                  late_end_min: int | None = None,
                  dup_free: frozenset = frozenset(),
                  objective: "objective_mod.Spec | None" = None,
-                 _closer: int | None = None) -> list[tuple[int, int]]:
+                 _closer: int | None = None,
+                 _select=None) -> list[tuple[int, int]]:
     """Deterministic feasible-ish tour used as a CP-SAT solution hint.
 
     Why: with the expanded candidate pool (all verified snapshot POIs) the
@@ -826,37 +827,45 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
                 # it left a dinner that closes at 19:30 no time to start).
                 closing_later = (key, i, start, slot)
                 continue
-            if os.environ.get("DAVEL_POINTER", "").strip():
-                prev_poi = pois[node_of[previous] - 1] if previous else None
-                pointer_items.append((key, i, start, slot, poi, {
-                    "clock": clock, "arrival": start, "end_min": trip.end_min,
-                    "leg": leg, "must": mandatory, "must_remaining": len(must_left),
-                    "same_zone": bool(prev_poi and prev_poi.zone == poi.zone),
-                    "category_count": used_cats.get(poi.category, 0),
-                    "progress": len(hint), "pool_position": i - 1,
-                    "budget_m": trip.budget_m, "travelers": trip.travelers,
-                    "pace": trip.pace, "outdoor_bias": trip.outdoor_bias,
-                    "visited": {pois[j - 1].poi_id for j in placed},
-                    "pool_ids": set(node_of),
-                    "precedence": precedence or []}))
+            if _select is not None or os.environ.get("DAVEL_POINTER", "").strip():
+                pointer_items.append((key, i, start, slot, poi, leg))
             if best is None or key < best[0]:
                 best = (key, i, start, slot)
         # Score all feasible actions together so model B's candidate-context
         # summary uses the same candidate group seen during training.
-        if pointer_items:
-            try:
-                from BE.app.services import pointer_hint
-                learned_scores = pointer_hint.score_group(
-                    [(item[4], item[5]) for item in pointer_items])
-                if learned_scores is not None:
-                    best = None
-                    for item, learned in zip(pointer_items, learned_scores):
-                        key = (*item[0][:2], -learned, *item[0][2:])
-                        candidate = (key, item[1], item[2], item[3])
-                        if best is None or key < best[0]:
-                            best = candidate
-            except (OSError, ValueError, ImportError):
-                pass  # Optional artifacts never gate planning.
+        if _select is not None or os.environ.get("DAVEL_POINTER", "").strip():
+            state = dict(candidates=pointer_items, clock=clock, trip=trip,
+                must_left={pois[j-1].poi_id for j in must_left},
+                previous=pois[node_of[previous]-1] if previous else None,
+                used_cats=dict(used_cats), progress=len(hint), pool_size=len(pois),
+                visited={pois[j-1].poi_id for j in placed}, pool_ids=set(node_of),
+                precedence=list(precedence or []))
+            if _select is not None:
+                # Teacher forcing uses this exact walk, never teacher timestamps.
+                # A target outside the runtime mask ends this replay prefix.
+                selected = _select(state)
+                if selected is None:
+                    break
+                chosen = next((item for item in pointer_items if item[1] == selected), None)
+                if chosen is None:
+                    raise ValueError("replay selected a node outside the hint candidate group")
+                best = chosen[:4]
+            else:
+                try:
+                    from BE.app.services import pointer_hint
+                    learned_scores = pointer_hint.score_group(state)
+                    if learned_scores is not None:
+                        # END is the final candidate in both training and inference.
+                        if learned_scores[-1] >= max(learned_scores[:-1], default=-float("inf")):
+                            break
+                        best = None
+                        for item, learned in zip(pointer_items, learned_scores[:-1]):
+                            key = (*item[0][:2], -learned, *item[0][2:])
+                            candidate = (key, item[1], item[2], item[3])
+                            if best is None or key < best[0]:
+                                best = candidate
+                except (OSError, ValueError, ImportError):
+                    pass  # Optional artifacts never gate planning.
         best = best or closing_later
         if best is None:
             break
@@ -903,6 +912,9 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
         previous, previous_cat = poi.poi_id, poi.category
         previous_food = poi.restaurant
         clock = _clock_after(poi, start)
+
+    if _select is not None:
+        return hint  # A replay must not run late-end retries or emit duplicate groups.
 
     def _ends_late(tour: list[tuple[int, int]]) -> bool:
         return any(start + pois[i - 1].visit_min >= late_end for i, start in tour)

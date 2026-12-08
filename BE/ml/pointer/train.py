@@ -4,16 +4,14 @@ from __future__ import annotations
 import argparse
 import glob
 import json
-from collections import Counter
 from pathlib import Path
 
 import numpy as np
 
-from BE.common import load_matrix_cells, load_pois, to_min
-from BE.app.services.optimizer import poi_to_stub
+from BE.common import load_matrix_cells, load_pois
 from BE.app.services.soft_rules import poi_category
 from BE.ml.filter.train import SPLIT_SEED, split_ids
-from BE.ml.pointer.features import FEATURES, encode_candidate
+from BE.ml.pointer.features import FEATURES, FEATURE_SCHEMA, candidate_group
 
 
 def _records(folder: str):
@@ -29,109 +27,108 @@ def _records(folder: str):
                     yield row
 
 
-def _minutes(cells: dict, a: str | None, b: str) -> int:
-    if not a:
-        return 0
-    value = cells.get(f"{a}->{b}")
-    if isinstance(value, dict):
-        value = value.get("minutes")
-    return max(0, int(float(value))) if value is not None else 0
+def training_records(data: str, limit: int | None = None):
+    """Keep the shared full-data split, while bounding dry-run record memory."""
+    test_ids = split_ids(data, seed=SPLIT_SEED, gen="v4")
+    train_rows, test_rows = [], []
+    for row in _records(data):
+        target = test_rows if row["id"] in test_ids else train_rows
+        cap = max(1, limit//5) if target is test_rows and limit else limit
+        if cap is None or len(target) < cap:
+            target.append(row)
+        if limit and len(train_rows) >= limit and len(test_rows) >= max(1,limit//5):
+            break
+    return train_rows, test_rows, test_ids
 
 
-def request_groups(row: dict, by_id: dict, cells: dict, cat_vocab: dict) -> tuple[list[list[float]], list[int], list[int]]:
-    """One group per teacher action; returns flattened X, relevance, group sizes."""
+def replay_day(row: dict, day: dict, by_id: dict, cells: dict):
+    """Canonical hint walk inputs over the stored day pool, without running CP-SAT.
+
+    Old teacher files store the final pool, not the ladder rung. Replay the base
+    E4 hard limits. A teacher target masked by the hint is audited and truncates
+    that prefix; it is never inserted into the group or mislabeled as END.
+    """
+    from BE.app.services import profiles, templates, objective, value, soft_rules
+    from BE.app.services.optimizer import stubs_from_pois, _hint_dup_kinds
+    from BE.common import deadline, poi_on_date
+    matched = next((d for d in reversed(row.get('day_solves') or [])
+                    if d.get('solution') == day.get('solution')), None)
+    context = {**row, **(matched or {})}
+    trip = {**(context.get('prepared_trip') or row['trip']), 'profile': row.get('profile') or {}, 'meals': True}
+    dated = {pid: poi_on_date(p, trip.get('date')) if trip.get('date') else p for pid,p in by_id.items()}
+    pool = [dated[pid] for pid in context['pool'] if pid in dated]
+    template = templates.select_template(trip['profile']) if trip['profile'] else None
+    limits = profiles._limits(template, trip, profiles._all_day_minutes(trip.get('must_visit'), dated))
+    spec = objective.build_spec(trip, limits, w=objective.weights('v2_candidate_e4'),
+                                profile=row.get('profile_name') or 'balanced')
+    limits = profiles._v1_limits(limits)
+    # T1 is scored on the pre-cap ranked candidates, like profiles.build_plan.
+    candidates = [dated[r[0]] for r in context.get('ranked') or [] if r[0] in dated]
+    scores = value.score(candidates or pool, trip, spec.value).values
+    must = set(trip.get('must_visit') or [])
+    stubs = stubs_from_pois(pool, trip, lambda p: scores.get(p['poi_id'], 0.0),
+        deadline=deadline(trip), any_hour_ids=must, pois_by_id=dated)
+    ids = [p.poi_id for p in stubs]
+    travel = profiles._travel_from_cells(cells, [*ids, *([trip['origin_id']] if trip.get('origin_id') else [])])
+    taste = soft_rules.solver_taste_args(trip)
+    options = dict(rest_after_lunch=limits.get('rest_minutes') if limits.get('rest_after_lunch') else None,
+        lunch_required=bool(limits.get('lunch_required')), dinner_required=bool(limits.get('dinner_required')),
+        cafe_cap=soft_rules.cafe_cap(trip['profile']) if 'CAFE_CAP' in spec.strict else None,
+        category_cap=taste['category_cap'], no_consecutive=taste['no_consecutive'],
+        no_adjacent_food=bool({'NO_ADJACENT_FOOD','NO_CONSECUTIVE'} & spec.strict),
+        max_fee=profiles._max_fee(trip), precedence=[tuple(p) for p in trip.get('order_prefs') or [] if len(p)==2],
+        dup_free=_hint_dup_kinds(spec), objective=spec)
+    return stubs, travel, profiles._to_trip(trip, dated), must, options
+
+
+def request_groups(row: dict, by_id: dict, cells: dict, cat_vocab: dict,
+                   audit: dict | None = None) -> tuple[list[list[float]], list[int], list[int]]:
+    """Teacher-force POI order through the optimizer walk; timestamps are not state."""
+    from BE.app.services.optimizer import _greedy_hint
     all_x, all_y, groups = [], [], []
-    for day in row["days"]:
-        matched = next((d for d in reversed(row.get("day_solves") or [])
-                        if d.get("solution") == day.get("solution")), None)
-        context = {**row, **(matched or {})}
-        ranked = context.get("ranked") or []
-        score_map = {item[0]: float(item[1] or 0) for item in ranked if isinstance(item, list) and len(item) > 1}
-        pool = [p for p in context["pool"] if p in by_id] or [p for p in score_map if p in by_id]
-        trip = {**(context.get("prepared_trip") or row["trip"]), "profile": row.get("profile") or {}}
-        stubs = {pid: poi_to_stub(by_id[pid], trip, score_map.get(pid, 0.0)) for pid in pool}
-        start_min, end_min = to_min(trip.get("start_time", "07:00")), to_min(trip.get("end_time", "18:00"))
-        solution = day.get("solution") or []
-        steps = [(stop[0], to_min(stop[1])) for stop in solution if len(stop) >= 2]
-        visited: set[str] = set()
-        cats: Counter = Counter()
-        previous = None
-        clock = start_min
-        for progress in range(len(steps) + 1):
-            target = steps[progress][0] if progress < len(steps) else "__END__"
-            current = [p for p in pool if p not in visited]
-            if target != "__END__" and target not in current:
-                visited.add(target)
-                previous = target
-                clock = steps[progress][1]
-                continue
-            x, y = [], []
-            prev_zone = (by_id.get(previous) or {}).get("zone")
-            for pos, pid in enumerate(current):
-                poi = by_id[pid]
-                stub = stubs[pid]
-                cat = stub.category or "unknown"
-                leg = _minutes(cells, previous, pid)
-                arrival = clock + leg
-                features = encode_candidate(
-                    {"visit_min": stub.visit_min, "open_min": stub.open_min,
-                     "close_min": stub.close_min, "windows": stub.windows,
-                     "fee": stub.fee}, category_id=cat_vocab.get(cat, len(cat_vocab)),
-                    score=score_map.get(pid, 0.0), leg_min=leg, arrival_min=arrival,
-                    clock=clock, end_min=end_min,
-                    is_must=pid in (trip.get("must_visit") or []),
-                    must_remaining=sum(p not in visited for p in trip.get("must_visit") or []),
-                    same_zone=bool(previous and prev_zone == poi.get("zone")),
-                    restaurant=stub.restaurant,
-                    category_count=cats[cat], progress=progress, pool_position=pos,
-                    meal_due=(stub.restaurant and (11*60 <= clock < 14*60 or 17*60 <= clock < 21*60)),
-                    precedence_satisfied=not any(
-                        len(pair) == 2 and pair[1] == pid and pair[0] in pool and pair[0] not in visited
-                        for pair in (trip.get("order_prefs") or [])),
-                    budget_m=float(trip.get("budget") or 0) / 1e6,
-                    travelers=int(trip.get("travelers") or 1),
-                    pace=int((row.get("profile") or {}).get("pace") or 2),
-                    outdoor_bias=float((row.get("profile") or {}).get("outdoor_bias") or 0.0))
-                if not features[2]:
-                    continue
-                x.append(features)
-                y.append(3 if pid == target else 0)
-            x.append(encode_candidate({}, category_id=0, score=0, leg_min=0,
-                       arrival_min=clock, clock=clock, end_min=end_min, is_must=False,
-                       must_remaining=0, same_zone=False, restaurant=False, meal_due=False,
-                       category_count=0, progress=progress, pool_position=len(current), end_token=True))
-            y.append(3 if target == "__END__" else 0)
-            all_x.extend(x)
-            all_y.extend(y)
-            groups.append(len(x))
-            if target != "__END__":
-                poi = by_id[target]
-                stub = stubs[target]
-                cats[stub.category or "unknown"] += 1
-                visited.add(target)
-                previous = target
-                clock = steps[progress][1] + stub.visit_min
+    audit = audit if audit is not None else {}
+    for day in row['days']:
+        if not day.get('solution'):
+            continue
+        stubs, travel, trip, must, options = replay_day(row, day, by_id, cells)
+        steps = [stop[0] for stop in day['solution']]
+        audit['days'] = audit.get('days',0)+1
+        audit['teacher_actions_including_end'] = audit.get('teacher_actions_including_end',0)+len(steps)+1
+        def choose(state):
+            progress = state['progress']
+            target = steps[progress] if progress < len(steps) else None
+            items = state['candidates']
+            action = next((i for i,item in enumerate(items) if item[4].poi_id == target), None)
+            if target is not None and action is None:
+                audit['masked_target_prefixes'] = audit.get('masked_target_prefixes',0)+1
+                return None
+            x = candidate_group(state, cat_vocab)
+            y = [0]*len(x)
+            y[action if target is not None else -1] = 3
+            all_x.extend(x); all_y.extend(y); groups.append(len(x))
+            audit['groups'] = audit.get('groups',0)+1
+            if target is None:
+                audit['end_groups'] = audit.get('end_groups',0)+1
+                return None
+            return items[action][1]
+        _greedy_hint(stubs, travel, trip, must, **options, _select=choose)
     return all_x, all_y, groups
 
 
 def train(data: str, snapshot: str, out: str, limit: int | None = None) -> dict:
     import lightgbm as lgb
-    records = list(_records(data))
-    test_ids = split_ids(data, seed=SPLIT_SEED, gen="v4")
-    train_records = [r for r in records if r["id"] not in test_ids]
-    test_records = [r for r in records if r["id"] in test_ids]
-    if limit:
-        train_records, test_records = train_records[:limit], test_records[:max(1, limit // 5)]
+    train_records, test_records, test_ids = training_records(data, limit)
     pois = load_pois(snapshot)
     by_id = {p["poi_id"]: p for p in pois}
     cells = load_matrix_cells(snapshot)
     categories = sorted({poi_category(p) or "unknown" for p in pois})
     vocab = {name: i for i, name in enumerate(categories)}
 
+    replay_audit = {}
     def dataset(rows):
         xs, ys, gs, weights = [], [], [], []
         for row in rows:
-            x, y, groups = request_groups(row, by_id, cells, vocab)
+            x, y, groups = request_groups(row, by_id, cells, vocab, replay_audit)
             xs.extend(x); ys.extend(y); gs.extend(groups)
             weight = 1.0 if row.get("solver_status") == "optimal" else .5
             for size in groups:
@@ -142,10 +139,10 @@ def train(data: str, snapshot: str, out: str, limit: int | None = None) -> dict:
     if not len(x) or not groups:
         raise SystemExit("no usable teacher action groups")
     model = lgb.LGBMRanker(objective="lambdarank", n_estimators=300, learning_rate=.05,
-                           num_leaves=31, random_state=SPLIT_SEED, verbosity=-1)
+                           num_leaves=31, random_state=SPLIT_SEED, verbosity=-1, n_jobs=1)
     model.fit(x, y, group=groups, eval_at=(1, 3), sample_weight=weights,
               feature_name=list(FEATURES))
-    top1 = top3 = group_n = exact_requests = requests_with_groups = 0
+    top1 = top3 = group_n = exact_requests = requests_with_groups = fully_replayed = 0
     tau_total = 0.0
     for row in test_records:
         tx, ty, tg = request_groups(row, by_id, cells, vocab)
@@ -172,16 +169,20 @@ def train(data: str, snapshot: str, out: str, limit: int | None = None) -> dict:
                 denom = ((negatives * (negatives + ties)) ** .5) if negatives else 1.0
                 tau_total += (negatives - 2 * rank) / denom if denom else 0.0
             offset += size
-        exact_requests += int(request_exact)
+        full = len(tg) == sum(len(d.get('solution') or [])+1 for d in row['days'] if d.get('solution'))
+        fully_replayed += int(full)
+        exact_requests += int(request_exact and full)
     metrics = {"test_requests": len(test_records), "test_action_groups": group_n,
                "top1": top1 / group_n if group_n else None,
                "top3": top3 / group_n if group_n else None,
-               "exact_sequence_rate": exact_requests / requests_with_groups if requests_with_groups else None,
+               "exact_sequence_rate": exact_requests / len(test_records) if test_records else None,
+               "test_requests_with_groups": requests_with_groups, "fully_replayed_test_requests": fully_replayed,
                "kendall_tau_vs_teacher": tau_total / group_n if group_n else None,
-               "features": list(FEATURES), "split_seed": SPLIT_SEED}
+               "features": list(FEATURES), "feature_schema": FEATURE_SCHEMA, "split_seed": SPLIT_SEED,
+               "replay_audit": replay_audit}
     out_path = Path(out); out_path.mkdir(parents=True, exist_ok=True)
     model.booster_.save_model(str(out_path / "model.txt"))
-    (out_path / "meta.json").write_text(json.dumps({"features": FEATURES, "category_vocab": vocab,
+    (out_path / "meta.json").write_text(json.dumps({"features": FEATURES, "feature_schema": FEATURE_SCHEMA, "category_vocab": vocab,
         "k": 40, "metrics": metrics}, indent=2), encoding="utf-8")
     return metrics
 
