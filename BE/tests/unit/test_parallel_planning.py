@@ -101,6 +101,31 @@ class TestSolverBudget(unittest.TestCase):
         self.assertGreater(itinerary_mod.PLAN_WALL_LIMIT_S,
                            5 * itinerary_mod.PLAN_DETERMINISTIC_TIME)
 
+    def test_api_cap_defaults_and_environment_overrides(self):
+        import json
+        import os
+        import subprocess
+        import sys
+
+        code = ("import inspect,json; from BE.app.routers import itinerary as api; "
+                "from BE.app.services import optimizer,profiles; "
+                "print(json.dumps([api.PLAN_WALL_LIMIT_S, api.POOL_ENUM_WALL_CAP_S, "
+                "inspect.signature(optimizer.optimize).parameters['pool_wall_cap_s'].default, "
+                "inspect.signature(profiles.build_plan).parameters['pool_wall_cap_s'].default]))")
+        for plan, pool, expected in ((None, None, [30, 25, 0, 0]),
+                                     ("12", "7", [12, 7, 0, 0]),
+                                     ("30", "0", [30, 0, 0, 0])):
+            env = os.environ.copy()
+            for key, value in (("DAVEL_PLAN_WALL_S", plan),
+                               ("DAVEL_POOL_ENUM_WALL_S", pool)):
+                env.pop(key, None)
+                if value is not None:
+                    env[key] = value
+            with self.subTest(plan=plan, pool=pool):
+                result = subprocess.run([sys.executable, "-c", code], env=env,
+                    capture_output=True, text=True, check=True)
+                self.assertEqual(json.loads(result.stdout), expected)
+
     def test_the_published_table_scores_the_planner_as_it_ships(self):
         from BE.eval import baselines
         self.assertEqual(baselines.EVAL_DETERMINISTIC_TIME, itinerary_mod.PLAN_DETERMINISTIC_TIME)
@@ -161,6 +186,8 @@ class TestRouterParallelRefill(unittest.TestCase):
                          [frozenset("abcde"), frozenset("abcde")])
         self.assertEqual(refills[1]["distinct_from"],
                          [frozenset("abcde"), frozenset("fghij")])
+        for call in self.calls:
+            self.assertEqual(call["pool_wall_cap_s"], itinerary_mod.POOL_ENUM_WALL_CAP_S)
         for call in refills:
             self.assertEqual(call["max_rung"], 0)
             self.assertEqual(call["deterministic_time"], itinerary_mod.DISTINCT_DETERMINISTIC_TIME)
@@ -223,6 +250,15 @@ class TestCandidateCap(unittest.TestCase):
             self._pool(), lambda p: p["rating"], must=[], limit=2, floor=1)
         self.assertEqual({p["poi_id"] for p in kept},
                          {"cafe9", "restaurant9", "beach9"})
+
+    def test_priority_groups_keep_distinct_required_candidates(self):
+        pool = self._pool()
+        kept = profiles_mod._cap_candidates(
+            pool, lambda p: p["rating"], must=[], limit=3, floor=0,
+            priority_groups=[["restaurant9"], ["restaurant9", "restaurant8"]])
+        ids = {p["poi_id"] for p in kept}
+        self.assertIn("restaurant9", ids)
+        self.assertIn("restaurant8", ids)
 
     @mock.patch.dict(os.environ, {"DAVEL_OBJECTIVE": "legacy"})  # legacy hard-rule behaviour
     def test_build_plan_solves_on_the_capped_pool(self):

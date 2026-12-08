@@ -7,7 +7,7 @@ Hệ thống gồm **một đường đi của request (10 bước)** và **hai 
 ```mermaid
 flowchart TB
   subgraph REQ["Đường đi của một request"]
-    A1["1 App"] --> A2["2 Parser (LLM)"] --> A3["3 Lọc cứng"] --> A4["4 Điểm POI: ranker + bandit"]
+    A1["1 App"] --> A2["2 Parser (LLM)"] --> A3["3 Lọc cứng"] --> A4["4 Điểm POI: value.py + bandit"]
     A4 --> A5["5 Thời gian ở + ma trận"] --> A6["6 Cắt còn 40"] --> A7["7 Gợi ý lời giải"]
     A7 --> A8["8 CP-SAT tối đa J"] --> A9["9 Pool + gate"] --> A10["10 App hiển thị, replan, log"]
   end
@@ -31,7 +31,7 @@ flowchart TB
 | 1 | App (Flutter) | câu nói + onboarding (pace, food_prefs, outdoor_bias, spending, nơi ở, khu vực) → text + profile | thu yêu cầu | giao diện | có; profile và điểm xuất phát đã truyền đúng (PR #29, #35) |
 | 2 | `parser.py` | câu tiếng Việt → trip JSON (hard / soft / assumptions / uncertainties); thiếu thì hỏi | tách điều bắt buộc khỏi điều thích | LLM có sẵn | có |
 | 3 | `retrieval.py` | trip + POI danang-v2 → khoảng 590 ứng viên (trung vị) + nhóm hoạt động | bỏ điểm không thể đi: sai khu vực, đóng cửa, avoid, chưa xác minh | luật cứng | có; lọc theo khu vực (PR #30, #35), món ăn là wish (PR #31) |
-| 4 | `rank.py` + bandit | ứng viên, profile, thời tiết, w_user → điểm v_i | gu chung + gu riêng | luật + model online | ranker có; bandit chưa |
+| 4 | `value.py` + bandit | ứng viên, profile, trọng số `value` của profile, w_user → điểm v_i | gu chung + gu riêng | hàm tuyến tính + model online | một hàm cho cả 3 profile (26/11, `OBJECTIVE_V1.md` §5 "T1"); lời giải thích và repair đọc cùng v_i; `rank.py` chỉ còn quyết thứ tự ứng viên (không đổi J) và là điểm của legacy; bandit chưa |
 | 5 | thời gian ở + `matrix.py`, `travel_time.py` | POI, giờ → d_i (p50, p75); ma trận OSRM → m_ij | thời lượng sát thực tế; tính cả chặng từ nơi ở | model online + ma trận | prior 31 loại; hệ số giờ chỉ để kiểm (A4) |
 | 6 | `_cap_candidates` (sau này bộ lọc học) | 590 → 40 ứng viên + sàn: must_visit, hoạt động đã nêu, quán ăn, cafe | thu nhỏ bài toán | luật → model offline | top-40 ở v1; LightGBM khi thắng top-40 |
 | 7 | gợi ý lời giải | 40 ứng viên → thứ tự gợi ý (`AddHint`) | CP-SAT tìm lời giải nhanh hơn | greedy → model offline | greedy hint (bỏ điểm trùng); pointer để sau |
@@ -47,7 +47,7 @@ Sáu model tự train (3 offline, 3 online) và 2 LLM dùng sẵn. Trọng số 
 
 | Model | Loại | Học từ | Khi nào | Đầu vào → đầu ra | Đánh giá | Trạng thái |
 |---|---|---|---|---|---|---|
-| Trọng số hàm mục tiêu | logistic theo cặp + perceptron, các hệ số tổng của J | cặp lịch LLM chấm, lịch mẫu công bố, cặp người chấm | offline, khi có nhãn mới | hiệu đặc trưng của hai lịch (`objective.features`) → w | test tự động; khớp cặp người giữ riêng | v1 đặt tay, mặc định; chưa học |
+| Trọng số hàm mục tiêu | Bradley–Terry regularized, các hệ số tổng của J | cặp lịch Claude chấm; lịch công bố và cặp người để kiểm độc lập | offline, khi có nhãn mới | hiệu đặc trưng của hai lịch (`objective.features`) → w | test tự động; khớp cặp người giữ riêng | v1 đặt tay, mặc định; chưa học |
 | Bộ lọc ứng viên | LightGBM phân loại | lời giải CP-SAT thầy | offline | đặc trưng mỗi ứng viên → xác suất được chọn | recall@40, điểm lịch so với thầy, thời gian | bản thử recall@40 0,964 (chưa vào nhánh); train lại sau khi chốt w |
 | Pointer | Transformer + pointer attention | thứ tự ghé của thầy | offline | trip + 40 ứng viên → thứ tự ghé | top-1 / top-3; tốc độ so với greedy hint | chưa |
 | Bandit sở thích | Bayesian logistic + Thompson | sửa / chọn / bỏ lịch, đánh giá | online | cặp lịch của user → w_user | regret trên user giả lập; pilot | chưa |
@@ -92,9 +92,10 @@ Vòng offline tạo ba file mà đường request đọc: trọng số w, model 
 
 1. **Chốt hàm mục tiêu** — xong: v1 + bước 1 (T11, bữa tối, nhịp, ngân sách), PR #38.
 2. **Học trọng số w** (`OBJECTIVE_V1.md` §7):
-    - sinh cặp lịch bằng hai vector w lệch nhau, cộng 459 cặp có sẵn;
+    - sinh cặp lịch bằng hai vector w lệch nhau, chỉ tái dùng cặp cũ không thuộc held-out và đã kiểm phiên bản/feature;
     - Claude trong phiên chấm mỗi cặp hai chiều theo giao thức của `ranker.py`, bỏ cặp tự mâu thuẫn;
-    - thu 30–50 lịch mẫu đã công bố, học bằng perceptron;
+    - thu 30–50 lịch mẫu đã công bố để kiểm tra độc lập, không dùng học/chọn lambda;
+    - perceptron chỉ là bước dự phòng khi BT ổn nhưng còn lệch rõ; phải giữ một tập kiểm tra chưa dùng;
     - chọn bộ w thắng trên test tự động, ghi ra file mới cùng khoá với `v1.json`.
 3. **Sinh data thầy** (`gen_teacher_data.py`): 40% biến thể của 30 câu gold, 60% ngẫu nhiên theo 8 khung giờ, ngân sách 0,5–5 triệu, 1–6 người. Thầy mạnh hơn production: cap 40 và ngân sách CP-SAT lớn hơn (ở v2, 82% bài dừng vì hết giờ). 10.000–20.000 bài, khoảng 300 bài mỗi luồng mỗi giờ.
 4. **Train bộ lọc** (`BE/ml/filter/train.py`, chia train/test 80/20 theo request) và **pointer** (mỗi bước đoán điểm kế tiếp; chạy thử trên 1.841 bài v2 trước để bắt lỗi pipeline).
@@ -146,15 +147,15 @@ Thêm bảng sự kiện đụng API và migration DB, nên cần duyệt thiế
 
 | Data | Quy mô | Nguồn | Dùng cho | Trạng thái 25/11 |
 |---|---|---|---|---|
-| POI danang-v2 | 1.029 POI: 916 active (840 điểm dừng + 76 nơi ở), 93 excluded, 20 review | crawl, OSM, người xác minh; trường Google bị cách ly | mọi bước | mặc định (PR #32); nhãn món `tags.dishes` (PR #31); nhãn cùng chỗ / gộp bản ghi (PR #38) |
-| Ma trận đi lại | 1.009 × 1.009, phút và km | OSRM xe máy | ràng buộc đi kịp, T9 | có, gồm nơi ở; 20 quán mới chờ dựng lại |
+| POI danang-v2 | 1.029 POI: 936 active (860 điểm dừng + 76 nơi ở), 93 excluded, 0 review | crawl, OSM, người xác minh; trường Google bị cách ly | mọi bước | mặc định (PR #32); nhãn món `tags.dishes` (PR #31); nhãn cùng chỗ / gộp bản ghi (PR #38) |
+| Ma trận đi lại | 1.029 × 1.029, phút và km | OSRM xe máy | ràng buộc đi kịp, T9 | có, gồm nơi ở; 20 quán mới có hàng từ 25/11 (ô cũ giữ nguyên) |
 | Prior thời gian ở | 31 loại; 45 POI đã xác nhận | `v2_rules.py` | model thời gian ở | có; phần lớn độ tin 0,4 |
 | Prior hệ số giờ | zone × khung giờ | `travel_time_factors.json` | hệ số giờ đi lại | có, chưa hiệu chỉnh |
 | Câu gold | 30 câu | `BE/eval/gold/gold_v2.json` | kiểm parser, đo trước/sau | có |
 | Data thầy | v1: 2.124 bài; v2: 1.841 bài | `gen_teacher_data.py` | bộ lọc, pointer | có; phải sinh lại sau khi chốt w |
-| Cặp lịch | 459 cặp | `eval_learned40.jsonl`, `compare_v1_vs_v2.jsonl` | học w | có, chưa chấm |
+| Cặp lịch | 459 cặp | `eval_learned40.jsonl`, `compare_v1_vs_v2.jsonl` | học/kiểm w | 259 cặp chỉ để eval; 200 cặp cần kiểm lại trước khi tái dùng |
 | Cặp người chấm PATM | 150 cặp (108 có lựa chọn) | người chấm | PATM | so 2 POI, không dùng thẳng cho w |
-| Lịch mẫu đã công bố | cần 30–50 lịch | trang du lịch, blog (giữ link) | học w | chưa thu |
+| Lịch mẫu đã công bố | cần 30–50 lịch | trang du lịch, blog (giữ link) | kiểm tra w độc lập | chưa thu |
 | Log user | — | app | 3 model online | chưa có; chỉ có lịch được chấp nhận |
 
 Giới hạn: không dùng trường Google để train hay chạy production khi chính sách chưa cho phép; không dùng API trả phí; không bịa data (thiếu thì ghi KHÔNG XÁC ĐỊNH).
@@ -165,9 +166,9 @@ Giới hạn: không dùng trường Google để train hay chạy production kh
 |---|---|---|---|---|
 | 1 App | profile, điểm xuất phát, khu vực | — | — | — |
 | 2 Parser | LLM | — | bộ câu kiểm parser | — |
-| 3 Lọc cứng | POI danang-v2 | giờ mở: 342 có nguồn, 498 ước lượng; giá ~11% có nguồn | — | — |
+| 3 Lọc cứng | POI danang-v2 | giờ mở: 350 có nguồn, 505 ước lượng (không tính nơi ở); giá 167/860 điểm dừng (19%) có nguồn | — | — |
 | 4 Điểm POI | nhãn POI; nhãn món (PR #31) | độ nổi tiếng 33 mức | w_user (cần log) | — |
-| 5 Thời gian | ma trận 1.009 × 1.009 | bảng thời gian ở 31 loại; hệ số giờ | hàng ma trận cho 20 quán mới | — |
+| 5 Thời gian | ma trận 1.029 × 1.029 | bảng thời gian ở 31 loại; hệ số giờ | — | — |
 | 6 Cắt 40 | poi_features 42 cột | — | — | data thầy |
 | 7 Gợi ý | greedy hint | — | — | data thầy (pointer) |
 | 8 CP-SAT | PATM 1.770 cặp; khí hậu, dự báo | trọng số v1 (tay); u(t) 12 đường | — | — |
@@ -195,7 +196,7 @@ Mỗi bước chỉ qua khi đạt điều kiện ghi kèm.
 
 1. **Hàm mục tiêu v1 trong code** — xong (PR #38): v1 + bước 1, mặc định. Qua: test cả hai chế độ, điểm trùng ≤ legacy, đo trước/sau (`reports/objective_v1/`).
 2. **Chấm cặp legacy vs v1 bằng Claude trong phiên.** Qua: tỉ lệ thắng, data cặp cho bước 3. Song song: module thời gian ở + thiết kế log (qua khi sai số trên 45 POI không tệ hơn bảng; thiết kế log được duyệt).
-3. **Học trọng số w**, 1–2 tuần, phần lớn là thu và khớp lịch mẫu. Qua: w học được thắng v1 trên test và chỉ số.
+3. **Học trọng số w** bằng Bradley–Terry trên cặp Claude chấm; lịch mẫu kiểm độc lập. Qua: w học được thắng v1 trên test và chỉ số.
 4. **Sinh data thầy lớn, train bộ lọc, train pointer**, khoảng 9 giờ máy cho 20.000 bài. Qua: recall@40 từ 0,95; pointer nhanh hơn greedy hint; gate 100%.
 5. **Bandit và log trong app**, kiểm bằng user giả lập. Qua: regret giảm; log ghi đủ propensity.
 6. **Pilot 10–20 chuyến thật.** Qua: ba model online cập nhật đúng; số lần sửa lịch giảm.
@@ -214,3 +215,5 @@ Ngoài phạm vi: đèo Hải Vân / Sơn Trà ban đêm (cần gắn cờ cung 
 | Data thầy cũ sau khi đổi w | bộ lọc, pointer học theo hàm mục tiêu cũ | chốt w trước, sinh lại data, giữ code |
 | Bandit học lệch do chỉ thấy lịch mình hiện | user chỉ chọn trong vài lịch | ghi propensity, Thompson sampling |
 | Không có user thật cho phần online | không có log | user giả lập + pilot; trình bày là phần mở rộng |
+
+Giao thức pilot cập nhật 26/11/2026: `OBJECTIVE_LEARNING_PROTOCOL.md` (rubric, hai lượt độc lập, split, tiêu chí và provenance).

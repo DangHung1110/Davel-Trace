@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 import json
+import os
 from typing import Callable
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
@@ -65,8 +66,10 @@ from BE.app.modules.trip_groups.service import (
     post_plan_event,
 )
 from BE.app.routers.itinerary import ItineraryIn, plan_itinerary as legacy_itinerary
-from BE.app.schemas.trip import AREA_CODES, TripRequest
+from BE.app.schemas.trip import AREA_CODES, InternalTripRequest
 from BE.app.services import matrix
+from BE.app.services import retrieval as retrieval_svc
+from BE.common import paid_after
 
 
 Planner = Callable[[dict, int, str], dict]
@@ -263,6 +266,8 @@ def _moment(value) -> tuple[date | None, time | None]:
         if clock.tzinfo is not None:
             clock = datetime.combine(date(2000, 1, 1), clock).astimezone(LOCAL_TZ).time()
         return None, clock.replace(tzinfo=None)
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"  # Python 3.10 fromisoformat lacks the ISO-8601 Z suffix.
     try:
         moment = datetime.fromisoformat(text)
     except ValueError:
@@ -325,6 +330,26 @@ def _window(snapshot: dict, remaining_from=None, now: datetime | None = None) ->
             "days": count - index, "start_time": _hhmm(start)}
 
 
+def _moment_date(remaining_from=None, now: datetime | None = None) -> str | None:
+    """The Đà Nẵng date of a replan's moment: that of `remaining_from`, else of `now`."""
+    on_day, _at = _moment(remaining_from)
+    if on_day is None and now is not None:
+        on_day = now.astimezone(LOCAL_TZ).date()
+    return on_day.isoformat() if on_day else None
+
+
+def _device_fix(value) -> dict | None:
+    """The device position of a replan (`current_location`), rounded to 4 decimals
+    (~11 m): as good as a fix to route from, and no finer than that in the stored
+    request. None when the app sent none."""
+    if not isinstance(value, dict) or value.get("lat") is None or value.get("lon") is None:
+        return None
+    fix = {"lat": round(float(value["lat"]), 4), "lon": round(float(value["lon"]), 4)}
+    if value.get("accuracy_m") is not None:
+        fix["accuracy_m"] = int(round(float(value["accuracy_m"])))
+    return fix
+
+
 def _replan_overrides(source_request: dict | None, changes: dict) -> dict:
     """The constraints a replan plans with: those of the planning request that made the
     source version (copied onto the version when it was accepted), with the client's
@@ -349,12 +374,30 @@ def _areas(snapshot: dict) -> list[str]:
     return [code for code in saved if code in AREA_CODES]
 
 
-def _trip_request(snapshot: dict, remaining: dict) -> dict:
+def _paid_by(done: list[dict], pois: dict, first_date: str | None) -> tuple[list[str], list[str]]:
+    """What the stops already done paid (`BE.common.paid_after`, as /v1/replan reads
+    it): (for the rest of the trip, for the rest of the first planned day only).
+
+    `done` is [{"poi_id", "date"}]. A ticket a stop bought counts for the whole trip
+    (the Sun World ticket is good for 3 days, the Hội An one once a trip), and so does
+    a parent the traveller visited. A transfer fare (`fare:<gateway>`, the cano: a round
+    trip in the day) counts only when the stop was done on `first_date`, the day the
+    plan starts; a stop of an earlier day did not pay today's boat.
+    """
+    trip = paid_after(done, pois)
+    today = paid_after([stop for stop in done if stop.get("date") == first_date],
+                       pois, trip, same_day=True)
+    return sorted(trip), sorted(today - trip)
+
+
+def _trip_request(snapshot: dict, remaining: dict, paid=(), paid_today=()) -> dict:
     """The planner's TripRequest: the trip with its confirmed overrides (`snapshot`)
     and, on a replan, what is already behind the traveller (`remaining`).
 
     `remaining["window"]` is the part of the trip still to plan, resolved by the
     service on its clock (`_window`); without it the window is read without a clock.
+    `paid` and `paid_today` are what the stops done paid (`_paid_by`): the first for
+    every day planned, the second for the window's first day only.
     """
     window = remaining.get("window") or _window(snapshot, remaining.get("remaining_from"))
     day_start = _hhmm(_clock(snapshot.get("day_start"), "07:00"))
@@ -386,17 +429,34 @@ def _trip_request(snapshot: dict, remaining: dict) -> dict:
     here = remaining.get("current_poi_id")
     if here and remaining.get("current_poi_date") not in (None, window["date"]):
         here = None
-    first_origin = here or base
+    base_origin = {"poi_id": base} if base else None
+    first_origin = {"poi_id": here or base} if here or base else None
+    # Where the device is (one GPS fix sent with the replan) beats the last finished
+    # stop: the first day starts there, and at that stop or the base when the planner
+    # cannot use the fix. A window on another day than the fix starts at the base.
+    fix = remaining.get("current_location")
+    if fix and remaining.get("current_location_date") not in (None, window["date"]):
+        fix = None
+    if fix:
+        first_origin = {"lat": fix["lat"], "lon": fix["lon"], "label": "Vị trí hiện tại",
+                        "accuracy_m": fix.get("accuracy_m"),
+                        "fallback_poi_id": here or base}
     start_time, origin, resume = window["start_time"], first_origin, None
-    if window["days"] > 1 and (start_time != day_start or first_origin != base):
-        # Only the first day resumes; the days after it start at the base at day_start.
+    paid, paid_today = sorted(set(paid)), sorted(set(paid_today) - set(paid))
+    if window["days"] == 1:
+        # The first day is the only one: what that morning paid, the trip paid.
+        paid = sorted({*paid, *paid_today})
+    elif start_time != day_start or first_origin != base_origin or paid_today:
+        # Only the first day resumes; the days after it start at the base at day_start
+        # and pay the cano again.
         resume = {"start_time": start_time,
-                  "origin": {"poi_id": first_origin} if first_origin else None}
-        start_time, origin = day_start, base
-    data = TripRequest(
+                  "origin": first_origin,
+                  "paid_access": paid_today}
+        start_time, origin = day_start, base_origin
+    data = InternalTripRequest(
         trip_id=snapshot["id"],
         user_id=snapshot.get("account_id", "owned-user"),
-        origin={"poi_id": origin} if origin else None,
+        origin=origin,
         resume=resume,
         city="da-nang",
         date=window["date"],
@@ -413,6 +473,7 @@ def _trip_request(snapshot: dict, remaining: dict) -> dict:
         food_prefs=list(snapshot.get("food_preferences") or []),
         areas=_areas(snapshot),
         profile=_profile(_effective_profile(snapshot)),
+        paid_access=paid,
     ).model_dump()
     if not data["soft_poi_weights"]:
         data.pop("soft_poi_weights")
@@ -438,7 +499,8 @@ class PlanningLifecycleService:
         executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="planner")
         future = executor.submit(
             legacy_itinerary,
-            ItineraryIn(trip=TripRequest(**trip_input)),
+            # Internal: it keeps `paid_access`, which the public TripRequest ignores.
+            ItineraryIn(trip=InternalTripRequest(**trip_input)),
             False,
             interactive=(kind == "plan"),
         )
@@ -456,6 +518,20 @@ class PlanningLifecycleService:
         return with_product_evidence(_legacy_payload(result),
                                      self.settings.snapshot_name)
 
+    def _paid_access(self, done: list[dict] | None, window: dict | None):
+        """`_paid_by` over the snapshot the planner reads (its POI views carry what
+        reaching each place costs, `access_fees`). A snapshot that cannot be read
+        knows no charge: the planner then answers SNAPSHOT_MISSING itself."""
+        if not done:
+            return [], []
+        try:
+            pois = retrieval_svc.load_pois_json(
+                os.path.join(self.settings.snapshot_dir, "pois.json"))
+        except (FileNotFoundError, NotADirectoryError):
+            pois = []
+        return _paid_by(done, {poi["poi_id"]: poi for poi in pois},
+                        (window or {}).get("date"))
+
     def create_planning_request(
         self,
         principal,
@@ -467,7 +543,11 @@ class PlanningLifecycleService:
         request_kind: str = "plan",
         source_version_id: UUID | None = None,
         remaining_context: dict | None = None,
+        done_stops: list[dict] | None = None,
     ) -> dict:
+        """`done_stops` ([{"poi_id", "date"}], a replan's completed stops) say what the
+        trip already paid (`_paid_by`). Like the window, that is read from the trip,
+        not sent, so it stays out of the fingerprint and of `remaining_context`."""
         key = _require_key(idempotency_key)
         if not 1 <= target_count <= 5:
             raise IdentityError("VALIDATION_ERROR", "Số phương án phải từ 1 đến 5.", 422)
@@ -545,8 +625,9 @@ class PlanningLifecycleService:
                 # (a retry gets the plan it asked for even when that time has passed),
                 # outside the fingerprint (the clock is not part of what was sent),
                 # and kept with the request so its answer says what it planned.
+                now = self._clock()
                 remaining["window"] = _window(
-                    effective_snapshot, remaining.get("remaining_from"), self._clock()
+                    effective_snapshot, remaining.get("remaining_from"), now
                 )
                 if (
                     remaining.get("include_current_stop")
@@ -558,6 +639,11 @@ class PlanningLifecycleService:
                         "REPLAN_WINDOW_CLOSED",
                         "Ngày đã chọn không còn đủ thời gian để thêm điểm dừng.",
                         409,
+                    )
+                if remaining.get("current_location"):
+                    # The day the GPS fix was taken: only a window on it starts there.
+                    remaining["current_location_date"] = _moment_date(
+                        remaining.get("remaining_from"), now
                     )
             row = PlanningRequestModel(
                 account_id=principal.account_id,
@@ -593,7 +679,10 @@ class PlanningLifecycleService:
                     )
                 return request_public(session, existing)
             request_id = row.request_id
-            planner_input = _trip_request(effective_snapshot, remaining)
+            # What the stops done bought is not charged again (a summit stop's Sun
+            # World ticket, the cano of the island the traveller is on).
+            paid, paid_today = self._paid_access(done_stops, remaining.get("window"))
+            planner_input = _trip_request(effective_snapshot, remaining, paid, paid_today)
 
         try:
             planned = self._planner(planner_input, target_count, request_kind)
@@ -937,6 +1026,8 @@ class PlanningLifecycleService:
         What is done, skipped or unavailable is excluded, the budget is what is left
         after the expenses, the first day resumes where the traveller last finished a
         stop that day, and the window starts at `remaining_from` or now (`_window`).
+        What the done stops bought is not charged again (`_paid_by`): their tickets
+        on every day left, the cano of a stop done that day for the rest of that day.
         The constraints are those the source version was planned with, with
         `changed_constraints` on top (`_replan_overrides`).
         """
@@ -1021,6 +1112,14 @@ class PlanningLifecycleService:
                     for item in items
                 ]
                 remaining["group_retained_stops"] = sorted(retained, key=stop_order)
+            # On which day each stop was done: its ticket counts for the trip, its
+            # cano only for that day.
+            done = [{"poi_id": known[item]["poi_id"], "date": known[item]["date"]}
+                    for item in completed if known[item]["poi_id"]]
+            fix = _device_fix(payload.get("current_location"))
+            if fix:
+                # Only when sent: a replan without it keeps the fingerprint it had before.
+                remaining["current_location"] = fix
         return self.create_planning_request(
             principal,
             trip_id,
@@ -1030,4 +1129,5 @@ class PlanningLifecycleService:
             request_kind="replan",
             source_version_id=source_id,
             remaining_context=remaining,
+            done_stops=done,
         )
