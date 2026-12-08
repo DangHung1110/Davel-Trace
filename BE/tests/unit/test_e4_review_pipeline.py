@@ -13,6 +13,7 @@ def test_real_profile_and_template_override_survive_to_gate(pid,profile,monkeypa
     assert pid in {a['poi_id'] for a in plan['activities']}
     report=gate.report(plan,plan_pipeline.requested_trip(prepared),prepared['allowed_by_id'],prepared['cells'])
     assert report['checks']['HCS'] and report['checks']['PROFILE_SAFE']
+    assert plan['request_complete'] is True
 
 
 def test_gone_must_is_not_reintroduced_by_final_audit():
@@ -21,6 +22,7 @@ def test_gone_must_is_not_reintroduced_by_final_audit():
         '_dropped_must':['beach1'],'_context':{'trip':{**kw['trip'],'must_visit':[]}}})
     assert plan['passed'] is True
     assert plan['resolved_constraints']['must_visit']==[]
+    assert plan['request_complete'] is False
 
 
 def test_profile_gate_keeps_allergy_rule_without_explicit_override():

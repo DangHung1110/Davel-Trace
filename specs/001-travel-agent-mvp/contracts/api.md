@@ -90,3 +90,13 @@ accepted-plan evidence. Xem `specs/003-stable-planning-roadmap/contracts/api.md`
 ## Env: LLM_PROVIDER (local|api)
 - `local` (mặc định, demo day): parser/judge/explanation qua Ollama `http://localhost:11434` (Qwen3-14B).
 - `api` (test env, BE deploy): qua GPT-4o-mini/Gemini Flash, temp 0.1. Key qua `.env`, không commit.
+
+## Plan request completeness
+
+Plans from `POST /v1/itinerary` and lifecycle alternatives include
+`request_complete: boolean`: true only when the plan passes and covers every
+reported activity and original mandatory place (canonical aliases accepted).
+A mandatory place dropped by profile/template, verification or availability
+retains its warning and makes this flag false. This field does not change HCS,
+the score gate or acceptance rules; `resolved_constraints.must_visit` lists only
+the mandatory IDs retained for the solver, excluding unreachable drops.
