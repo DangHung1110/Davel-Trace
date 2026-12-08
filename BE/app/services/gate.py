@@ -129,8 +129,11 @@ def check_profile_safe(itinerary: dict, trip: dict, pois: dict,
     if not acts or not any(profile.get(k) for k in
                            ("allergy", "must_avoid", "accessibility")):
         return _result(True, 1.0)
+    from BE.app.services.profile_filter import resolved_must_overrides
+    override = resolved_must_overrides(trip, pois)
     bad = sum(1 for a in acts
-              if drop_reason(pois.get(a.get("poi_id")) or {}, profile))
+              if a.get('poi_id') not in override
+              and drop_reason(pois.get(a.get("poi_id")) or {}, profile))
     return _result(bad == 0, 1.0 - bad / len(acts))
 
 

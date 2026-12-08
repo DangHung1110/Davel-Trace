@@ -401,6 +401,7 @@ def _trip_request(snapshot: dict, remaining: dict, paid=(), paid_today=()) -> di
         budget=max(0, int(float(budget or 0) - actual)),
         transport=[snapshot.get("preferred_transport") or "mixed"],
         must_visit=must_visit,
+        must_visit_override=list(snapshot.get('must_visit_override') or []),
         avoid=avoid,
         activities=list(snapshot.get("activities") or []),
         food_prefs=list(snapshot.get("food_preferences") or []),
@@ -501,7 +502,7 @@ class PlanningLifecycleService:
             for field in (
                 "indicative_budget", "preferred_transport", "day_start",
                 "day_end", "traveler_count", "preference_overrides",
-                "must_visit", "avoid", "activities", "food_preferences",
+                "must_visit", "must_visit_override", "avoid", "activities", "food_preferences",
                 "base_poi_id", "areas",
             ):
                 if field in overrides:
@@ -615,7 +616,9 @@ class PlanningLifecycleService:
             rank = 0
             for plan in plans:
                 poi_ids = {item.get("poi_id") for item in plan.get("activities") or []}
-                if (not set(planner_input.get("must_visit") or []).issubset(poi_ids)
+                required = (plan.get("resolved_constraints") or {}).get(
+                    "must_visit", planner_input.get("must_visit") or [])
+                if (not set(required).issubset(poi_ids)
                         or set(planner_input.get("avoid") or []).intersection(poi_ids)):
                     continue
                 gate = dict(plan.get("gate") or {})

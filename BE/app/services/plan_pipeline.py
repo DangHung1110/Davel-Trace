@@ -137,8 +137,8 @@ def prepare(trip, pois, cells, *, profile_provided=True, fetch_weather=True, nor
     requested_must, unresolved_must = [], []
     retired_warnings_merged: list[str] = []
     insisted_warnings: list[str] = []
-    override = {(o or "").strip() for o in trip.get("must_visit_override") or []}
-    override |= {name_to_id[o.lower()] for o in list(override) if o.lower() in name_to_id}
+    override = profile_filter.resolved_must_overrides(trip, by_id)
+    trip['must_visit_override'] = sorted(override)
     drop_detail = {d["poi_id"]: d for d in profile_drops}
     for m in trip.get("must_visit", []):
         key = (m or "").strip()
@@ -285,9 +285,12 @@ def solve_prepared(prepared, profile="balanced", *, workers=1, timeout_s=60,
             **({"diagnose": diagnose} if several and "diagnose" not in extra else {}), **extra))
     plan = dict(multiday.build_trip(solve, trip,
         lambda itinerary, whole: gate_svc.report(itinerary, whole, prepared["allowed_by_id"], prepared["cells"])))
-    required = requested_trip(prepared)['must_visit']
+    requested = requested_trip(prepared)['must_visit']
 
     def audit_mandatory(item):
+        dropped = set(item.get('_dropped_must', plan.get('_dropped_must') or []))
+        required = [pid for pid in requested if pid not in dropped]
+        item['resolved_constraints'] = {'must_visit': list(required)}
         # Audit the WHOLE trip, not each day: a later day can fulfill a named place.
         visited = {a.get('poi_id') for a in item.get('activities') or []}
         missing = [pid for pid in required if pid not in visited]

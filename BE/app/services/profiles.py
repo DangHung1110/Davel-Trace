@@ -770,9 +770,10 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
     banned: list[dict] = []
     if tpl_name:
         kept = []
+        insisted = profile_filter.resolved_must_overrides(trip, pois_by_id)
         for poi in candidates:
             wished = any(retrieval.poi_fits_wish(poi, a) for a in activities)
-            if templates.allows(poi, tpl_name) or (
+            if poi['poi_id'] in (named_now | insisted) or templates.allows(poi, tpl_name) or (
                     wished and templates.allows_wished(poi, tpl_name, profile_data)):
                 kept.append(poi)
             else:
