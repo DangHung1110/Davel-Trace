@@ -31,3 +31,12 @@ def test_pool_polish_uses_member_order_not_argmax(mode,expected_calls,monkeypatc
         assert result['solution_pool']['polish']['attempted']==1
     else:
         assert 'polish' not in result['solution_pool']
+
+
+def test_polish_fallback_is_logged(monkeypatch,caplog):
+    monkeypatch.setattr(profiles.route_order,'best_order',lambda *a,**kw:None)
+    acts=[{'poi_id':'a'},{'poi_id':'b'}]
+    with caplog.at_level('INFO',logger=profiles.__name__):
+        result=profiles._polished(acts,[],{}, {'start_time':'08:00','end_time':'10:00'}, {},[],{}, {})
+    assert result is acts
+    assert 'plan_polish_fallback reason=no_feasible_order' in caplog.text
