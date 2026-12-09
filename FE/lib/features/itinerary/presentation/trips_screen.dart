@@ -113,6 +113,7 @@ class _TripsScreenState extends State<TripsScreen> {
         ),
       );
     }
+    final text = Theme.of(context).textTheme;
     return Column(
       children: [
         const AppHeader(section: 'Davel Trace'),
@@ -123,20 +124,63 @@ class _TripsScreenState extends State<TripsScreen> {
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                  padding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
                   sliver: SliverToBoxAdapter(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          'Chuyến đi của bạn',
-                          style: Theme.of(context).textTheme.displaySmall,
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Chuyến đi của bạn',
+                                style: text.headlineMedium,
+                              ),
+                            ),
+                            if (state.trips.isNotEmpty)
+                              StatusPill(
+                                label: '${state.trips.length} chuyến',
+                                background: AppColors.surfaceLow,
+                                foreground: AppColors.muted,
+                              ),
+                          ],
                         ),
                         if (state.isDemoManagement) ...[
                           const SizedBox(height: 10),
-                          const Text(
-                            'Bạn đang xem thử. Thay đổi chỉ lưu trên thiết bị này.',
-                            key: Key('trip-demo-notice'),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 9,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.warningSoft,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: const Color(0xFFFDE68A),
+                              ),
+                            ),
+                            child: const Row(
+                              children: [
+                                Icon(
+                                  Icons.info_outline_rounded,
+                                  size: 16,
+                                  color: AppColors.warning,
+                                ),
+                                SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Bạn đang xem thử. Thay đổi chỉ lưu trên thiết bị này.',
+                                    key: Key('trip-demo-notice'),
+                                    style: TextStyle(
+                                      color: AppColors.warning,
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                         if (widget.onOpenGroups != null) ...[
@@ -144,12 +188,11 @@ class _TripsScreenState extends State<TripsScreen> {
                           _GroupEntry(onTap: widget.onOpenGroups!),
                         ],
                         if (state.trips.isNotEmpty) ...[
-                          const SizedBox(height: 20),
-                          Text(
-                            widget.onOpenGroups == null
+                          const SizedBox(height: 22),
+                          SectionHeader(
+                            title: widget.onOpenGroups == null
                                 ? 'Chuyến đã lưu'
                                 : 'Chuyến do bạn tạo',
-                            style: Theme.of(context).textTheme.titleMedium,
                           ),
                         ],
                       ],
@@ -161,18 +204,28 @@ class _TripsScreenState extends State<TripsScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     sliver: SliverToBoxAdapter(
                       child: SurfaceCard(
+                        padding: const EdgeInsets.all(22),
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            const IconBadge(
+                              icon: Icons.luggage_rounded,
+                              size: 52,
+                              iconSize: 26,
+                              radius: 15,
+                            ),
+                            const SizedBox(height: 14),
                             Text(
                               widget.onOpenGroups == null
                                   ? 'Chưa có chuyến đi'
                                   : 'Bạn chưa tạo chuyến nào',
-                              style: Theme.of(context).textTheme.titleMedium,
+                              style: text.titleMedium,
+                              textAlign: TextAlign.center,
                             ),
                             const SizedBox(height: 6),
-                            const Text(
+                            Text(
                               'Tạo chuyến để chọn ngày đi và lên lịch khám phá.',
+                              style: text.bodyMedium,
+                              textAlign: TextAlign.center,
                             ),
                           ],
                         ),
@@ -187,7 +240,7 @@ class _TripsScreenState extends State<TripsScreen> {
                       final trip = state.trips[index];
                       return Padding(
                         key: ValueKey(trip.id),
-                        padding: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.only(bottom: 12),
                         child: _TripCard(
                           trip: trip,
                           selected: state.activeTrip?.id == trip.id,
@@ -205,25 +258,24 @@ class _TripsScreenState extends State<TripsScreen> {
                   SliverPadding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 16,
-                      vertical: 10,
+                      vertical: 8,
                     ),
                     sliver: SliverToBoxAdapter(
                       child: TripArchiveButton(state: state),
                     ),
                   ),
-                const SliverToBoxAdapter(child: SizedBox(height: 12)),
+                const SliverToBoxAdapter(child: SizedBox(height: 16)),
               ],
             ),
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+        StickyBottomBar(
           child: SizedBox(
             width: double.infinity,
             child: FilledButton.icon(
               key: const Key('create-trip-button'),
               onPressed: state.isMutating || state.isPlanning ? null : _create,
-              icon: const Icon(Icons.add),
+              icon: const Icon(Icons.add_rounded, size: 20),
               label: const Text('Tạo chuyến đi'),
             ),
           ),
@@ -238,26 +290,78 @@ class _GroupEntry extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: AppColors.sand,
-    borderRadius: BorderRadius.circular(16),
-    clipBehavior: Clip.antiAlias,
-    child: ListTile(
-      key: const Key('open-group-trips'),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      leading: const Icon(Icons.group_outlined, color: AppColors.primary),
-      title: Text(
-        'Chuyến đi nhóm',
-        style: Theme.of(context).textTheme.titleMedium,
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return HeroBannerCard(
+      padding: EdgeInsets.zero,
+      radius: 18,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: const Key('open-group-trips'),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  alignment: Alignment.center,
+                  child: const Icon(
+                    Icons.groups_rounded,
+                    color: Colors.white,
+                    size: 23,
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Chuyến đi nhóm',
+                        style: text.titleMedium?.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Cùng chọn lịch, trò chuyện và chia chi phí',
+                        style: text.bodySmall?.copyWith(
+                          color: Colors.white.withValues(alpha: 0.86),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.18),
+                    shape: BoxShape.circle,
+                  ),
+                  alignment: Alignment.center,
+                  child: const Icon(
+                    Icons.arrow_forward_rounded,
+                    color: Colors.white,
+                    size: 18,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
-      subtitle: const Text('Cùng chọn lịch, trò chuyện và chia chi phí'),
-      trailing: const Icon(
-        Icons.arrow_forward_rounded,
-        color: AppColors.primary,
-      ),
-      onTap: onTap,
-    ),
-  );
+    );
+  }
 }
 
 class _TripCard extends StatelessWidget {
@@ -273,51 +377,123 @@ class _TripCard extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: selected ? AppColors.sand : AppColors.surface,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(16),
-      side: const BorderSide(color: AppColors.outline),
-    ),
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      key: Key('open-trip-${trip.id}'),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    trip.title,
-                    style: Theme.of(context).textTheme.titleLarge,
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final days = trip.endDate.difference(trip.startDate).inDays + 1;
+    return SurfaceCard(
+      elevated: true,
+      radius: 18,
+      borderColor: selected ? AppColors.primary : AppColors.outline,
+      padding: EdgeInsets.zero,
+      child: InkWell(
+        key: Key('open-trip-${trip.id}'),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  IconBadge(
+                    icon: isGroup
+                        ? Icons.groups_rounded
+                        : Icons.luggage_rounded,
+                    background: isGroup
+                        ? AppColors.tertiarySoft
+                        : AppColors.sand,
+                    foreground: isGroup
+                        ? AppColors.tertiary
+                        : AppColors.primary,
+                    size: 42,
+                    iconSize: 21,
+                    radius: 13,
                   ),
-                ),
-                const Icon(Icons.chevron_right_rounded),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text('${_date(trip.startDate)} đến ${_date(trip.endDate)}'),
-            const SizedBox(height: 4),
-            Text(
-              '${trip.travelers} người · ${moneyVnd(trip.budgetVnd)}${selected ? ' · Đang xem' : ''}',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-            if (isGroup) ...[
-              const SizedBox(height: 6),
-              Text(
-                'Chuyến nhóm',
-                style: Theme.of(context).textTheme.labelLarge,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          trip.title,
+                          style: text.titleMedium?.copyWith(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.calendar_today_rounded,
+                              size: 13,
+                              color: AppColors.subtle,
+                            ),
+                            const SizedBox(width: 5),
+                            Flexible(
+                              child: Text(
+                                '${_date(trip.startDate)} – ${_date(trip.endDate)}',
+                                style: AppTheme.numeric(text.bodySmall),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    color: AppColors.subtle,
+                    size: 22,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  StatusPill(
+                    icon: Icons.wb_sunny_outlined,
+                    label: '$days ngày',
+                    background: AppColors.surfaceLow,
+                    foreground: AppColors.muted,
+                  ),
+                  StatusPill(
+                    icon: Icons.people_outline_rounded,
+                    label: '${trip.travelers} người',
+                    background: AppColors.surfaceLow,
+                    foreground: AppColors.muted,
+                  ),
+                  StatusPill(
+                    icon: Icons.payments_outlined,
+                    label: moneyVnd(trip.budgetVnd),
+                    background: AppColors.surfaceLow,
+                    foreground: AppColors.ink,
+                  ),
+                  if (isGroup)
+                    const StatusPill(
+                      icon: Icons.groups_outlined,
+                      label: 'Chuyến nhóm',
+                      background: AppColors.tertiarySoft,
+                      foreground: AppColors.tertiary,
+                    ),
+                  if (selected)
+                    const StatusPill(
+                      icon: Icons.check_circle_rounded,
+                      label: 'Đang xem',
+                      background: AppColors.sand,
+                      foreground: AppColors.primaryDark,
+                    ),
+                ],
               ),
             ],
-          ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 
   String _date(DateTime date) => '${date.day}/${date.month}/${date.year}';
 }

@@ -3,9 +3,10 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../shared/widgets/surface_card.dart';
+import '../../../theme/app_theme.dart';
 import '../application/auth_controller.dart';
 import '../domain/models.dart';
-import '../../../shared/widgets/surface_card.dart';
 
 class SecurityScreen extends StatefulWidget {
   const SecurityScreen({super.key, required this.controller});
@@ -28,135 +29,172 @@ class _SecurityScreenState extends State<SecurityScreen> {
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: widget.controller,
     builder: (context, _) => Scaffold(
+      backgroundColor: AppColors.canvas,
       appBar: AppBar(title: const Text('Bảo mật và dữ liệu')),
       body: ListView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         children: [
           if (widget.controller.errorMessage != null)
             Padding(
-              padding: const EdgeInsets.only(bottom: 16),
-              child: Text(
-                widget.controller.errorMessage!,
-                key: const Key('security-action-error'),
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              padding: const EdgeInsets.only(bottom: 14),
+              child: SurfaceCard(
+                color: AppColors.errorSoft,
+                borderColor: const Color(0xFFFECDD3),
+                padding: const EdgeInsets.all(12),
+                child: Text(
+                  widget.controller.errorMessage!,
+                  key: const Key('security-action-error'),
+                  style: const TextStyle(
+                    color: AppColors.error,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
               ),
             ),
-          Text(
-            'Thiết bị đang đăng nhập',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
+          const SectionHeader(title: 'Thiết bị đang đăng nhập'),
+          const SizedBox(height: 10),
           FutureBuilder<List<IdentitySession>>(
             future: sessions,
             builder: (context, snapshot) {
               if (snapshot.hasError) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Không tải được thiết bị đăng nhập.'),
-                    TextButton(
-                      onPressed: () => setState(
-                        () =>
-                            sessions = widget.controller.repository.sessions(),
+                return SurfaceCard(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Không tải được thiết bị đăng nhập.'),
+                      const SizedBox(height: 6),
+                      TextButton(
+                        onPressed: () => setState(
+                          () => sessions = widget.controller.repository
+                              .sessions(),
+                        ),
+                        child: const Text('Thử lại'),
                       ),
-                      child: const Text('Thử lại'),
-                    ),
-                  ],
+                    ],
+                  ),
                 );
               }
               if (!snapshot.hasData) {
-                return const Center(child: CircularProgressIndicator());
+                return const SurfaceCard(
+                  padding: EdgeInsets.all(24),
+                  child: Center(child: CircularProgressIndicator()),
+                );
               }
               if (snapshot.data!.isEmpty) {
-                return const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 12),
+                return const SurfaceCard(
+                  padding: EdgeInsets.all(16),
                   child: Text('Chưa thấy thiết bị đăng nhập.'),
                 );
               }
-              return SurfaceCard(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Column(
-                  children: [
-                    for (final item in snapshot.data!)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(
-                          item.current ? Icons.phone_android : Icons.devices,
-                        ),
-                        title: Text(item.deviceLabel),
-                        subtitle: item.current
-                            ? const Text('Thiết bị này')
-                            : null,
-                        trailing: item.current
-                            ? null
-                            : IconButton(
-                                icon: const Icon(Icons.logout),
-                                tooltip: 'Đăng xuất thiết bị này',
-                                onPressed: () async {
-                                  try {
-                                    await widget.controller.repository
-                                        .revokeSession(item.id);
-                                    if (mounted) {
-                                      setState(
-                                        () => sessions = widget
-                                            .controller
-                                            .repository
-                                            .sessions(),
-                                      );
-                                    }
-                                  } catch (_) {
-                                    if (context.mounted) {
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                            const SnackBar(
-                                              content: Text(
-                                                'Không thể đăng xuất thiết bị này. Hãy thử lại.',
-                                              ),
-                                            ),
-                                          );
-                                    }
-                                  }
-                                },
+              return GroupedSettingsCard(
+                children: [
+                  for (final item in snapshot.data!)
+                    GroupedActionRow(
+                      icon: item.current
+                          ? Icons.phone_android_rounded
+                          : Icons.devices_rounded,
+                      iconBackground: item.current
+                          ? AppColors.successSoft
+                          : AppColors.surfaceLow,
+                      iconColor: item.current
+                          ? AppColors.success
+                          : AppColors.muted,
+                      title: item.deviceLabel,
+                      subtitle: item.current ? 'Thiết bị này' : null,
+                      showChevron: false,
+                      trailing: item.current
+                          ? const StatusPill(
+                              label: 'Hiện tại',
+                              background: AppColors.successSoft,
+                              foreground: AppColors.success,
+                            )
+                          : IconButton(
+                              icon: const Icon(
+                                Icons.logout_rounded,
+                                color: AppColors.error,
                               ),
-                      ),
-                  ],
-                ),
+                              tooltip: 'Đăng xuất thiết bị này',
+                              onPressed: () async {
+                                try {
+                                  await widget.controller.repository
+                                      .revokeSession(item.id);
+                                  if (mounted) {
+                                    setState(
+                                      () => sessions = widget
+                                          .controller
+                                          .repository
+                                          .sessions(),
+                                    );
+                                  }
+                                } catch (_) {
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Không thể đăng xuất thiết bị này. Hãy thử lại.',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                }
+                              },
+                            ),
+                    ),
+                ],
               );
             },
           ),
+          const SizedBox(height: 22),
+          const SectionHeader(title: 'Dữ liệu cá nhân'),
+          const SizedBox(height: 10),
+          GroupedSettingsCard(
+            children: [
+              GroupedActionRow(
+                icon: Icons.download_rounded,
+                iconBackground: AppColors.sand,
+                iconColor: AppColors.primary,
+                title: 'Xuất dữ liệu của tôi',
+                subtitle: 'Tải bản sao dữ liệu hồ sơ và chuyến đi',
+                onTap: widget.controller.busy
+                    ? null
+                    : () => _createExport(context),
+              ),
+              GroupedActionRow(
+                key: const Key('security-logout-button'),
+                icon: Icons.logout_rounded,
+                iconBackground: AppColors.surfaceLow,
+                iconColor: AppColors.ink,
+                title: 'Đăng xuất',
+                subtitle: 'Kết thúc phiên trên thiết bị này',
+                onTap: widget.controller.busy
+                    ? null
+                    : () async {
+                        await widget.controller.logout();
+                        if (context.mounted) {
+                          Navigator.of(context)
+                              .popUntil((route) => route.isFirst);
+                        }
+                      },
+              ),
+            ],
+          ),
           const SizedBox(height: 20),
-          TextButton.icon(
-            key: const Key('security-logout-button'),
-            onPressed: widget.controller.busy
-                ? null
-                : () async {
-                    await widget.controller.logout();
-                    if (context.mounted) {
-                      Navigator.of(context).popUntil((route) => route.isFirst);
-                    }
-                  },
-            icon: const Icon(Icons.logout),
-            label: const Text('Đăng xuất'),
-          ),
-          const SizedBox(height: 18),
-          Text(
-            'Dữ liệu cá nhân',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            onTap: widget.controller.busy ? null : () => _createExport(context),
-            leading: const Icon(Icons.download_outlined),
-            title: const Text('Xuất dữ liệu của tôi'),
-          ),
-          TextButton.icon(
-            style: TextButton.styleFrom(
-              foregroundColor: Theme.of(context).colorScheme.error,
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.error,
+                side: const BorderSide(color: Color(0xFFFECDD3)),
+                backgroundColor: AppColors.surface,
+              ),
+              onPressed: widget.controller.busy
+                  ? null
+                  : () => _confirmDeletion(context),
+              icon: const Icon(Icons.delete_outline_rounded, size: 19),
+              label: const Text('Yêu cầu xóa tài khoản'),
             ),
-            onPressed: widget.controller.busy
-                ? null
-                : () => _confirmDeletion(context),
-            icon: const Icon(Icons.delete_outline),
-            label: const Text('Yêu cầu xóa tài khoản'),
           ),
         ],
       ),

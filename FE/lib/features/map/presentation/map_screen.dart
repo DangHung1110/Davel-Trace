@@ -366,41 +366,60 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   }
 
   Widget _tripHeader() => PointerInterceptor(
-    child: Material(
-      color: AppColors.surface.withValues(alpha: .96),
-      elevation: 1,
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        key: const Key('open-map-replan-button'),
-        borderRadius: BorderRadius.circular(12),
-        onTap: widget.onOpenItinerary,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Row(
-            children: [
-              const CircleAvatar(
-                radius: 16,
-                backgroundColor: AppColors.sand,
-                child: Icon(
-                  Icons.arrow_back_rounded,
-                  color: AppColors.primary,
-                  size: 18,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  widget.tripTitle ?? 'Chọn chuyến đi để xem lịch trình',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: AppColors.ink,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: AppColors.surface.withValues(alpha: 0.97),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.outline),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x1F0F172A),
+            blurRadius: 16,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(16),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: const Key('open-map-replan-button'),
+          onTap: widget.onOpenItinerary,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+            child: Row(
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: AppColors.sand,
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  alignment: Alignment.center,
+                  child: const Icon(
+                    Icons.arrow_back_rounded,
+                    color: AppColors.primary,
+                    size: 18,
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    widget.tripTitle ?? 'Chọn chuyến đi để xem lịch trình',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppColors.ink,
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.1,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -560,17 +579,35 @@ class _ActiveTripCard extends StatelessWidget {
     ].join(' · ');
     return Container(
       constraints: BoxConstraints(maxHeight: maxHeight),
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: AppColors.outline),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x240F172A),
+            blurRadius: 22,
+            offset: Offset(0, 8),
+          ),
+        ],
       ),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 10),
+                decoration: BoxDecoration(
+                  color: AppColors.outlineStrong,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+            ),
             if (stopCount == 0) ...[
               Text(
                 isDraft
@@ -584,14 +621,15 @@ class _ActiveTripCard extends StatelessWidget {
                 isDraft
                     ? 'Quay lại để xem danh sách điểm và thử phương án khác.'
                     : 'Mở Lập lịch để xem phương án dự kiến hoặc thêm điểm vào lịch.',
+                style: Theme.of(context).textTheme.bodySmall,
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton.icon(
                   key: const Key('empty-map-open-itinerary'),
                   onPressed: onOpenPoi,
-                  icon: const Icon(Icons.add_location_alt_outlined),
+                  icon: const Icon(Icons.add_location_alt_outlined, size: 18),
                   label: Text(isDraft ? 'Quay lại phương án' : 'Về lịch trình'),
                 ),
               ),
@@ -599,18 +637,19 @@ class _ActiveTripCard extends StatelessWidget {
               Row(
                 children: [
                   Container(
-                    width: 43,
-                    height: 43,
+                    width: 44,
+                    height: 44,
                     decoration: BoxDecoration(
-                      color: AppColors.softSurface,
+                      color: AppColors.sand,
                       borderRadius: BorderRadius.circular(13),
                     ),
                     child: const Icon(
-                      Icons.location_on_outlined,
+                      Icons.place_rounded,
                       color: AppColors.primary,
+                      size: 22,
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -619,20 +658,26 @@ class _ActiveTripCard extends StatelessWidget {
                           '$stopCount điểm dừng · Điểm đầu tiên',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
+                        const SizedBox(height: 1),
                         Text(
                           nextStop?.title ?? 'Chưa có điểm dừng trên bản đồ',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             color: AppColors.ink,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                         if (details.isNotEmpty)
                           Text(
                             details,
-                            style: Theme.of(context).textTheme.bodySmall,
+                            style: AppTheme.numeric(
+                              Theme.of(context).textTheme.bodySmall?.copyWith(
+                                color: AppColors.primary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ),
                       ],
                     ),
@@ -640,15 +685,18 @@ class _ActiveTripCard extends StatelessWidget {
                   IconButton(
                     tooltip: isDraft ? 'Quay lại phương án' : 'Xem chuyến đi',
                     onPressed: onOpenPoi,
-                    icon: const Icon(Icons.chevron_right_rounded),
+                    icon: const Icon(
+                      Icons.chevron_right_rounded,
+                      color: AppColors.subtle,
+                    ),
                   ),
                 ],
               ),
               if (onPlay != null || isPlaying) ...[
-                const SizedBox(height: 9),
+                const SizedBox(height: 12),
                 OverflowBar(
-                  spacing: 7,
-                  overflowSpacing: 4,
+                  spacing: 8,
+                  overflowSpacing: 6,
                   children: [
                     FilledButton.icon(
                       key: const Key('play-car-button'),
@@ -657,7 +705,7 @@ class _ActiveTripCard extends StatelessWidget {
                         isPlaying
                             ? Icons.directions_car_filled_rounded
                             : Icons.play_arrow_rounded,
-                        size: 18,
+                        size: 19,
                       ),
                       label: Text(
                         isPlaying ? 'Đang mô phỏng' : 'Mô phỏng tuyến',
@@ -666,11 +714,19 @@ class _ActiveTripCard extends StatelessWidget {
                     if (isPlaying)
                       IconButton.filledTonal(
                         tooltip: 'Tạm dừng',
+                        style: IconButton.styleFrom(
+                          backgroundColor: AppColors.surfaceLow,
+                          foregroundColor: AppColors.primaryDark,
+                        ),
                         onPressed: onPause,
                         icon: const Icon(Icons.pause_rounded),
                       ),
                     IconButton.filledTonal(
                       tooltip: 'Đặt lại mô phỏng',
+                      style: IconButton.styleFrom(
+                        backgroundColor: AppColors.surfaceLow,
+                        foregroundColor: AppColors.primaryDark,
+                      ),
                       onPressed: onReset,
                       icon: const Icon(Icons.restart_alt_rounded),
                     ),
@@ -691,19 +747,24 @@ class _MapPill extends StatelessWidget {
   final String label;
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
     decoration: BoxDecoration(
-      color: AppColors.surface.withValues(alpha: .94),
-      borderRadius: BorderRadius.circular(20),
-      boxShadow: [
-        BoxShadow(color: AppColors.ink.withValues(alpha: .1), blurRadius: 8),
+      color: AppColors.surface.withValues(alpha: 0.96),
+      borderRadius: BorderRadius.circular(999),
+      border: Border.all(color: AppColors.outline),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x1C0F172A),
+          blurRadius: 10,
+          offset: Offset(0, 3),
+        ),
       ],
     ),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, color: AppColors.primary, size: 14),
-        const SizedBox(width: 5),
+        Icon(icon, color: AppColors.primary, size: 15),
+        const SizedBox(width: 6),
         Flexible(
           child: Text(
             label,
@@ -711,8 +772,8 @@ class _MapPill extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               color: AppColors.ink,
-              fontSize: 10,
-              fontWeight: FontWeight.w800,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
             ),
           ),
         ),
@@ -737,8 +798,11 @@ class _RoundMapButton extends StatelessWidget {
     onPressed: onPressed,
     style: IconButton.styleFrom(
       backgroundColor: AppColors.surface,
+      disabledBackgroundColor: AppColors.surface.withValues(alpha: 0.9),
       foregroundColor: AppColors.primary,
-      shadowColor: AppColors.ink.withValues(alpha: .15),
+      disabledForegroundColor: AppColors.subtle,
+      side: const BorderSide(color: AppColors.outline),
+      shadowColor: const Color(0x240F172A),
       elevation: 3,
     ),
     icon: Icon(icon, size: 19),

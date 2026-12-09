@@ -145,23 +145,41 @@ class ProfileScreen extends StatelessWidget {
                   const SizedBox(height: 14),
                 ],
                 SurfaceCard(
+                  elevated: true,
+                  radius: 20,
+                  padding: const EdgeInsets.all(18),
                   child: Column(
                     children: [
-                      const CircleAvatar(
-                        radius: 30,
-                        backgroundColor: AppColors.sand,
-                        child: Icon(
-                          Icons.person_outline_rounded,
-                          color: AppColors.primary,
-                          size: 30,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
+                      AvatarInitials(label: profile.displayName, size: 62),
+                      const SizedBox(height: 12),
                       Text(
                         profile.displayName,
                         style: Theme.of(context).textTheme.titleLarge,
+                        textAlign: TextAlign.center,
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        alignment: WrapAlignment.center,
+                        children: [
+                          StatusPill(
+                            icon: Icons.people_outline_rounded,
+                            label: _party(profile.partyType),
+                            background: AppColors.sand,
+                            foreground: AppColors.primaryDark,
+                          ),
+                          StatusPill(
+                            icon: Icons.explore_outlined,
+                            label: _purpose(profile.tripPurpose),
+                            background: AppColors.tertiarySoft,
+                            foreground: AppColors.tertiary,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      const Divider(height: 1),
+                      const SizedBox(height: 6),
                       _ProfileRow(
                         label: 'Kiểu nhóm',
                         value: _party(profile.partyType),
