@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../app_state.dart';
 import '../../../core/networking/api_client.dart';
@@ -260,41 +261,48 @@ class _MainShellState extends State<MainShell> {
                 ],
               ),
             ),
-            NavigationBar(
-              selectedIndex: _selectedIndex,
-              onDestinationSelected: (index) {
-                if (index == 0) _tripCollectionRequest++;
-                _select(index);
-              },
-              destinations: const [
-                NavigationDestination(
-                  key: Key('itinerary-tab'),
-                  icon: Icon(Icons.route_outlined, size: 21),
-                  selectedIcon: Icon(Icons.route_rounded, size: 21),
-                  label: 'Chuyến đi',
-                ),
-                NavigationDestination(
-                  key: Key('map-tab'),
-                  icon: Icon(Icons.map_outlined, size: 21),
-                  selectedIcon: Icon(Icons.map_rounded, size: 21),
-                  label: 'Bản đồ',
-                ),
-                NavigationDestination(
-                  key: Key('expenses-tab'),
-                  icon: Icon(Icons.account_balance_wallet_outlined, size: 21),
-                  selectedIcon: Icon(
-                    Icons.account_balance_wallet_rounded,
-                    size: 21,
+            DecoratedBox(
+              decoration: const BoxDecoration(
+                color: AppColors.surface,
+                border: Border(top: BorderSide(color: AppColors.outline)),
+              ),
+              child: NavigationBar(
+                selectedIndex: _selectedIndex,
+                onDestinationSelected: (index) {
+                  HapticFeedback.selectionClick();
+                  if (index == 0) _tripCollectionRequest++;
+                  _select(index);
+                },
+                destinations: const [
+                  NavigationDestination(
+                    key: Key('itinerary-tab'),
+                    icon: Icon(Icons.explore_outlined, size: 22),
+                    selectedIcon: Icon(Icons.explore_rounded, size: 22),
+                    label: 'Chuyến đi',
                   ),
-                  label: 'Chi tiêu',
-                ),
-                NavigationDestination(
-                  key: Key('profile-tab'),
-                  icon: Icon(Icons.person_outline_rounded, size: 21),
-                  selectedIcon: Icon(Icons.person_rounded, size: 21),
-                  label: 'Tài khoản',
-                ),
-              ],
+                  NavigationDestination(
+                    key: Key('map-tab'),
+                    icon: Icon(Icons.map_outlined, size: 22),
+                    selectedIcon: Icon(Icons.map_rounded, size: 22),
+                    label: 'Bản đồ',
+                  ),
+                  NavigationDestination(
+                    key: Key('expenses-tab'),
+                    icon: Icon(Icons.account_balance_wallet_outlined, size: 22),
+                    selectedIcon: Icon(
+                      Icons.account_balance_wallet_rounded,
+                      size: 22,
+                    ),
+                    label: 'Chi tiêu',
+                  ),
+                  NavigationDestination(
+                    key: Key('profile-tab'),
+                    icon: Icon(Icons.person_outline_rounded, size: 22),
+                    selectedIcon: Icon(Icons.person_rounded, size: 22),
+                    label: 'Tài khoản',
+                  ),
+                ],
+              ),
             ),
           ],
         ),
