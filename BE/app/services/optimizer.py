@@ -394,7 +394,7 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
                  dup_free: frozenset = frozenset(),
                  objective: "objective_mod.Spec | None" = None,
                  _closer: int | None = None,
-                 _select=None, _pointer_mask=None) -> list[tuple[int, int]]:
+                 _select=None, _pointer_mask=None, _starts=None) -> list[tuple[int, int]]:
     """Deterministic feasible-ish tour used as a CP-SAT solution hint.
 
     Why: with the expanded candidate pool (all verified snapshot POIs) the
@@ -427,6 +427,10 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
 
     Returns [(node_index, start_min), ...] or [].
     """
+    if _select is None and os.environ.get('DAVEL_HINT_ORACLE', '').strip():
+        arguments = locals().copy()
+        from BE.app.services import oracle_hint
+        return oracle_hint.replay(_greedy_hint, arguments)
     if not pois:
         return []
     if _pointer_mask is None:
@@ -785,6 +789,9 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
                     rejected[poi.poi_id] = "budget" if actual > int(max_fee) else "budget_reserve"
                     continue
             floor = clock if _pointer_mask else max(clock, (meal or span or (clock,))[0])
+            exact_start = _starts.get(poi.poi_id) if _starts is not None else None
+            if exact_start is not None:
+                floor = max(floor, exact_start)
             if closing and not _pointer_mask:
                 floor = max(floor, closer_span[0])
             slots = (used_slots if not _pointer_mask or objective is None or "A1" in objective.strict else set())
@@ -792,6 +799,9 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
                                blocked_window,
                                prev_transfer=pois[node_of[previous] - 1].transfer if previous else None,
                                earliest_start=floor)
+            if exact_start is not None and spot is not None and spot[0] != exact_start:
+                rejected[poi.poi_id] = 'oracle_start_unplaceable'
+                continue
             if spot is None:
                 if _select is not None:
                     # Attribute the actual failed placement, with counterfactuals
