@@ -17,8 +17,6 @@ _G: dict = {}
 
 def split_config(config: str) -> tuple[str, str]:
     """Return objective mode/path and profile, including Windows file paths."""
-    if os.path.isfile(config):
-        return config, ""
     mode, sep, profile = config.partition(":")
     if sep:
         # A Windows drive colon is part of the path; a trailing colon after an
@@ -26,6 +24,8 @@ def split_config(config: str) -> tuple[str, str]:
         path, suffix = config.rsplit(":", 1)
         if os.path.isfile(path):
             return path, suffix
+    if os.path.isfile(config):
+        return config, ""
     return mode, profile if sep else ""
 
 
