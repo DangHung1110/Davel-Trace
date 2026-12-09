@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../core/errors/api_exception.dart';
+import '../../../shared/widgets/surface_card.dart';
+import '../../../theme/app_theme.dart';
 import '../../management/domain/models.dart';
 import '../../map/map.dart';
 import '../data/group_repository.dart';
@@ -243,18 +245,77 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
         child: Column(
           children: [
             if (pinned.isNotEmpty)
-              ListTile(
-                leading: const Icon(Icons.push_pin_outlined),
-                title: Text(textField(pinned, 'place_name')),
-                subtitle: const Text('Điểm hẹn của nhóm'),
-                onTap: _openingPlace ? null : () => _openPlace(pinned),
-                trailing: !readOnly && group.isLeader
-                    ? IconButton(
-                        tooltip: 'Bỏ ghim điểm hẹn',
-                        onPressed: _pinning ? null : () => _pin(null),
-                        icon: const Icon(Icons.close),
-                      )
-                    : null,
+              Container(
+                decoration: const BoxDecoration(
+                  color: AppColors.surface,
+                  border: Border(bottom: BorderSide(color: AppColors.outline)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Color(0x0A0F172A),
+                      blurRadius: 8,
+                      offset: Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: _openingPlace ? null : () => _openPlace(pinned),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+                      child: Row(
+                        children: [
+                          const IconBadge(
+                            icon: Icons.push_pin_rounded,
+                            background: AppColors.sand,
+                            foreground: AppColors.primary,
+                            size: 36,
+                            iconSize: 18,
+                            radius: 11,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  textField(pinned, 'place_name'),
+                                  style: Theme.of(context).textTheme.titleSmall
+                                      ?.copyWith(fontSize: 14.5),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                Text(
+                                  'Điểm hẹn của nhóm',
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (!readOnly && group.isLeader)
+                            IconButton(
+                              tooltip: 'Bỏ ghim điểm hẹn',
+                              onPressed: _pinning ? null : () => _pin(null),
+                              icon: const Icon(
+                                Icons.close_rounded,
+                                size: 20,
+                                color: AppColors.subtle,
+                              ),
+                            )
+                          else
+                            const Padding(
+                              padding: EdgeInsets.only(right: 6),
+                              child: Icon(
+                                Icons.chevron_right_rounded,
+                                size: 20,
+                                color: AppColors.subtle,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               ),
             if (_failure case String failure)
               Padding(
@@ -317,78 +378,145 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                       },
                     ),
             ),
-            if (!readOnly) ...[
-              const Divider(height: 1),
-              if (_replyingTo case final reply?)
-                ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.reply_outlined),
-                  title: Text(
-                    textField(reply, 'text').isEmpty
-                        ? textField(reply, 'place_name')
-                        : textField(reply, 'text'),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  trailing: IconButton(
-                    tooltip: 'Bỏ trả lời',
-                    onPressed: _sending
-                        ? null
-                        : () => setState(() => _replyingTo = null),
-                    icon: const Icon(Icons.close),
-                  ),
+            if (!readOnly)
+              Container(
+                decoration: const BoxDecoration(
+                  color: AppColors.surface,
+                  border: Border(top: BorderSide(color: AppColors.outline)),
                 ),
-              if (_place case final place?)
-                ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.location_on_outlined),
-                  title: Text(place.name),
-                  trailing: IconButton(
-                    tooltip: 'Bỏ điểm hẹn',
-                    onPressed: _sending
-                        ? null
-                        : () => setState(() => _place = null),
-                    icon: const Icon(Icons.close),
-                  ),
-                ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    IconButton(
-                      key: const Key('attach-group-rendezvous'),
-                      tooltip: 'Gửi điểm hẹn',
-                      onPressed: _sending || _openingPlace ? null : _attach,
-                      icon: const Icon(Icons.add_location_alt_outlined),
-                    ),
-                    Expanded(
-                      child: TextField(
-                        key: const Key('group-chat-draft'),
-                        controller: _draft,
-                        focusNode: _draftFocus,
-                        enabled: !_sending,
-                        minLines: 1,
-                        maxLines: 4,
-                        maxLength: 800,
-                        textCapitalization: TextCapitalization.sentences,
-                        decoration: const InputDecoration(
-                          hintText: 'Nhắn với cả nhóm',
-                          counterText: '',
+                    if (_replyingTo case final reply?)
+                      Container(
+                        color: AppColors.surfaceLow,
+                        padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.reply_rounded,
+                              size: 18,
+                              color: AppColors.primary,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                textField(reply, 'text').isEmpty
+                                    ? textField(reply, 'place_name')
+                                    : textField(reply, 'text'),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Bỏ trả lời',
+                              onPressed: _sending
+                                  ? null
+                                  : () => setState(() => _replyingTo = null),
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                            ),
+                          ],
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 4),
-                    IconButton.filled(
-                      key: const Key('send-group-message'),
-                      tooltip: 'Gửi tin nhắn',
-                      onPressed: _sending ? null : _send,
-                      icon: const Icon(Icons.send_outlined),
+                    if (_place case final place?)
+                      Container(
+                        color: AppColors.sand,
+                        padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.location_on_rounded,
+                              size: 18,
+                              color: AppColors.primary,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                place.name,
+                                style: Theme.of(context).textTheme.labelMedium
+                                    ?.copyWith(color: AppColors.primaryDark),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Bỏ điểm hẹn',
+                              onPressed: _sending
+                                  ? null
+                                  : () => setState(() => _place = null),
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                            ),
+                          ],
+                        ),
+                      ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          IconButton(
+                            key: const Key('attach-group-rendezvous'),
+                            tooltip: 'Gửi điểm hẹn',
+                            onPressed: _sending || _openingPlace
+                                ? null
+                                : _attach,
+                            icon: const Icon(
+                              Icons.add_location_alt_outlined,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                          Expanded(
+                            child: TextField(
+                              key: const Key('group-chat-draft'),
+                              controller: _draft,
+                              focusNode: _draftFocus,
+                              enabled: !_sending,
+                              minLines: 1,
+                              maxLines: 4,
+                              maxLength: 800,
+                              textCapitalization: TextCapitalization.sentences,
+                              decoration: InputDecoration(
+                                hintText: 'Nhắn với cả nhóm',
+                                counterText: '',
+                                fillColor: AppColors.canvas,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 11,
+                                ),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(22),
+                                  borderSide: const BorderSide(
+                                    color: AppColors.outline,
+                                  ),
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(22),
+                                  borderSide: const BorderSide(
+                                    color: AppColors.outline,
+                                  ),
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(22),
+                                  borderSide: const BorderSide(
+                                    color: AppColors.primary,
+                                    width: 1.6,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          IconButton.filled(
+                            key: const Key('send-group-message'),
+                            tooltip: 'Gửi tin nhắn',
+                            onPressed: _sending ? null : _send,
+                            icon: const Icon(Icons.send_rounded, size: 19),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
               ),
-            ],
           ],
         ),
       ),
@@ -416,21 +544,32 @@ class _ChatMessage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     final kind = textField(item, 'kind');
     final message = textField(item, 'text');
     if (kind == 'system' || kind == 'plans-ready' || kind == 'plan-published') {
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 14),
-        child: Column(
-          children: [
-            GroupStatus(icon: Icons.event_available_outlined, text: message),
-            if (onOpenPlans != null)
-              TextButton(
-                onPressed: onOpenPlans,
-                child: const Text('Xem lịch của nhóm'),
-              ),
-          ],
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: SurfaceCard(
+          color: AppColors.surfaceLow,
+          radius: 14,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: Column(
+            children: [
+              GroupStatus(icon: Icons.event_available_rounded, text: message),
+              if (onOpenPlans != null)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton(
+                    onPressed: onOpenPlans,
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      minimumSize: const Size(44, 34),
+                    ),
+                    child: const Text('Xem lịch của nhóm'),
+                  ),
+                ),
+            ],
+          ),
         ),
       );
     }
@@ -440,94 +579,162 @@ class _ChatMessage extends StatelessWidget {
     final stamp = instant == null
         ? ''
         : groupClock(instant.toLocal().toIso8601String());
-    return Align(
-      alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
-      child: FractionallySizedBox(
-        widthFactor: .86,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Column(
-            crossAxisAlignment: isMine
-                ? CrossAxisAlignment.end
-                : CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        [
-                          isMine
-                              ? 'Bạn'
-                              : textField(item, 'display_name').trim(),
-                          stamp,
-                        ].where((part) => part.isNotEmpty).join(' · '),
-                        textAlign: isMine ? TextAlign.end : TextAlign.start,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ),
-                    if (onReply != null || onPin != null)
-                      PopupMenuButton<String>(
-                        tooltip: 'Tùy chọn tin nhắn',
-                        onSelected: (value) =>
-                            value == 'reply' ? onReply?.call() : onPin?.call(),
-                        itemBuilder: (_) => [
-                          if (onReply != null)
-                            const PopupMenuItem(
-                              value: 'reply',
-                              child: Text('Trả lời'),
-                            ),
-                          if (onPin != null)
-                            const PopupMenuItem(
-                              value: 'pin',
-                              child: Text('Ghim điểm hẹn'),
-                            ),
-                        ],
-                      ),
-                  ],
+    final senderName = isMine ? 'Bạn' : textField(item, 'display_name').trim();
+    final bubble = DecoratedBox(
+      decoration: BoxDecoration(
+        color: isMine ? AppColors.primary : AppColors.surface,
+        borderRadius: BorderRadius.only(
+          topLeft: const Radius.circular(18),
+          topRight: const Radius.circular(18),
+          bottomLeft: Radius.circular(isMine ? 18 : 5),
+          bottomRight: Radius.circular(isMine ? 5 : 18),
+        ),
+        border: isMine ? null : Border.all(color: AppColors.outline),
+        boxShadow: isMine
+            ? null
+            : const [
+                BoxShadow(
+                  color: Color(0x0A0F172A),
+                  blurRadius: 8,
+                  offset: Offset(0, 2),
                 ),
-              ),
-              const SizedBox(height: 4),
-              DecoratedBox(
+              ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (reply.isNotEmpty)
+              Container(
+                margin: const EdgeInsets.only(bottom: 7),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
                 decoration: BoxDecoration(
                   color: isMine
-                      ? colors.primaryContainer
-                      : colors.surfaceContainer,
-                  borderRadius: BorderRadius.circular(14),
+                      ? Colors.white.withValues(alpha: 0.14)
+                      : AppColors.surfaceLow,
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (reply.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 6),
-                          child: Text(
-                            'Trả lời · ${textField(reply, 'text')}',
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        ),
-                      if (message.isNotEmpty) Text(message),
-                      if (place.isNotEmpty) ...[
-                        if (message.isNotEmpty) const SizedBox(height: 6),
-                        TextButton.icon(
-                          onPressed: onOpenPlace,
-                          icon: const Icon(Icons.place_outlined),
-                          label: Text(place),
-                        ),
-                      ],
-                    ],
+                child: Text(
+                  'Trả lời · ${textField(reply, 'text')}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: isMine
+                        ? Colors.white.withValues(alpha: 0.88)
+                        : AppColors.muted,
                   ),
                 ),
               ),
+            if (message.isNotEmpty)
+              Text(
+                message,
+                style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                  fontSize: 14.5,
+                  color: isMine ? Colors.white : AppColors.ink,
+                ),
+              ),
+            if (place.isNotEmpty) ...[
+              if (message.isNotEmpty) const SizedBox(height: 8),
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  backgroundColor: isMine
+                      ? Colors.white.withValues(alpha: 0.18)
+                      : AppColors.sand,
+                  foregroundColor: isMine ? Colors.white : AppColors.primary,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 6,
+                  ),
+                  minimumSize: const Size(44, 36),
+                  shape: const StadiumBorder(),
+                ),
+                onPressed: onOpenPlace,
+                icon: const Icon(Icons.place_rounded, size: 16),
+                label: Text(place),
+              ),
             ],
-          ),
+          ],
         ),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        mainAxisAlignment: isMine
+            ? MainAxisAlignment.end
+            : MainAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          if (!isMine) ...[
+            Padding(
+              padding: const EdgeInsets.only(bottom: 2, right: 8),
+              child: AvatarInitials(
+                label: senderName.isEmpty ? '?' : senderName,
+                size: 30,
+              ),
+            ),
+          ],
+          Flexible(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.sizeOf(context).width * 0.78,
+              ),
+              child: Column(
+                crossAxisAlignment: isMine
+                    ? CrossAxisAlignment.end
+                    : CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          [
+                            senderName,
+                            stamp,
+                          ].where((part) => part.isNotEmpty).join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTheme.numeric(
+                            Theme.of(context).textTheme.bodySmall?.copyWith(
+                              fontSize: 11.5,
+                              color: AppColors.subtle,
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (onReply != null || onPin != null)
+                        PopupMenuButton<String>(
+                          tooltip: 'Tùy chọn tin nhắn',
+                          padding: EdgeInsets.zero,
+                          iconSize: 18,
+                          iconColor: AppColors.subtle,
+                          onSelected: (value) => value == 'reply'
+                              ? onReply?.call()
+                              : onPin?.call(),
+                          itemBuilder: (_) => [
+                            if (onReply != null)
+                              const PopupMenuItem(
+                                value: 'reply',
+                                child: Text('Trả lời'),
+                              ),
+                            if (onPin != null)
+                              const PopupMenuItem(
+                                value: 'pin',
+                                child: Text('Ghim điểm hẹn'),
+                              ),
+                          ],
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  bubble,
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

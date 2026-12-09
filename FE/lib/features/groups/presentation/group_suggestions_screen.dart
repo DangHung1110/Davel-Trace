@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../shared/widgets/surface_card.dart';
+import '../../../theme/app_theme.dart';
 import '../../management/domain/models.dart';
 import '../data/group_repository.dart';
 import 'group_shared.dart';
@@ -113,12 +115,12 @@ class _GroupSuggestionsScreenState extends State<GroupSuggestionsScreen> {
               onRefresh: group.refresh,
               child: ListView.builder(
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
                 itemCount: suggestions.length + 1,
                 itemBuilder: (context, index) {
                   if (index == 0) {
                     return Padding(
-                      padding: const EdgeInsets.only(bottom: 16),
+                      padding: const EdgeInsets.only(bottom: 14),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -129,26 +131,41 @@ class _GroupSuggestionsScreenState extends State<GroupSuggestionsScreen> {
                             ),
                           Text(
                             'Bạn muốn ghé đâu?',
-                            style: Theme.of(context).textTheme.headlineSmall,
+                            style: Theme.of(context).textTheme.headlineMedium,
                           ),
                           const SizedBox(height: 6),
-                          const Text(
+                          Text(
                             'Chọn một điểm bạn muốn ghé nhất. Cả nhóm có thể ủng hộ đề xuất trước khi nhóm trưởng tạo lịch.',
+                            style: Theme.of(context).textTheme.bodyMedium,
                           ),
                           if (group.canEdit) ...[
                             const SizedBox(height: 12),
                             OutlinedButton.icon(
                               key: const Key('open-group-text-idea'),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppColors.primary,
+                                side: const BorderSide(
+                                  color: Color(0xFFBAE6FD),
+                                ),
+                                backgroundColor: AppColors.sand,
+                              ),
                               onPressed: _busy ? null : _addByText,
-                              icon: const Icon(Icons.chat_bubble_outline),
+                              icon: const Icon(
+                                Icons.auto_awesome_outlined,
+                                size: 18,
+                              ),
                               label: const Text('Nhập góp ý với AI'),
                             ),
                           ],
                           if (suggestions.isEmpty && group.detail != null) ...[
-                            const SizedBox(height: 18),
-                            const GroupStatus(
-                              icon: Icons.place_outlined,
-                              text: 'Chưa có góp ý. Bạn có thể gửi ý kiến đầu tiên.',
+                            const SizedBox(height: 16),
+                            SurfaceCard(
+                              color: AppColors.surfaceLow,
+                              padding: const EdgeInsets.all(18),
+                              child: const GroupStatus(
+                                icon: Icons.place_outlined,
+                                text: 'Chưa có góp ý. Bạn có thể gửi ý kiến đầu tiên.',
+                              ),
                             ),
                           ],
                         ],
@@ -157,6 +174,7 @@ class _GroupSuggestionsScreenState extends State<GroupSuggestionsScreen> {
                   }
                   final item = suggestions[index - 1];
                   final member = textField(item, 'member_id');
+                  final authorName = group.name(member);
                   final type = textField(item, 'kind');
                   final id = textField(item, 'id');
                   final enabled = item['approved'] == true;
@@ -174,126 +192,175 @@ class _GroupSuggestionsScreenState extends State<GroupSuggestionsScreen> {
                       group.canEdit &&
                       group.isLeader &&
                       const {'place', 'avoid', 'accessibility'}.contains(type);
-                  return Column(
+                  return Padding(
                     key: ValueKey('group-suggestion-$id'),
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Divider(height: 1),
-                      const SizedBox(height: 10),
-                      Row(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: SurfaceCard(
+                      elevated: true,
+                      radius: 18,
+                      padding: const EdgeInsets.fromLTRB(14, 14, 8, 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  textField(item, 'title'),
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .titleMedium,
-                                ),
-                                Text(
-                                  '${_kinds[type] ?? 'Góp ý'} · ${group.name(member)}',
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (mayRemove || mayApprove)
-                            PopupMenuButton<String>(
-                              tooltip: 'Tùy chọn góp ý',
-                              enabled: !_busy,
-                              onSelected: (action) async {
-                                if (action == 'remove') {
-                                  await _remove(item);
-                                } else {
-                                  await _run(
-                                    () => group.repository.put(
-                                      group.tripId,
-                                      '/suggestions/$id/approval',
-                                      {'enabled': !enabled},
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              AvatarInitials(label: authorName, size: 38),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      textField(item, 'title'),
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                          ),
                                     ),
-                                  );
-                                }
-                              },
-                              itemBuilder: (_) => [
-                                if (mayApprove)
-                                  PopupMenuItem(
-                                    value: 'approve',
-                                    child: Text(
-                                      enabled
-                                          ? 'Bỏ khỏi điều kiện chung'
-                                          : 'Đưa vào điều kiện chung',
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '${_kinds[type] ?? 'Góp ý'} · $authorName',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (mayRemove || mayApprove)
+                                PopupMenuButton<String>(
+                                  tooltip: 'Tùy chọn góp ý',
+                                  enabled: !_busy,
+                                  onSelected: (action) async {
+                                    if (action == 'remove') {
+                                      await _remove(item);
+                                    } else {
+                                      await _run(
+                                        () => group.repository.put(
+                                          group.tripId,
+                                          '/suggestions/$id/approval',
+                                          {'enabled': !enabled},
+                                        ),
+                                      );
+                                    }
+                                  },
+                                  itemBuilder: (_) => [
+                                    if (mayApprove)
+                                      PopupMenuItem(
+                                        value: 'approve',
+                                        child: Text(
+                                          enabled
+                                              ? 'Bỏ khỏi điều kiện chung'
+                                              : 'Đưa vào điều kiện chung',
+                                        ),
+                                      ),
+                                    if (mayRemove)
+                                      const PopupMenuItem(
+                                        value: 'remove',
+                                        child: Text('Xóa góp ý'),
+                                      ),
+                                  ],
+                                ),
+                            ],
+                          ),
+                          if (textField(item, 'notes').isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(0, 10, 8, 0),
+                              child: Text(
+                                textField(item, 'notes'),
+                                style: Theme.of(context).textTheme.bodyMedium
+                                    ?.copyWith(color: AppColors.ink),
+                              ),
+                            ),
+                          if (type == 'place' &&
+                              integerField(item, 'support_count') > 1)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: Text(
+                                '${integerField(item, 'support_count')} người quan tâm đến điểm này',
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(color: AppColors.subtle),
+                              ),
+                            ),
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              if (enabled)
+                                StatusPill(
+                                  icon: Icons.verified_rounded,
+                                  label: type == 'place'
+                                      ? 'Điểm bắt buộc'
+                                      : 'Điều kiện chung',
+                                  background: AppColors.successSoft,
+                                  foreground: AppColors.success,
+                                ),
+                              if (item['priority'] == true)
+                                StatusPill(
+                                  icon: Icons.star_rounded,
+                                  label: 'Ưu tiên của $authorName',
+                                  background: AppColors.warningSoft,
+                                  foreground: AppColors.warning,
+                                ),
+                              if (type == 'place')
+                                OutlinedButton.icon(
+                                  key: ValueKey('vote-suggestion-$id'),
+                                  style: OutlinedButton.styleFrom(
+                                    minimumSize: const Size(44, 36),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 6,
+                                    ),
+                                    shape: const StadiumBorder(),
+                                    backgroundColor: voted
+                                        ? AppColors.sand
+                                        : AppColors.surface,
+                                    foregroundColor: voted
+                                        ? AppColors.primaryDark
+                                        : AppColors.muted,
+                                    side: BorderSide(
+                                      color: voted
+                                          ? const Color(0xFF7DD3FC)
+                                          : AppColors.outlineStrong,
                                     ),
                                   ),
-                                if (mayRemove)
-                                  const PopupMenuItem(
-                                    value: 'remove',
-                                    child: Text('Xóa góp ý'),
+                                  onPressed: _busy || !group.canEdit
+                                      ? null
+                                      : () => _run(
+                                          () => group.repository.put(
+                                            group.tripId,
+                                            '/suggestions/$id/vote',
+                                            {'enabled': !voted},
+                                          ),
+                                        ),
+                                  icon: Icon(
+                                    voted
+                                        ? Icons.thumb_up_rounded
+                                        : Icons.thumb_up_outlined,
+                                    size: 16,
                                   ),
-                              ],
-                            ),
-                        ],
-                      ),
-                      if (textField(item, 'notes').isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(textField(item, 'notes')),
-                        ),
-                      if (type == 'place' &&
-                          integerField(item, 'support_count') > 1)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            '${integerField(item, 'support_count')} người quan tâm đến điểm này',
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        ),
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          if (enabled)
-                            Text(
-                              type == 'place'
-                                  ? 'Điểm bắt buộc'
-                                  : 'Điều kiện chung',
-                              style: Theme.of(context).textTheme.labelLarge,
-                            ),
-                          if (item['priority'] == true)
-                            Text(
-                              'Ưu tiên của ${group.name(member)}',
-                              style: Theme.of(context).textTheme.labelMedium,
-                            ),
-                          if (type == 'place')
-                            TextButton.icon(
-                              key: ValueKey('vote-suggestion-$id'),
-                              onPressed: _busy || !group.canEdit
-                                  ? null
-                                  : () => _run(
-                                      () => group.repository.put(
-                                        group.tripId,
-                                        '/suggestions/$id/vote',
-                                        {'enabled': !voted},
+                                  label: Text(
+                                    voted
+                                        ? 'Đã ủng hộ · ${integerField(item, 'votes')}'
+                                        : 'Ủng hộ · ${integerField(item, 'votes')}',
+                                    style: AppTheme.numeric(
+                                      const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
                                       ),
                                     ),
-                              icon: Icon(
-                                voted
-                                    ? Icons.thumb_up
-                                    : Icons.thumb_up_outlined,
-                                size: 18,
-                              ),
-                              label: Text(
-                                voted
-                                    ? 'Đã ủng hộ · ${integerField(item, 'votes')}'
-                                    : 'Ủng hộ · ${integerField(item, 'votes')}',
-                              ),
-                            ),
+                                  ),
+                                ),
+                            ],
+                          ),
                         ],
                       ),
-                      const SizedBox(height: 8),
-                    ],
+                    ),
                   );
                 },
               ),

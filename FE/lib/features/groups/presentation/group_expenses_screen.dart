@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/observability/correlation_id.dart';
+import '../../../shared/widgets/surface_card.dart';
 import '../../../theme/app_theme.dart';
 import '../../management/domain/models.dart';
 import '../data/group_repository.dart';
@@ -116,51 +117,106 @@ class _GroupExpensesScreenState extends State<GroupExpensesScreen> {
         : fromFund
         ? '${attendees.length} người cùng dùng'
         : '$payer ứng trước · ${attendees.length} người chia';
-    return Column(
+    return Padding(
       key: ValueKey('group-expense-$id'),
-      children: [
-        const Divider(height: 1),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: Icon(
-            repayment
-                ? Icons.currency_exchange_outlined
-                : Icons.receipt_long_outlined,
-          ),
-          title: Text(textField(item, 'label')),
-          subtitle: Text(
-            '${moneyVnd(integerField(item, 'amount_vnd'))} · $description'
-            '${note.isEmpty ? '' : '\n$note'}',
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-          ),
+      padding: const EdgeInsets.only(bottom: 10),
+      child: SurfaceCard(
+        elevated: true,
+        padding: EdgeInsets.zero,
+        child: InkWell(
           onTap: () => _history(item),
-          trailing: canChange
-              ? PopupMenuButton<String>(
-                  tooltip: 'Tùy chọn khoản chi',
-                  enabled: !_busy.value,
-                  onSelected: (action) async {
-                    if (action == 'edit') {
-                      await _edit(existing: item);
-                    } else {
-                      await _delete(item);
-                    }
-                  },
-                  itemBuilder: (_) => [
-                    if (!repayment)
-                      const PopupMenuItem(
-                        value: 'edit',
-                        child: Text('Sửa khoản chi'),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                IconBadge(
+                  icon: repayment
+                      ? Icons.currency_exchange_rounded
+                      : fromFund
+                      ? Icons.savings_rounded
+                      : Icons.receipt_long_rounded,
+                  background: repayment
+                      ? AppColors.successSoft
+                      : fromFund
+                      ? AppColors.sand
+                      : AppColors.secondarySoft,
+                  foreground: repayment
+                      ? AppColors.success
+                      : fromFund
+                      ? AppColors.primary
+                      : AppColors.secondary,
+                  size: 40,
+                  iconSize: 20,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        textField(item, 'label'),
+                        style: Theme.of(context).textTheme.titleSmall
+                            ?.copyWith(fontSize: 14.5),
                       ),
-                    const PopupMenuItem(
-                      value: 'delete',
-                      child: Text('Xóa khoản đã ghi'),
+                      const SizedBox(height: 2),
+                      Text(
+                        '$description${note.isEmpty ? '' : '\n$note'}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    moneyVnd(integerField(item, 'amount_vnd')),
+                    textAlign: TextAlign.end,
+                    style: AppTheme.numeric(
+                      Theme.of(context).textTheme.titleSmall
+                          ?.copyWith(fontWeight: FontWeight.w700),
                     ),
-                  ],
-                )
-              : const Icon(Icons.chevron_right),
+                  ),
+                ),
+                if (canChange)
+                  PopupMenuButton<String>(
+                    tooltip: 'Tùy chọn khoản chi',
+                    enabled: !_busy.value,
+                    onSelected: (action) async {
+                      if (action == 'edit') {
+                        await _edit(existing: item);
+                      } else {
+                        await _delete(item);
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      if (!repayment)
+                        const PopupMenuItem(
+                          value: 'edit',
+                          child: Text('Sửa khoản chi'),
+                        ),
+                      const PopupMenuItem(
+                        value: 'delete',
+                        child: Text('Xóa khoản đã ghi'),
+                      ),
+                    ],
+                  )
+                else
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 6),
+                    child: Icon(
+                      Icons.chevron_right_rounded,
+                      color: AppColors.subtle,
+                      size: 20,
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
-      ],
+      ),
     );
   }
 
@@ -201,7 +257,7 @@ class _GroupExpensesScreenState extends State<GroupExpensesScreen> {
                       physics: const AlwaysScrollableScrollPhysics(),
                       slivers: [
                         SliverPadding(
-                          padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+                          padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
                           sliver: SliverToBoxAdapter(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -216,33 +272,80 @@ class _GroupExpensesScreenState extends State<GroupExpensesScreen> {
                                     fund: fund,
                                     onView: _viewContributions,
                                   ),
-                                  const SizedBox(height: 14),
-                                  Wrap(
-                                    spacing: 16,
-                                    runSpacing: 4,
-                                    children: [
-                                      Text('Cả nhóm đã chi ${moneyVnd(spent)}'),
-                                      if (budget > 0)
-                                        Text('Ngân sách ${moneyVnd(budget)}'),
-                                    ],
+                                  const SizedBox(height: 12),
+                                  SurfaceCard(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 12,
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                'Cả nhóm đã chi ${moneyVnd(spent)}',
+                                                style: AppTheme.numeric(
+                                                  Theme.of(context)
+                                                      .textTheme
+                                                      .titleSmall,
+                                                ),
+                                              ),
+                                            ),
+                                            if (budget > 0)
+                                              Text(
+                                                'Ngân sách ${moneyVnd(budget)}',
+                                                style: AppTheme.numeric(
+                                                  Theme.of(context)
+                                                      .textTheme
+                                                      .bodySmall,
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                        if (budget > 0) ...[
+                                          const SizedBox(height: 8),
+                                          ClipRRect(
+                                            borderRadius: BorderRadius.circular(
+                                              6,
+                                            ),
+                                            child: LinearProgressIndicator(
+                                              value: (spent / budget).clamp(
+                                                0.0,
+                                                1.0,
+                                              ),
+                                              minHeight: 6,
+                                              backgroundColor:
+                                                  AppColors.surfaceHigh,
+                                              color: spent > budget
+                                                  ? AppColors.error
+                                                  : AppColors.primary,
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
                                   ),
                                   const SizedBox(height: 20),
-                                  Text(
-                                    'Khoản chi từ quỹ',
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleLarge,
+                                  const SectionHeader(
+                                    title: 'Khoản chi từ quỹ',
                                   ),
-                                  const SizedBox(height: 6),
+                                  const SizedBox(height: 10),
                                   if (fundExpenses.isEmpty)
-                                    const Text('Chưa có khoản chi từ quỹ.'),
+                                    const SurfaceCard(
+                                      color: AppColors.surfaceLow,
+                                      padding: EdgeInsets.all(14),
+                                      child: Text('Chưa có khoản chi từ quỹ.'),
+                                    ),
                                 ],
                               ],
                             ),
                           ),
                         ),
                         SliverPadding(
-                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
                           sliver: SliverList.builder(
                             itemCount: fundExpenses.length,
                             itemBuilder: (_, index) =>
@@ -251,70 +354,96 @@ class _GroupExpensesScreenState extends State<GroupExpensesScreen> {
                         ),
                         if (group.detail != null)
                           SliverPadding(
-                            padding: const EdgeInsets.fromLTRB(20, 20, 20, 6),
+                            padding: const EdgeInsets.fromLTRB(16, 18, 16, 10),
                             sliver: SliverToBoxAdapter(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
-                                    'Ứng trước và hoàn tiền',
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleLarge,
+                                  SectionHeader(
+                                    title: 'Ứng trước và hoàn tiền',
+                                    trailing:
+                                        group.canEdit &&
+                                            (group.isLeader ||
+                                                integerField(
+                                                      balance,
+                                                      group.memberId,
+                                                    ) !=
+                                                    0) &&
+                                            balance.values.any(
+                                              (value) =>
+                                                  value is num && value < 0,
+                                            ) &&
+                                            balance.values.any(
+                                              (value) =>
+                                                  value is num && value > 0,
+                                            )
+                                        ? OutlinedButton.icon(
+                                            key: const Key(
+                                              'record-group-settlement',
+                                            ),
+                                            style: OutlinedButton.styleFrom(
+                                              minimumSize: const Size(44, 36),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 12,
+                                                    vertical: 6,
+                                                  ),
+                                              shape: const StadiumBorder(),
+                                            ),
+                                            onPressed: _busy.value
+                                                ? null
+                                                : () => _edit(repayment: true),
+                                            icon: const Icon(
+                                              Icons.currency_exchange_rounded,
+                                              size: 16,
+                                              color: AppColors.primary,
+                                            ),
+                                            label: const Text(
+                                              'Ghi đã hoàn tiền',
+                                              style: TextStyle(fontSize: 12.5),
+                                            ),
+                                          )
+                                        : null,
                                   ),
-                                  const SizedBox(height: 6),
-                                  if (group.canEdit &&
-                                      (group.isLeader ||
-                                          integerField(
-                                                balance,
-                                                group.memberId,
-                                              ) !=
-                                              0) &&
-                                      balance.values.any(
-                                        (value) => value is num && value < 0,
-                                      ) &&
-                                      balance.values.any(
-                                        (value) => value is num && value > 0,
-                                      ))
-                                    OutlinedButton.icon(
-                                      key: const Key('record-group-settlement'),
-                                      onPressed: _busy.value
-                                          ? null
-                                          : () => _edit(repayment: true),
-                                      icon: const Icon(
-                                        Icons.currency_exchange_outlined,
-                                      ),
-                                      label: const Text('Ghi đã hoàn tiền'),
-                                    ),
+                                  const SizedBox(height: 10),
                                   if (balance.values.every(
                                     (value) => value == 0,
                                   ))
-                                    const Text(
-                                      'Không còn khoản ứng trước phải hoàn.',
+                                    const SurfaceCard(
+                                      color: AppColors.surfaceLow,
+                                      padding: EdgeInsets.all(14),
+                                      child: Text(
+                                        'Không còn khoản ứng trước phải hoàn.',
+                                      ),
                                     )
                                   else
-                                    for (final person in group.allMembers.where(
-                                      (person) =>
-                                          integerField(
-                                            balance,
-                                            textField(person, 'id'),
-                                          ) !=
-                                          0,
-                                    ))
-                                      _BalanceRow(
-                                        group: group,
-                                        person: person,
-                                        amount: integerField(
-                                          balance,
-                                          textField(person, 'id'),
-                                        ),
-                                      ),
+                                    GroupedSettingsCard(
+                                      children: [
+                                        for (final person
+                                            in group.allMembers.where(
+                                              (person) =>
+                                                  integerField(
+                                                    balance,
+                                                    textField(person, 'id'),
+                                                  ) !=
+                                                  0,
+                                            ))
+                                          _BalanceRow(
+                                            group: group,
+                                            person: person,
+                                            amount: integerField(
+                                              balance,
+                                              textField(person, 'id'),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
                                 ],
                               ),
                             ),
                           ),
                         SliverPadding(
-                          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                          padding: const EdgeInsets.fromLTRB(16, 6, 16, 36),
                           sliver: SliverList.builder(
                             itemCount: personalEntries.length,
                             itemBuilder: (_, index) =>
@@ -362,18 +491,51 @@ class _BalanceRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mine = person['id'] == group.memberId;
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      title: Text(mine ? 'Bạn' : textField(person, 'display_name')),
-      subtitle: Text(
-        amount > 0
-            ? 'Sẽ nhận lại ${moneyVnd(amount)}'
-            : 'Cần hoàn ${moneyVnd(amount.abs())}',
-      ),
-      leading: Icon(
-        amount > 0 ? Icons.south_west_outlined : Icons.north_east_outlined,
-        color: amount > 0 ? AppColors.primary : AppColors.warning,
-        size: 20,
+    final name = mine ? 'Bạn' : textField(person, 'display_name');
+    final positive = amount > 0;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Row(
+        children: [
+          AvatarInitials(
+            label: textField(person, 'display_name'),
+            size: 38,
+            background: positive
+                ? AppColors.successSoft
+                : AppColors.warningSoft,
+            foreground: positive ? AppColors.success : AppColors.warning,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  style: Theme.of(context).textTheme.titleSmall
+                      ?.copyWith(fontSize: 14.5),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  positive
+                      ? 'Sẽ nhận lại ${moneyVnd(amount)}'
+                      : 'Cần hoàn ${moneyVnd(amount.abs())}',
+                  style: AppTheme.numeric(
+                    Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: positive ? AppColors.success : AppColors.warning,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Icon(
+            positive ? Icons.south_west_rounded : Icons.north_east_rounded,
+            color: positive ? AppColors.success : AppColors.warning,
+            size: 18,
+          ),
+        ],
       ),
     );
   }

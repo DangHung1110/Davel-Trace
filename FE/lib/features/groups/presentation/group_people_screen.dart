@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../shared/widgets/surface_card.dart';
+import '../../../theme/app_theme.dart';
 import '../data/group_repository.dart';
 import 'group_shared.dart';
 
@@ -225,91 +227,144 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
               onRefresh: _refresh,
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
                 children: [
                   if (group.failure case String failure)
                     GroupProblem(message: failure, onRetry: _refresh),
                   if (group.detail != null) ...[
-                    Text(
-                      'Người đi cùng',
-                      style: Theme.of(context).textTheme.headlineSmall,
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Người đi thực tế được tính theo thông tin chuyến đi, kể cả người chưa tham gia app.',
+                    SectionHeader(
+                      title: 'Người đi cùng',
+                      subtitle: 'Người đi thực tế được tính theo thông tin chuyến đi, kể cả người chưa tham gia app.',
+                      trailing: StatusPill(
+                        label: '${group.members.length} người',
+                        background: AppColors.sand,
+                        foreground: AppColors.primaryDark,
+                      ),
                     ),
                     const SizedBox(height: 12),
-                    for (final person in group.members)
-                      ListTile(
-                        key: ValueKey('group-member-${person['id']}'),
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(
-                          person['is_guest'] == true
-                              ? Icons.person_outline
-                              : Icons.person_2_outlined,
-                        ),
-                        title: Text(textField(person, 'display_name')),
-                        subtitle: Text(
-                          '${groupRole(person)}${person['id'] == group.memberId ? ' · Bạn' : ''}',
-                        ),
-                        trailing:
-                            !isLeader ||
-                                !group.canEdit ||
-                                person['id'] == group.memberId
-                            ? null
-                            : PopupMenuButton<String>(
-                                tooltip:
-                                    'Quản lý ${textField(person, 'display_name')}',
-                                onSelected: (_) => _remove(person),
-                                itemBuilder: (_) => const [
-                                  PopupMenuItem(
-                                    value: 'remove',
-                                    child: Text('Ngừng quyền tham gia'),
+                    GroupedSettingsCard(
+                      children: [
+                        for (final person in group.members)
+                          Padding(
+                            key: ValueKey('group-member-${person['id']}'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                            child: Row(
+                              children: [
+                                AvatarInitials(
+                                  label: textField(person, 'display_name'),
+                                  size: 40,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        textField(person, 'display_name'),
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleSmall
+                                            ?.copyWith(fontSize: 15),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      StatusPill(
+                                        label:
+                                            '${groupRole(person)}${person['id'] == group.memberId ? ' · Bạn' : ''}',
+                                        background:
+                                            const {
+                                              'leader',
+                                              'owner',
+                                            }.contains(person['role'])
+                                            ? AppColors.sand
+                                            : person['is_guest'] == true
+                                            ? AppColors.warningSoft
+                                            : AppColors.surfaceLow,
+                                        foreground:
+                                            const {
+                                              'leader',
+                                              'owner',
+                                            }.contains(person['role'])
+                                            ? AppColors.primaryDark
+                                            : person['is_guest'] == true
+                                            ? AppColors.warning
+                                            : AppColors.muted,
+                                      ),
+                                    ],
                                   ),
-                                ],
-                              ),
-                      ),
+                                ),
+                                if (isLeader &&
+                                    group.canEdit &&
+                                    person['id'] != group.memberId)
+                                  PopupMenuButton<String>(
+                                    tooltip:
+                                        'Quản lý ${textField(person, 'display_name')}',
+                                    onSelected: (_) => _remove(person),
+                                    itemBuilder: (_) => const [
+                                      PopupMenuItem(
+                                        value: 'remove',
+                                        child: Text('Ngừng quyền tham gia'),
+                                      ),
+                                    ],
+                                  ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
                     if (isLeader) ...[
-                      const SizedBox(height: 18),
-                      Text(
-                        'Mã mời đang mở',
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 22),
+                      const SectionHeader(title: 'Mã mời đang mở'),
+                      const SizedBox(height: 10),
                       if (_inviteFailure case String failure)
                         GroupProblem(message: failure, onRetry: _refresh)
                       else if (active.isEmpty)
-                        const Text('Chưa có mã đang chờ sử dụng.'),
-                      for (final invite in active)
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: const Icon(Icons.key_outlined),
-                          title: Text(
-                            'Hết hạn ${groupDate(textField(invite, 'expires_at'))}',
-                          ),
-                          subtitle: const Text(
-                            'Gửi mã mới nếu người nhận không còn giữ mã.',
-                          ),
-                          trailing: IconButton(
-                            onPressed: _busy || !group.canEdit
-                                ? null
-                                : () => _revoke(invite),
-                            tooltip: 'Thu hồi mã mời',
-                            icon: const Icon(Icons.cancel_outlined),
-                          ),
+                        const SurfaceCard(
+                          color: AppColors.surfaceLow,
+                          padding: EdgeInsets.all(14),
+                          child: Text('Chưa có mã đang chờ sử dụng.'),
+                        )
+                      else
+                        GroupedSettingsCard(
+                          children: [
+                            for (final invite in active)
+                              GroupedActionRow(
+                                icon: Icons.key_rounded,
+                                iconBackground: AppColors.sand,
+                                iconColor: AppColors.primary,
+                                title:
+                                    'Hết hạn ${groupDate(textField(invite, 'expires_at'))}',
+                                subtitle: 'Gửi mã mới nếu người nhận không còn giữ mã.',
+                                showChevron: false,
+                                trailing: IconButton(
+                                  onPressed: _busy || !group.canEdit
+                                      ? null
+                                      : () => _revoke(invite),
+                                  tooltip: 'Thu hồi mã mời',
+                                  icon: const Icon(
+                                    Icons.cancel_outlined,
+                                    color: AppColors.error,
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                     ] else if (me != null) ...[
-                      const SizedBox(height: 16),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton(
-                          style: TextButton.styleFrom(
-                            foregroundColor: Theme.of(context)
-                                .colorScheme
-                                .error,
+                      const SizedBox(height: 20),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.error,
+                            side: const BorderSide(color: Color(0xFFFECDD3)),
+                            backgroundColor: AppColors.surface,
                           ),
                           onPressed: _busy ? null : () => _remove(me),
-                          child: const Text('Rời chuyến'),
+                          icon: const Icon(Icons.exit_to_app_rounded, size: 19),
+                          label: const Text('Rời chuyến'),
                         ),
                       ),
                     ],

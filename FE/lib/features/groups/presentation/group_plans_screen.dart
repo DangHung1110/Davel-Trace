@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/errors/api_exception.dart';
 import '../../../core/observability/correlation_id.dart';
+import '../../../shared/widgets/surface_card.dart';
 import '../../../theme/app_theme.dart';
 import '../../management/domain/models.dart';
 import '../../map/map.dart';
@@ -338,78 +339,102 @@ class _GroupPlansScreenState extends State<GroupPlansScreen> {
                 onRefresh: _refresh,
                 child: ListView(
                   physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
                   children: [
                     if (_failure case String failure)
                       GroupProblem(message: failure, onRetry: _refresh),
                     if (!unavailable) ...[
-                      Text(
-                        'Lịch đang dùng',
-                        style: Theme.of(context).textTheme.headlineSmall,
-                      ),
-                      const SizedBox(height: 8),
+                      const SectionHeader(title: 'Lịch đang dùng'),
+                      const SizedBox(height: 10),
                     ],
                     if (current.isEmpty && !unavailable)
-                      const Text('Nhóm trưởng chưa chốt lịch cho chuyến này.')
-                    else if (current.isNotEmpty)
-                      ListTile(
-                        key: const Key('open-group-active-plan'),
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.event_available_outlined),
-                        title: const Text('Lịch đã chốt'),
-                        subtitle: Text(
-                          '${jsonObjects(current['activities']).length} hoạt động',
+                      SurfaceCard(
+                        color: AppColors.surfaceLow,
+                        padding: const EdgeInsets.all(18),
+                        child: const GroupStatus(
+                          icon: Icons.event_note_outlined,
+                          text: 'Nhóm trưởng chưa chốt lịch cho chuyến này.',
                         ),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => _details(
-                          current,
+                      )
+                    else if (current.isNotEmpty)
+                      SurfaceCard(
+                        elevated: true,
+                        radius: 18,
+                        borderColor: AppColors.success.withValues(alpha: 0.35),
+                        padding: EdgeInsets.zero,
+                        child: GroupedActionRow(
+                          key: const Key('open-group-active-plan'),
+                          icon: Icons.event_available_rounded,
+                          iconBackground: AppColors.successSoft,
+                          iconColor: AppColors.success,
                           title: 'Lịch đã chốt',
-                          active: true,
+                          subtitle:
+                              '${jsonObjects(current['activities']).length} hoạt động · Chạm để xem lịch chi tiết',
+                          trailing: const StatusPill(
+                            label: 'Đang dùng',
+                            background: AppColors.successSoft,
+                            foreground: AppColors.success,
+                          ),
+                          onTap: () => _details(
+                            current,
+                            title: 'Lịch đã chốt',
+                            active: true,
+                          ),
                         ),
                       ),
                     if (alternatives.isNotEmpty) ...[
-                      const SizedBox(height: 24),
-                      Text(
-                        'Phương án để góp ý',
-                        style: Theme.of(context).textTheme.titleLarge,
+                      const SizedBox(height: 22),
+                      const SectionHeader(
+                        title: 'Phương án để góp ý',
+                        subtitle: 'Mỗi người có một lượt chọn. Nhóm trưởng chốt lịch sau khi xem góp ý.',
                       ),
-                      const SizedBox(height: 6),
-                      const Text(
-                        'Mỗi người có một lượt chọn. Nhóm trưởng chốt lịch sau khi xem góp ý.',
-                      ),
+                      const SizedBox(height: 10),
                       for (final alternative in alternatives) ...[
-                        const SizedBox(height: 12),
-                        const Divider(height: 1),
-                        _PlanOption(
-                          plan: alternative,
-                          chosen: alternative['id'] == chosen,
-                          onOpen: () => _details(
-                            alternative,
-                            title: _planName(alternative),
-                            active: false,
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: _PlanOption(
+                            plan: alternative,
+                            chosen: alternative['id'] == chosen,
+                            onOpen: () => _details(
+                              alternative,
+                              title: _planName(alternative),
+                              active: false,
+                            ),
+                            onVote: _busy || !group.canEdit
+                                ? null
+                                : () => _choose(
+                                    round,
+                                    alternative,
+                                    alternative['id'] == chosen,
+                                  ),
+                            onAccept: !isLeader || _busy
+                                ? null
+                                : () => _accept(alternative, context),
                           ),
-                          onVote: _busy || !group.canEdit
-                              ? null
-                              : () => _choose(
-                                  round,
-                                  alternative,
-                                  alternative['id'] == chosen,
-                                ),
-                          onAccept: !isLeader || _busy
-                              ? null
-                              : () => _accept(alternative, context),
                         ),
                       ],
                     ] else if (round['status'] == 'running') ...[
-                      const SizedBox(height: 24),
-                      const LinearProgressIndicator(),
-                      const SizedBox(height: 8),
-                      const Text('Đang tạo phương án cho cả nhóm…'),
+                      const SizedBox(height: 20),
+                      const SurfaceCard(
+                        padding: EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            LinearProgressIndicator(),
+                            SizedBox(height: 10),
+                            Text('Đang tạo phương án cho cả nhóm…'),
+                          ],
+                        ),
+                      ),
                     ] else if (round['status'] == 'failed') ...[
-                      const SizedBox(height: 24),
-                      const GroupStatus(
-                        icon: Icons.info_outline,
-                        text: 'Chưa có phương án phù hợp. Nhóm trưởng có thể điều chỉnh điều kiện hoặc giờ đi rồi thử lại.',
+                      const SizedBox(height: 20),
+                      const SurfaceCard(
+                        color: AppColors.warningSoft,
+                        padding: EdgeInsets.all(14),
+                        child: GroupStatus(
+                          icon: Icons.info_outline_rounded,
+                          text: 'Chưa có phương án phù hợp. Nhóm trưởng có thể điều chỉnh điều kiện hoặc giờ đi rồi thử lại.',
+                        ),
                       ),
                     ],
                   ],
@@ -482,24 +507,69 @@ class _PlanOption extends StatelessWidget {
     final id = textField(plan, 'id');
     final activities = jsonObjects(plan['activities']);
     final costs = integerField(plan, 'total_cost_vnd');
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+    return SurfaceCard(
+      elevated: true,
+      radius: 18,
+      borderColor: chosen ? AppColors.primary : AppColors.outline,
+      padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          ListTile(
+          InkWell(
             key: ValueKey('open-group-alternative-$id'),
-            contentPadding: EdgeInsets.zero,
-            title: Text(
-              _planName(plan),
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            subtitle: Text(
-              '${activities.length} hoạt động · ${_distance(plan)} · Dự kiến ${moneyVnd(costs)}',
-            ),
-            trailing: const Icon(Icons.chevron_right),
+            borderRadius: BorderRadius.circular(12),
             onTap: onOpen,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _planName(plan),
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            StatusPill(
+                              icon: Icons.place_outlined,
+                              label: '${activities.length} hoạt động',
+                              background: AppColors.surfaceLow,
+                              foreground: AppColors.muted,
+                            ),
+                            StatusPill(
+                              icon: Icons.route_outlined,
+                              label: _distance(plan),
+                              background: AppColors.surfaceLow,
+                              foreground: AppColors.muted,
+                            ),
+                            StatusPill(
+                              icon: Icons.payments_outlined,
+                              label: 'Dự kiến ${moneyVnd(costs)}',
+                              background: AppColors.surfaceLow,
+                              foreground: AppColors.ink,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    color: AppColors.subtle,
+                  ),
+                ],
+              ),
+            ),
           ),
+          const SizedBox(height: 10),
           _PlanActions(
             id: id,
             count: integerField(plan, 'vote_count'),
@@ -682,26 +752,96 @@ class _GroupPlanDetail extends StatelessWidget {
                     ),
                 ],
             for (final day in dated) ...[
-              const SizedBox(height: 12),
-              Text(
-                'Ngày $day${textField(days[day]!.first, 'date').isEmpty ? '' : ' · ${groupDate(textField(days[day]!.first, 'date'))}'}',
-                style: Theme.of(context).textTheme.titleLarge,
+              const SizedBox(height: 18),
+              SectionHeader(
+                title:
+                    'Ngày $day${textField(days[day]!.first, 'date').isEmpty ? '' : ' · ${groupDate(textField(days[day]!.first, 'date'))}'}',
+                trailing: StatusPill(
+                  label: '${days[day]!.length} điểm',
+                  background: AppColors.surfaceLow,
+                  foreground: AppColors.muted,
+                ),
               ),
-              for (final activity in days[day]!)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(switch (activity['status']) {
-                    'completed' => Icons.check_circle_outline,
-                    'skipped' => Icons.do_not_disturb_on_outlined,
-                    _ => Icons.place_outlined,
-                  }),
-                  title: Text(textField(activity, 'name')),
-                  subtitle: Text(
-                    '${groupClock(textField(activity, 'start'))} – ${groupClock(textField(activity, 'end'))}${switch (activity['status']) {
-                      'completed' => ' · Đã đi',
-                      'skipped' => ' · Đã bỏ qua',
-                      _ => '',
-                    }}',
+              const SizedBox(height: 10),
+              for (final (idx, activity) in days[day]!.indexed)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: SurfaceCard(
+                    elevated: true,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 28,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            color: switch (activity['status']) {
+                              'completed' => AppColors.success,
+                              'skipped' => AppColors.subtle,
+                              _ => AppColors.primary,
+                            },
+                            shape: BoxShape.circle,
+                          ),
+                          alignment: Alignment.center,
+                          child: switch (activity['status']) {
+                            'completed' => const Icon(
+                              Icons.check_rounded,
+                              size: 16,
+                              color: Colors.white,
+                            ),
+                            'skipped' => const Icon(
+                              Icons.remove_rounded,
+                              size: 16,
+                              color: Colors.white,
+                            ),
+                            _ => Text(
+                              '${idx + 1}',
+                              style: AppTheme.numeric(
+                                const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          },
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${groupClock(textField(activity, 'start'))} – ${groupClock(textField(activity, 'end'))}${switch (activity['status']) {
+                                  'completed' => ' · Đã đi',
+                                  'skipped' => ' · Đã bỏ qua',
+                                  _ => '',
+                                }}',
+                                style: AppTheme.numeric(
+                                  Theme.of(context).textTheme.labelMedium
+                                      ?.copyWith(
+                                        color: switch (activity['status']) {
+                                          'completed' => AppColors.success,
+                                          'skipped' => AppColors.subtle,
+                                          _ => AppColors.primary,
+                                        },
+                                      ),
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                textField(activity, 'name'),
+                                style: Theme.of(context).textTheme.titleSmall
+                                    ?.copyWith(fontSize: 14.5),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               if (days[day]!
@@ -711,11 +851,14 @@ class _GroupPlanDetail extends StatelessWidget {
                         point['poi_id'] != null ||
                         (point['lat'] != null && point['lon'] != null),
                   ))
-                OutlinedButton.icon(
-                  key: ValueKey('open-group-route-$day'),
-                  onPressed: () => _onMap(context, day, days[day]!),
-                  icon: const Icon(Icons.map_outlined),
-                  label: const Text('Xem trên bản đồ'),
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: OutlinedButton.icon(
+                    key: ValueKey('open-group-route-$day'),
+                    onPressed: () => _onMap(context, day, days[day]!),
+                    icon: const Icon(Icons.map_outlined, size: 18),
+                    label: const Text('Xem trên bản đồ'),
+                  ),
                 ),
             ],
           ],
