@@ -1,3 +1,5 @@
+import '../../management/domain/models.dart';
+
 enum DemoSource { seeded, live, stale }
 
 class PlanAlternative {
@@ -282,16 +284,18 @@ class SavedItineraryPlan {
   final DateTime? date;
 
   factory SavedItineraryPlan.fromJson(Map<String, dynamic> json) {
+    final plan = PlanAlternative.fromJson({
+      ...json,
+      'alternative_id': json['version_id'],
+    });
     final request = json['request'] as Map?;
     final trip = request?['trip'] as Map?;
-    final date = trip?['start_date'] as String?;
+    final date =
+        plan.window['date']?.toString() ?? trip?['start_date'] as String?;
     return SavedItineraryPlan(
       versionId: json['version_id'] as String,
       tripId: json['trip_id'] as String,
-      plan: PlanAlternative.fromJson({
-        ...json,
-        'alternative_id': json['version_id'],
-      }),
+      plan: plan,
       date: date == null ? null : DateTime.tryParse(date),
     );
   }
@@ -325,7 +329,7 @@ class PlaceNameCandidate {
       );
 
   String get description => [
-    if (type.isNotEmpty) type,
+    if (type.isNotEmpty) poiTypeLabel(type),
     if (address.isNotEmpty) address,
     if (address.isEmpty && latitude != null && longitude != null)
       '${latitude!.toStringAsFixed(5)}, ${longitude!.toStringAsFixed(5)}',

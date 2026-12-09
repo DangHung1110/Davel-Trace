@@ -5,9 +5,14 @@ import '../domain/models.dart';
 import '../domain/plan_days.dart';
 
 class PlanMetadata extends StatelessWidget {
-  const PlanMetadata({super.key, required this.plan});
+  const PlanMetadata({
+    super.key,
+    required this.plan,
+    this.padding = EdgeInsets.zero,
+  });
 
   final PlanAlternative plan;
+  final EdgeInsetsGeometry padding;
 
   @override
   Widget build(BuildContext context) {
@@ -53,90 +58,93 @@ class PlanMetadata extends StatelessWidget {
         ? ' (cách khoảng ${anchorDistance.round()} m)'
         : '';
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (day != null || date != null || start != null)
+    final children = <Widget>[
+      if (day != null || date != null || start != null)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Text(
+            'Lập tiếp từ ${[if (day != null) 'Ngày $day', if (date != null) '${date.day}/${date.month}/${date.year}', if (start != null) '$start'].join(' · ')}',
+            key: const Key('plan-window'),
+            style: type.bodyMedium,
+          ),
+        ),
+      if (gps.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Text(
+            gps['used'] == true
+                ? (anchor == null || anchor.isEmpty
+                      ? 'Xuất phát từ vị trí GPS của bạn'
+                      : 'Xuất phát từ vị trí GPS gần $anchor$distance')
+                : 'Không dùng được vị trí GPS. Tuyến đi dùng điểm xuất phát dự phòng.',
+            key: const Key('plan-gps-origin'),
+          ),
+        ),
+      if (plan.accessFees.isNotEmpty) ...[
+        Text('Phụ phí đã gồm trong tổng dự kiến', style: type.titleSmall),
+        for (final fee in plan.accessFees)
           Padding(
-            padding: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.only(top: 4, bottom: 4),
             child: Text(
-              'Lập tiếp từ ${[if (day != null) 'Ngày $day', if (date != null) '${date.day}/${date.month}/${date.year}', if (start != null) '$start'].join(' · ')}',
-              key: const Key('plan-window'),
-              style: type.bodyMedium,
+              [
+                fee['name']?.toString() ?? 'Phí vào cửa',
+                if (fee['day'] case final num day)
+                  'Ngày ${plan.calendarDay(day.toInt())}',
+                if (fee['vnd'] case final num amount)
+                  '${fee['estimate'] == true ? 'Khoảng ' : ''}${moneyVnd(amount.round())}',
+                if (fee['travelers'] case final num travelers)
+                  '${travelers.toInt()} người',
+              ].join(' · '),
             ),
           ),
-        if (gps.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text(
-              gps['used'] == true
-                  ? (anchor == null || anchor.isEmpty
-                        ? 'Xuất phát từ vị trí GPS của bạn'
-                        : 'Xuất phát từ vị trí GPS gần $anchor$distance')
-                  : 'Không dùng được vị trí GPS. Tuyến đi dùng điểm xuất phát dự phòng.',
-              key: const Key('plan-gps-origin'),
-            ),
-          ),
-        if (plan.accessFees.isNotEmpty) ...[
-          Text('Phụ phí đã gồm trong tổng dự kiến', style: type.titleSmall),
-          for (final fee in plan.accessFees)
-            Padding(
-              padding: const EdgeInsets.only(top: 4, bottom: 4),
-              child: Text(
-                [
-                  fee['name']?.toString() ?? 'Phí vào cửa',
-                  if (fee['day'] case final num day)
-                    'Ngày ${plan.calendarDay(day.toInt())}',
-                  if (fee['vnd'] case final num amount)
-                    '${fee['estimate'] == true ? 'Khoảng ' : ''}${moneyVnd(amount.round())}',
-                  if (fee['travelers'] case final num travelers)
-                    '${travelers.toInt()} người',
-                ].join(' · '),
-              ),
-            ),
-        ],
-        if (moves.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Text('Chặng chuyển tiếp', style: type.titleSmall),
-          for (final move in moves.values)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Text(
-                [
-                  [
-                    move['mode'] == 'boat' ? 'Cano' : 'Cáp treo',
-                    if (move['name'] case final String name
-                        when name.isNotEmpty)
-                      name,
-                    if (move['minutes'] case final num value)
-                      '${value.toInt()} phút',
-                  ].join(' · '),
-                  if (move['runs'] case final String hours
-                      when hours.isNotEmpty)
-                    'Giờ hoạt động $hours',
-                  if (move['go'] case final String go when go.isNotEmpty)
-                    'Lượt đi $go',
-                  if (move['back'] case final String back when back.isNotEmpty)
-                    'Lượt về $back',
-                ].join('\n'),
-              ),
-            ),
-        ],
-        if (outside.isNotEmpty)
-          Text(
-            'Ngoài khu vực đã chọn: ${outside.join(', ')}',
-            key: const Key('plan-outside-areas'),
-          ),
-        if (warnings.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Text('Lưu ý', style: type.titleSmall),
-          for (final warning in warnings)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 3),
-              child: Text(warning, style: type.bodyMedium),
-            ),
-        ],
       ],
+      if (moves.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        Text('Chặng chuyển tiếp', style: type.titleSmall),
+        for (final move in moves.values)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Text(
+              [
+                [
+                  move['mode'] == 'boat' ? 'Cano' : 'Cáp treo',
+                  if (move['name'] case final String name when name.isNotEmpty)
+                    name,
+                  if (move['minutes'] case final num value)
+                    '${value.toInt()} phút',
+                ].join(' · '),
+                if (move['runs'] case final String hours when hours.isNotEmpty)
+                  'Giờ hoạt động $hours',
+                if (move['go'] case final String go when go.isNotEmpty)
+                  'Lượt đi $go',
+                if (move['back'] case final String back when back.isNotEmpty)
+                  'Lượt về $back',
+              ].join('\n'),
+            ),
+          ),
+      ],
+      if (outside.isNotEmpty)
+        Text(
+          'Ngoài khu vực đã chọn: ${outside.join(', ')}',
+          key: const Key('plan-outside-areas'),
+        ),
+      if (warnings.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        Text('Lưu ý', style: type.titleSmall),
+        for (final warning in warnings)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Text(warning, style: type.bodyMedium),
+          ),
+      ],
+    ];
+    if (children.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: padding,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: children,
+      ),
     );
   }
 }

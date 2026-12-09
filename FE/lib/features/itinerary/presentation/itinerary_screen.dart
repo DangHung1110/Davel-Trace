@@ -140,6 +140,7 @@ class ItineraryScreen extends StatelessWidget {
       context,
       'Lưu trữ chuyến đi?',
       'Dữ liệu ngày và hoạt động vẫn được giữ nguyên.',
+      destructive: false,
     )) {
       return;
     }
@@ -377,6 +378,11 @@ class ItineraryScreen extends StatelessWidget {
                                 ),
                                 const Divider(height: 1),
                               ],
+                              PlanMetadata(
+                                key: const Key('saved-plan-metadata'),
+                                plan: savedPlan.plan,
+                                padding: const EdgeInsets.only(top: 12),
+                              ),
                             ],
                           ),
                         if (savedPlan == null && dayActivities.isEmpty)
@@ -895,7 +901,7 @@ class _PlanningPanelState extends State<_PlanningPanel> {
           const SizedBox(height: 8),
           SurfaceCard(
             key: const Key('planning-ai-proposal'),
-            color: const Color(0xFFF2F5F4),
+            color: AppColors.surfaceLow,
             padding: const EdgeInsets.all(12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

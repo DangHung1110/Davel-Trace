@@ -656,8 +656,11 @@ class _GroupExpenseEditorState extends State<_GroupExpenseEditor> {
                           ),
                         ),
                     ],
-                    validator: (value) =>
-                        value == null ? 'Chọn người đã trả.' : null,
+                    validator: (value) => value == null
+                        ? (widget.repayment
+                              ? 'Chọn người đã hoàn.'
+                              : 'Chọn người đã trả.')
+                        : null,
                     onChanged: _busy
                         ? null
                         : (value) {

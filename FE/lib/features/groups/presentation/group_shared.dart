@@ -13,11 +13,23 @@ String groupError(Object error) => switch (error) {
     message.trim().isEmpty
         ? 'Bạn không có quyền thực hiện thao tác này.'
         : message,
-  ApiException(statusCode: 422, :final message) =>
-    message.trim().isEmpty ? 'Kiểm tra lại thông tin rồi thử lại.' : message,
+  ApiException(statusCode: 422, :final message) => _validationError(message),
+  ApiException(statusCode: 500, :final message) =>
+    message.trim().isEmpty || message.trim().toLowerCase() == 'loi noi bo'
+        ? 'Hệ thống gặp sự cố. Hãy thử lại sau.'
+        : message,
   ApiException(:final message) => message,
   _ => 'Không thể kết nối. Hãy thử lại.',
 };
+
+String _validationError(String message) {
+  final trimmed = message.trim();
+  if (trimmed.isEmpty ||
+      trimmed.toLowerCase().startsWith('du lieu khong hop le')) {
+    return 'Kiểm tra lại thông tin rồi thử lại.';
+  }
+  return trimmed;
+}
 
 String groupDate(String value) {
   final date = DateTime.tryParse(value);

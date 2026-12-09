@@ -99,6 +99,22 @@ void main() {
         isNotEmpty,
       );
     }
+    expect(
+      groupError(
+        const ApiException(
+          'VALIDATION_ERROR',
+          'du lieu khong hop le: member_ids, amount_vnd',
+          statusCode: 422,
+        ),
+      ),
+      'Kiểm tra lại thông tin rồi thử lại.',
+    );
+    expect(
+      groupError(
+        const ApiException('INTERNAL_ERROR', 'loi noi bo', statusCode: 500),
+      ),
+      'Hệ thống gặp sự cố. Hãy thử lại sau.',
+    );
   });
 
   testWidgets('creditor sees self as recipient of a settlement', (
@@ -135,6 +151,31 @@ void main() {
     expect(submitted, containsPair('member_ids', ['leader']));
     expect(submitted, containsPair('amount_vnd', 20000));
   });
+
+  testWidgets(
+    'repayment form shows matching Vietnamese payer validation copy',
+    (tester) async {
+      _viewport(tester);
+      final detail = _detail({
+        'members': [
+          {
+            'id': 'leader',
+            'display_name': 'Vân',
+            'role': 'owner',
+            'active': true,
+          },
+        ],
+        'balance': {'leader': 50000, 'debtor': -50000},
+      });
+      final group = _group((_) async => _response(detail));
+      group.update(detail);
+      await _open(tester, GroupExpensesScreen(group: group));
+      await _tap(tester, find.byKey(const Key('record-group-settlement')));
+      await _tap(tester, find.byKey(const Key('save-group-expense')));
+      expect(find.text('Chọn người đã hoàn.'), findsOneWidget);
+      expect(find.text('Chọn người đã trả.'), findsNothing);
+    },
+  );
 
   testWidgets(
     'edits a contribution with its version and original contributor',

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:davel_trace/app.dart';
 import 'package:davel_trace/app_state.dart';
 import 'package:davel_trace/core/errors/api_exception.dart';
@@ -739,4 +741,164 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'accepting a Day-2 personal replan selects Day 2 and renders saved plan metadata',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      SharedPreferences.setMockInitialValues({});
+      final management = _HotelManagement();
+      final trip = management.trips.single;
+      final day2 = trip.startDate.add(const Duration(days: 1));
+      final savedDay2 = SavedItineraryPlan.fromJson({
+        'version_id': 'version-010',
+        'trip_id': trip.id,
+        'request': {
+          'trip': {'start_date': isoDate(trip.startDate)},
+        },
+        'plan': {
+          'profile': 'balanced',
+          'total_cost': 420000,
+          'total_km': 12.5,
+          'total_minutes': 240,
+          'passed': true,
+          'window': {'day': 2, 'date': isoDate(day2), 'start_time': '13:00'},
+          'gps_origin': {
+            'used': true,
+            'anchor_name': 'Cầu Rồng',
+            'anchor_m': 120,
+          },
+          'access_fees': [
+            {'name': 'Vé Sun World', 'vnd': 320000, 'day': 1},
+          ],
+          'segments': [
+            {
+              'transfers': [
+                {
+                  'mode': 'cable_car',
+                  'name': 'Bà Nà',
+                  'runs': '08:00-16:30',
+                  'minutes': 20,
+                },
+              ],
+            },
+          ],
+          'warnings': ['Chú ý giờ cáp treo cuối ngày.'],
+          'activities': [
+            {
+              'poi_id': 'hotel-1',
+              'name': 'Cầu Rồng',
+              'day': 1,
+              'start': '13:30',
+            },
+          ],
+        },
+      });
+      final planning = _LifecyclePlanningRepository()
+        ..savedPlan = savedDay2
+        ..response = savedDay2.plan;
+      final state = AppState(management, planningRepository: planning);
+      addTearDown(state.dispose);
+      await state.initialize();
+      state.selectTripDate(trip.startDate);
+      await state.requestReplan(
+        remainingFrom: '${isoDate(day2)}T13:00:00+07:00',
+      );
+      await state.acceptAlternative(state.planAlternatives.single);
+
+      expect(DateUtils.isSameDay(state.selectedTripDate, day2), isTrue);
+      expect(state.savedPlanForSelectedDay, isNotNull);
+      expect(state.savedPlanForSelectedDay!.plan.activities, hasLength(1));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ItineraryScreen(state: state, onOpenMap: () {}),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('saved-plan-metadata')), findsOneWidget);
+      expect(find.text('Cầu Rồng'), findsOneWidget);
+      expect(find.textContaining('Lập tiếp từ Ngày 2'), findsOneWidget);
+      expect(
+        find.textContaining('Xuất phát từ vị trí GPS gần Cầu Rồng'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Vé Sun World · Ngày 2 ·'), findsOneWidget);
+      expect(find.textContaining('Cáp treo · Bà Nà · 20 phút'), findsOneWidget);
+      expect(find.text('Chú ý giờ cáp treo cuối ngày.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test('PlaceNameCandidate description translates raw type to Vietnamese', () {
+    const candidate = PlaceNameCandidate(
+      id: 'beach-1',
+      name: 'Bãi biển Mỹ Khê',
+      type: 'beach',
+      address: 'Sơn Trà',
+    );
+    expect(candidate.description, 'Bãi biển · Sơn Trà');
+  });
+
+  testWidgets('PersonalReplanEditor disables time picker while locating GPS', (
+    tester,
+  ) async {
+    final pendingLocation = Completer<MapLocationResult>();
+    final now = DateTime.now().toUtc().add(const Duration(hours: 7));
+    final today = DateUtils.dateOnly(now);
+    final trip = Trip.fromJson({
+      ...FakeManagementRepository(seeded: true).trips.single.toJson(),
+      'start_date': isoDate(today),
+      'end_date': isoDate(today.add(const Duration(days: 1))),
+    });
+    final provider = _PendingLocationProvider(pendingLocation.future);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PersonalReplanEditor(trip: trip, locationProvider: provider),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    TextButton timeButton() => tester.widget<TextButton>(
+      find.ancestor(
+        of: find.byIcon(Icons.schedule_outlined),
+        matching: find.byType(TextButton),
+      ),
+    );
+
+    expect(timeButton().onPressed, isNotNull);
+    await tester.tap(find.text('Dùng vị trí hiện tại'));
+    await tester.pump();
+    expect(timeButton().onPressed, isNull);
+
+    pendingLocation.complete(
+      const MapLocationResult(
+        MapLocationStatus.located,
+        location: MapLocation(latitude: 16.06, longitude: 108.22),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(timeButton().onPressed, isNotNull);
+  });
+}
+
+class _PendingLocationProvider implements MapLocationProvider {
+  const _PendingLocationProvider(this._future);
+
+  final Future<MapLocationResult> _future;
+
+  @override
+  Future<MapLocationResult> currentLocation() => _future;
+
+  @override
+  Stream<MapLocationResult> watchLocation() => const Stream.empty();
 }

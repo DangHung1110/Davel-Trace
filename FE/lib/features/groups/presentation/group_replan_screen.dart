@@ -6,6 +6,7 @@ import '../../../core/errors/api_exception.dart';
 import '../../../core/networking/api_client.dart';
 import '../../management/domain/models.dart';
 import '../../map/map.dart';
+import '../data/group_repository.dart';
 
 class GroupReplanScreen extends StatefulWidget {
   const GroupReplanScreen({
@@ -155,7 +156,7 @@ class _GroupReplanScreenState extends State<GroupReplanScreen> {
           ],
         );
       } else {
-        final places = await widget.state.searchPois(query);
+        final places = await GroupRepository(widget.api).places(query);
         if (!mounted) return;
         setState(
           () => _places = [

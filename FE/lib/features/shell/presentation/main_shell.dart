@@ -124,7 +124,7 @@ class _MainShellState extends State<MainShell> {
               await ItineraryScreen(
                 state: state,
                 onOpenMap: () => _select(1),
-              ).openTripEditor(routeContext, trip: trip);
+              ).openTripEditor(routeContext, trip: state.activeTrip!);
             },
             openPlanning: (id) async {
               final trip =
@@ -148,8 +148,11 @@ class _MainShellState extends State<MainShell> {
               if (!routeContext.mounted || state.activeTrip?.id != id) return;
               await Navigator.of(routeContext).push<void>(
                 MaterialPageRoute(
-                  builder: (_) =>
-                      GroupReplanScreen(state: state, api: api, trip: trip),
+                  builder: (_) => GroupReplanScreen(
+                    state: state,
+                    api: api,
+                    trip: state.activeTrip!,
+                  ),
                 ),
               );
             },
@@ -351,6 +354,10 @@ class OfflineSyncBanner extends StatelessWidget {
                                 child: const Text('Quay lại'),
                               ),
                               FilledButton(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: AppColors.error,
+                                  foregroundColor: Colors.white,
+                                ),
                                 onPressed: () => Navigator.pop(context, true),
                                 child: const Text('Dùng bản đã lưu'),
                               ),

@@ -519,6 +519,36 @@ class AppState extends ChangeNotifier {
     );
   }
 
+  DateTime? _matchingTripDate(DateTime? target) {
+    if (target == null) return null;
+    for (final date in tripDates) {
+      if (date.year == target.year &&
+          date.month == target.month &&
+          date.day == target.day) {
+        return date;
+      }
+    }
+    return null;
+  }
+
+  DateTime? _savedPlanAnchorDate(SavedItineraryPlan? saved) {
+    if (saved == null) return activeTrip?.startDate;
+    final windowDate = DateTime.tryParse(
+      saved.plan.window['date']?.toString() ?? '',
+    );
+    if (windowDate != null) return windowDate;
+    final windowDay = int.tryParse(saved.plan.window['day']?.toString() ?? '');
+    if (windowDay != null && windowDay >= 1 && windowDay <= tripDates.length) {
+      return tripDates[windowDay - 1];
+    }
+    if (saved.date != null) return saved.date;
+    final firstDay = saved.plan.daysInPlan.firstOrNull;
+    if (firstDay != null && firstDay >= 1 && firstDay <= tripDates.length) {
+      return tripDates[firstDay - 1];
+    }
+    return activeTrip?.startDate;
+  }
+
   void selectTripDate(DateTime date) {
     if (selectedTripDate == date) return;
     selectedTripDate = date;
@@ -965,8 +995,10 @@ class AppState extends ChangeNotifier {
           errorMessage = 'Đã lưu lịch trình, nhưng chưa tải lại được. Hãy làm mới chuyến đi.';
         }
         if (isDemoManagement) await loadItineraryHistory();
-        final planDate = _savedItineraryPlan?.date ?? activeTrip?.startDate;
-        if (tripDates.contains(planDate)) selectedTripDate = planDate;
+        final planDate = _matchingTripDate(
+          _savedPlanAnchorDate(_savedItineraryPlan),
+        );
+        if (planDate != null) selectedTripDate = planDate;
         plannerMessage =
             'Đã chốt và lưu acceptance ${acceptance!.id.substring(0, 8)}.';
       } else {
@@ -1048,6 +1080,12 @@ class AppState extends ChangeNotifier {
       final tripId = activeTrip?.id;
       if (tripId != null) await _loadTripDetail(tripId);
       if (isDemoManagement) await loadItineraryHistory();
+      if (savedPlanForSelectedDay == null) {
+        final planDate = _matchingTripDate(
+          _savedPlanAnchorDate(_savedItineraryPlan),
+        );
+        if (planDate != null) selectedTripDate = planDate;
+      }
       plannerMessage = 'Đã dùng lại lịch ${version.ordinal}.';
     } catch (error) {
       if (_disposed || revision != _planningRevision) return;

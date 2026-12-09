@@ -140,13 +140,15 @@ class _PersonalReplanEditorState extends State<PersonalReplanEditor> {
             label: Text(localizations.formatMediumDate(_date)),
           ),
           TextButton.icon(
-            onPressed: () async {
-              final time = await showTimePicker(
-                context: context,
-                initialTime: _time,
-              );
-              if (mounted && time != null) setState(() => _time = time);
-            },
+            onPressed: _locating
+                ? null
+                : () async {
+                    final time = await showTimePicker(
+                      context: context,
+                      initialTime: _time,
+                    );
+                    if (mounted && time != null) setState(() => _time = time);
+                  },
             icon: const Icon(Icons.schedule_outlined),
             label: Text(
               localizations.formatTimeOfDay(_time, alwaysUse24HourFormat: true),

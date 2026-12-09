@@ -234,4 +234,96 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'name search uses group POI endpoint without polluting global AppState.errorMessage',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      SharedPreferences.setMockInitialValues({});
+      final state = _State();
+      await state.initialize();
+      addTearDown(state.dispose);
+      final trip = state.activeTrip!;
+      var failSearch = true;
+      final api = ApiClient(
+        baseUrl: 'http://example.test',
+        client: MockClient((request) async {
+          if (request.url.path == '/v1/trip-groups/trip-1') {
+            return http.Response.bytes(
+              utf8.encode(jsonEncode({'pinned_meeting': null})),
+              200,
+            );
+          }
+          if (request.url.path == '/v1/trip-groups/trip-1/plans') {
+            return http.Response.bytes(
+              utf8.encode(
+                jsonEncode({
+                  'active': {'id': 'source-version', 'activities': []},
+                }),
+              ),
+              200,
+            );
+          }
+          if (request.url.path == '/v1/pois') {
+            if (failSearch) {
+              return http.Response.bytes(
+                utf8.encode(
+                  jsonEncode({
+                    'error': 'INTERNAL_ERROR',
+                    'message': 'loi noi bo',
+                  }),
+                ),
+                500,
+              );
+            }
+            return http.Response.bytes(
+              utf8.encode(
+                jsonEncode({
+                  'items': [
+                    {
+                      'poi_id': 'dragon-bridge',
+                      'name': 'Cầu Rồng',
+                      'type': 'landmark',
+                      'lat': 16.061,
+                      'lon': 108.227,
+                      'verification_state': 'verified',
+                    },
+                  ],
+                }),
+              ),
+              200,
+            );
+          }
+          throw StateError('Unexpected request ${request.url}');
+        }),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: GroupReplanScreen(
+            state: state,
+            api: api,
+            trip: trip,
+            location: _Location(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField).first, 'Cầu Rồng');
+      await tester.tap(find.byTooltip('Tìm địa điểm'));
+      await tester.pumpAndSettle();
+      expect(state.errorMessage, isNull);
+      expect(find.text('Chưa tải được địa điểm. Hãy thử lại.'), findsOneWidget);
+
+      failSearch = false;
+      await tester.tap(find.byTooltip('Tìm địa điểm'));
+      await tester.pumpAndSettle();
+      expect(state.errorMessage, isNull);
+      expect(find.text('Chưa tải được địa điểm. Hãy thử lại.'), findsNothing);
+      expect(find.text('Cầu Rồng'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
