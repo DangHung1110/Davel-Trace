@@ -474,6 +474,10 @@ def _trip_request(snapshot: dict, remaining: dict, paid=(), paid_today=()) -> di
         budget=max(0, int(float(budget or 0) - actual)),
         transport=[snapshot.get("preferred_transport") or "mixed"],
         must_visit=must_visit,
+        must_visit_override=[
+            poi for poi in snapshot.get("must_visit_override") or []
+            if poi in must_visit and poi not in avoid
+        ],
         avoid=avoid,
         soft_poi_weights={
             poi_id: weight
@@ -585,7 +589,7 @@ class PlanningLifecycleService:
             for field in (
                 "indicative_budget", "preferred_transport", "day_start",
                 "day_end", "traveler_count", "preference_overrides",
-                "must_visit", "avoid", "activities", "food_preferences",
+                "must_visit", "must_visit_override", "avoid", "activities", "food_preferences",
                 "base_poi_id", "areas",
             ):
                 if field in overrides:

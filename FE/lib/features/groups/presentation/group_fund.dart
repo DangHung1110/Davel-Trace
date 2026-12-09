@@ -74,23 +74,31 @@ class GroupContributionsScreen extends StatelessWidget {
   const GroupContributionsScreen({
     super.key,
     required this.group,
+    required this.busy,
     required this.onDetails,
+    required this.onEdit,
     required this.onRemove,
   });
 
   final GroupState group;
+  final ValueNotifier<bool> busy;
   final ValueChanged<Json> onDetails;
+  final ValueChanged<Json> onEdit;
   final ValueChanged<Json> onRemove;
 
   @override
   Widget build(BuildContext context) => GroupPolling(
     onRefresh: group.refresh,
+    hasFailure: () => group.failure != null,
     child: Scaffold(
       appBar: AppBar(title: const Text('Đóng góp quỹ chung')),
       body: SafeArea(
         child: ListenableBuilder(
-          listenable: group,
+          listenable: Listenable.merge([group, busy]),
           builder: (context, _) {
+            if (group.detail == null && group.failure == null) {
+              return const Center(child: CircularProgressIndicator());
+            }
             final fund = jsonObject(group.detail?['fund']);
             final contributions = jsonObjects(fund['contributions']);
             final amounts = <String, int>{};
@@ -174,14 +182,23 @@ class GroupContributionsScreen extends StatelessWidget {
                             ].where((item) => item.isNotEmpty).join(' · '),
                           ),
                           onTap: () => onDetails(entry),
-                          trailing:
-                              group.canEdit &&
-                                  entry['author_id'] == group.memberId
+                          trailing: group.canEditExpense(entry)
                               ? PopupMenuButton<String>(
                                   tooltip: 'Tùy chọn khoản đóng quỹ',
-                                  onSelected: (_) => onRemove(entry),
-                                  itemBuilder: (_) => [
-                                    const PopupMenuItem<String>(
+                                  enabled: !busy.value,
+                                  onSelected: (action) {
+                                    if (action == 'edit') {
+                                      onEdit(entry);
+                                    } else {
+                                      onRemove(entry);
+                                    }
+                                  },
+                                  itemBuilder: (_) => const [
+                                    PopupMenuItem<String>(
+                                      value: 'edit',
+                                      child: Text('Sửa khoản đóng quỹ'),
+                                    ),
+                                    PopupMenuItem<String>(
                                       value: 'remove',
                                       child: Text('Hủy ghi nhận'),
                                     ),
@@ -203,9 +220,14 @@ class GroupContributionsScreen extends StatelessWidget {
 }
 
 class GroupContributionEditor extends StatefulWidget {
-  const GroupContributionEditor({super.key, required this.group});
+  const GroupContributionEditor({
+    super.key,
+    required this.group,
+    this.existing,
+  });
 
   final GroupState group;
+  final Json? existing;
 
   @override
   State<GroupContributionEditor> createState() =>
@@ -215,8 +237,12 @@ class GroupContributionEditor extends StatefulWidget {
 class _GroupContributionEditorState extends State<GroupContributionEditor> {
   GroupState get group => widget.group;
   final _form = GlobalKey<FormState>();
-  final _amount = TextEditingController();
-  final _note = TextEditingController();
+  late final _amount = TextEditingController(
+    text: widget.existing?['amount_vnd']?.toString() ?? '',
+  );
+  late final _note = TextEditingController(
+    text: textField(widget.existing ?? {}, 'note'),
+  );
   late String _contributor = group.memberId;
   late String _requestId = CorrelationId.create();
   Json? _lastSubmission;
@@ -227,21 +253,15 @@ class _GroupContributionEditorState extends State<GroupContributionEditor> {
   Future<void> _submit() async {
     if (_busy || !(_form.currentState?.validate() ?? false)) return;
     final amount = int.parse(_amount.text);
-    if (_demo) {
-      final approved = await confirmGroupAction(
-        context,
-        title: 'Xác nhận mô phỏng thanh toán?',
-        description:
-            'Ghi ${moneyVnd(amount)} vào quỹ demo bằng thanh toán mô phỏng.',
-        action: 'Xác nhận mô phỏng',
-      );
-      if (!approved || !mounted || _busy) return;
-    }
+    final existing = widget.existing;
     final submission = <String, dynamic>{
-      'member_id': _contributor,
       'amount_vnd': amount,
       'note': _note.text.trim(),
-      'method': _demo ? 'demo' : 'manual',
+      if (existing == null) ...{
+        'member_id': _contributor,
+        'method': _demo ? 'demo' : 'manual',
+      },
+      'version': ?existing?['version'],
     };
     final last = _lastSubmission;
     if (last != null &&
@@ -254,19 +274,34 @@ class _GroupContributionEditorState extends State<GroupContributionEditor> {
       _failure = null;
     });
     try {
-      final response = await group.repository.createFundContribution(
-        group.tripId,
-        submission,
-        _requestId,
-      );
+      if (_demo) {
+        final approved = await confirmGroupAction(
+          context,
+          title: 'Xác nhận mô phỏng thanh toán?',
+          description:
+              'Ghi ${moneyVnd(amount)} vào quỹ demo bằng thanh toán mô phỏng.',
+          action: 'Xác nhận mô phỏng',
+        );
+        if (!approved || !mounted) return;
+      }
+      final response = existing == null
+          ? await group.repository.createFundContribution(
+              group.tripId,
+              submission,
+              _requestId,
+            )
+          : await group.repository.updateFundContribution(
+              group.tripId,
+              textField(existing, 'id'),
+              submission,
+            );
       if (mounted) Navigator.pop(context, response);
     } catch (error) {
       if (mounted) {
-        setState(() {
-          _busy = false;
-          _failure = groupError(error);
-        });
+        setState(() => _failure = groupError(error));
       }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -279,18 +314,25 @@ class _GroupContributionEditorState extends State<GroupContributionEditor> {
 
   @override
   Widget build(BuildContext context) {
+    final editing = widget.existing != null;
     final canDemo =
+        !editing &&
         _contributor == group.memberId &&
         jsonObject(group.detail?['fund'])['demo_payment_available'] == true;
     return Scaffold(
-      appBar: AppBar(title: const Text('Đóng quỹ')),
+      appBar: AppBar(title: Text(editing ? 'Sửa khoản đóng quỹ' : 'Đóng quỹ')),
       body: SafeArea(
         child: Form(
           key: _form,
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              if (group.isLeader) ...[
+              if (editing) ...[
+                Text(
+                  'Người đóng · ${group.name(textField(widget.existing!, 'payer_id'))}',
+                ),
+                const SizedBox(height: 16),
+              ] else if (group.isLeader) ...[
                 DropdownButtonFormField<String>(
                   initialValue: _contributor,
                   isExpanded: true,
@@ -363,7 +405,7 @@ class _GroupContributionEditorState extends State<GroupContributionEditor> {
               const SizedBox(height: 8),
               if (_failure case final failure?)
                 GroupProblem(message: failure, onRetry: _submit)
-              else if (!_demo)
+              else if (!_demo && !editing)
                 const Text('Ghi nhận số tiền đã đóng trực tiếp cho nhóm.'),
               const SizedBox(height: 16),
               FilledButton(
@@ -372,6 +414,8 @@ class _GroupContributionEditorState extends State<GroupContributionEditor> {
                 child: Text(
                   _busy
                       ? 'Đang ghi…'
+                      : editing
+                      ? 'Lưu thay đổi'
                       : _demo
                       ? 'Tiếp tục mô phỏng'
                       : 'Ghi đã đóng quỹ',

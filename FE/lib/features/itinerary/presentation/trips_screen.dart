@@ -14,6 +14,7 @@ class TripsScreen extends StatefulWidget {
     required this.state,
     required this.onOpenMap,
     this.onOpenGroups,
+    this.groupTripIds = const {},
     this.onOpenManualMap,
     this.detailRequest = 0,
     this.collectionRequest = 0,
@@ -21,6 +22,7 @@ class TripsScreen extends StatefulWidget {
   final AppState state;
   final VoidCallback onOpenMap;
   final VoidCallback? onOpenGroups;
+  final Set<String> groupTripIds;
   final VoidCallback? onOpenManualMap;
   final int detailRequest;
   final int collectionRequest;
@@ -189,6 +191,7 @@ class _TripsScreenState extends State<TripsScreen> {
                         child: _TripCard(
                           trip: trip,
                           selected: state.activeTrip?.id == trip.id,
+                          isGroup: widget.groupTripIds.contains(trip.id),
                           onTap: state.isMutating || state.isPlanning
                               ? null
                               : () => _open(trip),
@@ -261,10 +264,12 @@ class _TripCard extends StatelessWidget {
   const _TripCard({
     required this.trip,
     required this.selected,
+    required this.isGroup,
     required this.onTap,
   });
   final Trip trip;
   final bool selected;
+  final bool isGroup;
   final VoidCallback? onTap;
 
   @override
@@ -301,6 +306,13 @@ class _TripCard extends StatelessWidget {
               '${trip.travelers} người · ${moneyVnd(trip.budgetVnd)}${selected ? ' · Đang xem' : ''}',
               style: Theme.of(context).textTheme.bodySmall,
             ),
+            if (isGroup) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Chuyến nhóm',
+                style: Theme.of(context).textTheme.labelLarge,
+              ),
+            ],
           ],
         ),
       ),

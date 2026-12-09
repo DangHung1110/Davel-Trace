@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:davel_trace/app_state.dart';
 import 'package:davel_trace/core/networking/api_client.dart';
 import 'package:davel_trace/features/groups/presentation/group_replan_screen.dart';
+import 'package:davel_trace/features/management/domain/models.dart';
 import 'package:davel_trace/features/map/domain/location_state.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -39,13 +40,17 @@ class _State extends AppState {
     List<String> completedActivityIds = const [],
     List<String> skippedActivityIds = const [],
     String? currentPoiId,
+    Map<String, double>? currentLocation,
     String? remainingFrom,
+    Map<String, dynamic> changedConstraints = const {},
     bool includeCurrentStop = false,
   }) async {
     chosen = {
       'version': sourceVersionId,
       'completed': completedActivityIds,
       'poi': currentPoiId,
+      'gps': currentLocation,
+      'skipped': skippedActivityIds,
       'from': remainingFrom,
     };
   }
@@ -149,6 +154,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(location.reads, 1);
       expect(state.chosen, containsPair('poi', 'dragon-bridge'));
+      expect(state.chosen, containsPair('gps', null));
       expect(state.chosen, containsPair('version', 'source-version'));
       expect(state.chosen, containsPair('completed', ['stop-1']));
       expect(state.chosen!['from'], endsWith('+07:00'));
@@ -156,4 +162,76 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('future replan can leave the origin to the saved stay', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    SharedPreferences.setMockInitialValues({});
+    final state = _State();
+    await state.initialize();
+    addTearDown(state.dispose);
+    state.errorMessage = 'Lỗi cũ';
+    final saved = state.activeTrip!;
+    final future = DateTime.now().toUtc().add(
+      const Duration(days: 3, hours: 7),
+    );
+    final trip = Trip.fromJson({
+      ...saved.toJson(),
+      'start_date': isoDate(future),
+      'end_date': isoDate(future.add(const Duration(days: 1))),
+      'day_start': 'invalid',
+      'preference_overrides': {'base_poi_id': 'saved-stay'},
+    });
+    final api = ApiClient(
+      baseUrl: 'http://example.test',
+      client: MockClient((request) async {
+        final body = switch (request.url.path) {
+          '/v1/trip-groups/trip-1' => {'pinned_meeting': null},
+          '/v1/trip-groups/trip-1/plans' => {
+            'active': {'id': 'source-version', 'activities': []},
+          },
+          _ => throw StateError('Unexpected request ${request.url.path}'),
+        };
+        return http.Response.bytes(utf8.encode(jsonEncode(body)), 200);
+      }),
+    );
+    final location = _Location();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GroupReplanScreen(
+          state: state,
+          api: api,
+          trip: trip,
+          location: location,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(state.errorMessage, isNull);
+    final submit = find.byKey(const Key('group-replan-submit'));
+    await tester.scrollUntilVisible(
+      submit,
+      160,
+      scrollable: find.byWidgetPredicate(
+        (widget) =>
+            widget is Scrollable && widget.axisDirection == AxisDirection.down,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(location.reads, 0);
+    expect(state.chosen, containsPair('poi', null));
+    expect(
+      state.chosen,
+      containsPair('from', '${isoDate(future)}T07:00:00+07:00'),
+    );
+    expect(tester.takeException(), isNull);
+  });
 }

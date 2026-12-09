@@ -1,13 +1,17 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 import 'core/errors/api_exception.dart';
 import 'core/networking/api_client.dart';
+import 'core/observability/correlation_id.dart';
 import 'features/management/data/management_repository.dart';
 import 'features/management/data/offline_management_repository.dart';
 import 'features/management/data/offline_models.dart';
 import 'features/management/domain/models.dart';
 import 'features/planning/data/planning_repository.dart';
 import 'features/planning/domain/models.dart';
+import 'features/planning/domain/plan_days.dart';
 import 'local_preferences.dart';
 
 class AppState extends ChangeNotifier {
@@ -63,6 +67,7 @@ class AppState extends ChangeNotifier {
   bool isExplaining = false;
   String? aiMessage;
   Map<String, dynamic> _confirmedPlanningOverrides = const {};
+  Future<void> Function(List<String>)? _retryPlanningWithMustVisits;
   int _aiRequestRevision = 0;
   int _planningRevision = 0;
   bool _disposed = false;
@@ -72,24 +77,28 @@ class AppState extends ChangeNotifier {
   final Map<String, String> _planningKeys = {};
   final Map<String, String> _acceptanceKeys = {};
   final Map<String, String> _activationKeys = {};
-  final Map<String, String> _replanKeys = {};
+  (String, String)? _lastReplan;
 
   Future<void> initialize() async {
+    if (_disposed) return;
     isLoading = true;
     errorMessage = null;
     notifyListeners();
     try {
       await offlineSync?.loadStatus();
+      if (_disposed) return;
       final result = await repository.listProfiles();
+      if (_disposed) return;
       profiles = result.$1;
       final preferredId = result.$2 ?? await preferences.activeProfileId();
+      if (_disposed) return;
       activeProfile = _findProfile(preferredId) ?? profiles.firstOrNull;
       if (activeProfile != null) {
         await _loadTrips(selectFirst: true);
       } else {
         _clearTripData();
       }
-      await preferences.recordSuccessfulSync();
+      if (!_disposed) await preferences.recordSuccessfulSync();
     } catch (error) {
       errorMessage = _message(error);
     } finally {
@@ -108,7 +117,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> _loadTrips({String? selectId, bool selectFirst = false}) async {
     final profile = activeProfile;
-    if (profile == null) return;
+    if (profile == null || _disposed) return;
     trips = await repository.listTrips(profile.id);
     if (repository is LiveManagementRepository) {
       final lifecycle = await Future.wait([
@@ -142,11 +151,13 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _loadTripDetail(String id) async {
+    if (_disposed) return;
     if (activeTrip?.id != id) {
       skipAiProposal();
       _resetPlanningContext();
     }
     final detail = await repository.getTrip(id);
+    if (_disposed) return;
     activeTrip = detail.$1;
     itinerary = detail.$2;
     expenseSummary = detail.$3;
@@ -185,6 +196,8 @@ class AppState extends ChangeNotifier {
 
   void _resetPlanningContext() {
     _planningRevision++;
+    _lastReplan = null;
+    _retryPlanningWithMustVisits = null;
     isPlanning = false;
     planAlternatives = isDemoManagement ? PlanAlternative.seeded() : [];
     activeAlternative = null;
@@ -199,7 +212,15 @@ class AppState extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _planningRevision++;
+    _aiRequestRevision++;
     super.dispose();
+  }
+
+  void clearError() => errorMessage = null;
+
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
   }
 
   void _clearTripData({bool keepTrips = false}) {
@@ -337,6 +358,17 @@ class AppState extends ChangeNotifier {
     await updateActiveTrip({'preference_overrides': preferences});
   }
 
+  Future<void> setPlanningAreas(List<String> areas) async {
+    final trip = activeTrip;
+    if (trip == null || _disposed) return;
+    final next = areas.toSet().toList();
+    final saved = trip.preferenceOverrides['areas'];
+    if (saved is List && setEquals(saved.toSet(), next.toSet())) return;
+    await updateActiveTrip({
+      'preference_overrides': {...trip.preferenceOverrides, 'areas': next},
+    });
+  }
+
   Future<void> selectTrip(Trip trip) => _mutate(() async {
     if (repository is LiveManagementRepository) {
       await (repository as LiveManagementRepository).setActiveTrip(trip);
@@ -449,20 +481,33 @@ class AppState extends ChangeNotifier {
 
   SavedItineraryPlan? get savedPlanForSelectedDay {
     final saved = _savedItineraryPlan;
-    final selected = selectedTripDate;
-    final planned = saved?.date ?? activeTrip?.startDate;
+    final trip = activeTrip;
     if (saved == null ||
-        saved.tripId != activeTrip?.id ||
+        trip == null ||
+        saved.tripId != trip.id ||
         saved.plan.activities.isEmpty) {
       return null;
     }
-    return selected == null ||
-            (planned != null &&
-                selected.year == planned.year &&
-                selected.month == planned.month &&
-                selected.day == planned.day)
-        ? saved
-        : null;
+    DateTime calendarDate(DateTime date) =>
+        DateTime.utc(date.year, date.month, date.day);
+    final start = calendarDate(trip.startDate);
+    int tripDay(DateTime date) =>
+        calendarDate(date).difference(start).inDays + 1;
+    final selected = selectedTripDate ?? trip.startDate;
+    final fallbackDay = tripDay(saved.date ?? trip.startDate)
+        .clamp(1, tripDates.length);
+    final activities = saved.plan.activitiesForDay(
+      tripDay(selected),
+      fallbackDay: fallbackDay,
+    );
+    return activities.isEmpty
+        ? null
+        : SavedItineraryPlan(
+            versionId: saved.versionId,
+            tripId: saved.tripId,
+            plan: saved.plan.copyWith(activities: activities),
+            date: selected,
+          );
   }
 
   List<DateTime> get tripDates {
@@ -653,14 +698,39 @@ class AppState extends ChangeNotifier {
     mapPlaces.addEntries(places.where((entry) => entry.value != null));
   }
 
-  Future<void> requestPlan({bool group = false}) async {
+  Future<void> requestPlan({bool group = false}) => _requestPlan(
+    group: group,
+    acceptedOverrides: _confirmedPlanningOverrides,
+  );
+
+  Future<void> retryWithMustVisits(List<String> poiIds) async {
+    if (poiIds.isNotEmpty) await _retryPlanningWithMustVisits?.call(poiIds);
+  }
+
+  Map<String, dynamic> _keepMustVisits(
+    Map<String, dynamic> overrides,
+    List<String> poiIds,
+  ) => {
+    ...overrides,
+    'must_visit_override': {
+      ...(overrides['must_visit_override'] as List? ?? const [])
+          .whereType<String>(),
+      ...poiIds,
+    }.toList()..sort(),
+  };
+
+  Future<void> _requestPlan({
+    required bool group,
+    required Map<String, dynamic> acceptedOverrides,
+  }) async {
     final trip = activeTrip;
     final profile = activeProfile;
-    if (trip == null || profile == null) return;
-    final overrides = {
-      ..._confirmedPlanningOverrides,
-      'base_poi_id': ?trip.basePoiId,
-    };
+    if (_disposed || isPlanning || trip == null || profile == null) return;
+    final overrides = {...acceptedOverrides, 'base_poi_id': ?trip.basePoiId};
+    _retryPlanningWithMustVisits = (poiIds) => _requestPlan(
+      group: group,
+      acceptedOverrides: _keepMustVisits(overrides, poiIds),
+    );
     final revision = _planningRevision;
     isPlanning = true;
     errorMessage = null;
@@ -694,11 +764,10 @@ class AppState extends ChangeNotifier {
         'target_count': 5,
         'constraint_overrides': overrides,
         '_idempotency_key': group
-            ? 'group-plan-${trip.id}-${DateTime.now().microsecondsSinceEpoch}'
+            ? 'group-plan-${CorrelationId.create()}'
             : _planningKeys.putIfAbsent(
                 '${trip.id}:${trip.version}:$overrides',
-                () =>
-                    'plan-${trip.id}-${DateTime.now().microsecondsSinceEpoch}',
+                () => 'plan-${CorrelationId.create()}',
               ),
       });
       if (_disposed || revision != _planningRevision) return;
@@ -997,13 +1066,17 @@ class AppState extends ChangeNotifier {
     List<String> skippedActivityIds = const [],
     String? currentPoiId,
     String? remainingFrom,
+    Map<String, double>? currentLocation,
+    Map<String, dynamic> changedConstraints = const {},
     bool includeCurrentStop = false,
   }) async {
     final trip = activeTrip;
     final source =
         sourceVersionId ??
         itineraryVersions.where((item) => item.active).firstOrNull?.id;
-    if (trip == null ||
+    if (_disposed ||
+        isPlanning ||
+        trip == null ||
         planningRepository is! ItineraryLifecycleRepository ||
         source == null) {
       return;
@@ -1014,20 +1087,52 @@ class AppState extends ChangeNotifier {
     errorMessage = null;
     notifyListeners();
     try {
-      final key = sourceVersionId != null
-          ? 'group-replan-${trip.id}-${DateTime.now().microsecondsSinceEpoch}'
-          : _replanKeys.putIfAbsent(
-              '$source:${trip.version}',
-              () => 'replan-${trip.id}-$source-${trip.version}',
-            );
+      final departure = currentLocation == null
+          ? null
+          : {
+              'lat': currentLocation['lat']!,
+              'lon': currentLocation['lon']!,
+              'accuracy_m': ?currentLocation['accuracy_m'],
+            };
+      final completed = completedActivityIds.toSet().toList()..sort();
+      final skipped = skippedActivityIds.toSet().toList()..sort();
+      final arguments = jsonEncode([
+        trip.id,
+        trip.version,
+        source,
+        completed,
+        skipped,
+        currentPoiId,
+        remainingFrom,
+        departure,
+        changedConstraints,
+        includeCurrentStop,
+      ]);
+      final previous = _lastReplan;
+      final key = previous != null && previous.$1 == arguments
+          ? previous.$2
+          : 'replan-${CorrelationId.create()}';
+      _lastReplan = (arguments, key);
+      _retryPlanningWithMustVisits = (poiIds) => requestReplan(
+        sourceVersionId: source,
+        completedActivityIds: completed,
+        skippedActivityIds: skipped,
+        currentPoiId: currentPoiId,
+        remainingFrom: remainingFrom,
+        currentLocation: departure,
+        changedConstraints: _keepMustVisits(changedConstraints, poiIds),
+        includeCurrentStop: includeCurrentStop,
+      );
       final result = await lifecycle.replan(
         trip.id,
         source,
         key,
-        completedActivityIds: completedActivityIds,
-        skippedActivityIds: skippedActivityIds,
+        completedActivityIds: completed,
+        skippedActivityIds: skipped,
         currentPoiId: currentPoiId,
         remainingFrom: remainingFrom,
+        currentLocation: departure,
+        changedConstraints: changedConstraints,
         includeCurrentStop: includeCurrentStop,
       );
       if (_disposed || revision != _planningRevision) return;

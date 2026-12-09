@@ -88,6 +88,10 @@ class Trip {
   final int version;
   final Map<String, dynamic> preferenceOverrides;
 
+  List<String> get areas => (preferenceOverrides['areas'] as List? ?? const [])
+      .whereType<String>()
+      .toList();
+
   String? get basePoiId => switch (preferenceOverrides['base_poi_id']) {
     final String value when value.isNotEmpty => value,
     _ => null,
@@ -306,6 +310,33 @@ class ExpenseSummaryData {
             (json['utilization_percent'] as num?)?.toDouble() ?? 0,
       );
 }
+
+String poiTypeLabel(String type) => switch (type.toLowerCase()) {
+  'airport' => 'Sân bay',
+  'beach' => 'Bãi biển',
+  'cafe' || 'coffee' => 'Quán cà phê',
+  'restaurant' || 'food' || 'eatery' || 'food_court' => 'Ăn uống',
+  'hotel' || 'lodging' || 'resort' || 'hostel' || 'homestay' => 'Nơi lưu trú',
+  'museum' || 'museum_indoor' => 'Bảo tàng',
+  'market' || 'day_market' || 'night_market' => 'Chợ',
+  'shopping' || 'mall' => 'Mua sắm',
+  'park' || 'garden' || 'botanical_garden' => 'Công viên',
+  'nature' || 'mountain' || 'waterfall' || 'lake' || 'island' => 'Thiên nhiên',
+  'sightseeing' ||
+  'attraction' ||
+  'landmark' ||
+  'outdoor_landmark' ||
+  'paid_attraction' ||
+  'viewpoint' => 'Điểm tham quan',
+  'historical' || 'historic' || 'heritage' || 'monument' => 'Di tích',
+  'temple' || 'pagoda' || 'church' || 'religious' => 'Điểm tâm linh',
+  'tour' || 'activity' || 'experience' || 'adventure' => 'Trải nghiệm',
+  'theme_park' || 'amusement' || 'entertainment' => 'Vui chơi',
+  'spa' || 'wellness' => 'Thư giãn',
+  'bar' || 'nightlife' => 'Giải trí về đêm',
+  'transport' || 'station' || 'pier' || 'bus_station' => 'Điểm trung chuyển',
+  _ => 'Địa điểm',
+};
 
 class PoiItem {
   const PoiItem({

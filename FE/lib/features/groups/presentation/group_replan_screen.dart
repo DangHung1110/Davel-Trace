@@ -40,11 +40,31 @@ class _GroupReplanScreenState extends State<GroupReplanScreen> {
   bool _submitting = false;
   bool _keepPlace = false;
   String? _placeMessage;
+  String? _submitError;
+
+  DateTime get _localNow =>
+      DateTime.now().toUtc().add(const Duration(hours: 7));
+
+  TimeOfDay get _opening {
+    final parts = widget.trip.dayStart.split(':');
+    if (parts.length < 2) return const TimeOfDay(hour: 7, minute: 0);
+    final hour = int.tryParse(parts[0]);
+    final minute = int.tryParse(parts[1]);
+    return hour != null &&
+            minute != null &&
+            hour >= 0 &&
+            hour < 24 &&
+            minute >= 0 &&
+            minute < 60
+        ? TimeOfDay(hour: hour, minute: minute)
+        : const TimeOfDay(hour: 7, minute: 0);
+  }
 
   @override
   void initState() {
     super.initState();
-    final local = DateTime.now().toUtc().add(const Duration(hours: 7));
+    widget.state.clearError();
+    final local = _localNow;
     final today = DateUtils.dateOnly(local);
     final start = DateUtils.dateOnly(widget.trip.startDate);
     final end = DateUtils.dateOnly(widget.trip.endDate);
@@ -53,10 +73,7 @@ class _GroupReplanScreenState extends State<GroupReplanScreen> {
         : today.isAfter(end)
         ? end
         : today;
-    final opening = widget.trip.dayStart.split(':');
-    _time = _day == today
-        ? TimeOfDay.fromDateTime(local)
-        : TimeOfDay(hour: int.parse(opening[0]), minute: int.parse(opening[1]));
+    _time = _day == today ? TimeOfDay.fromDateTime(local) : _opening;
     _active = _load();
   }
 
@@ -142,7 +159,7 @@ class _GroupReplanScreenState extends State<GroupReplanScreen> {
         if (!mounted) return;
         setState(
           () => _places = [
-            for (final item in places.take(8))
+            for (final item in places.where((place) => place.verified).take(8))
               (id: item.id, label: item.name, context: null),
           ],
         );
@@ -162,40 +179,76 @@ class _GroupReplanScreenState extends State<GroupReplanScreen> {
     }
   }
 
+  String? _defaultOrigin(List<Map> stops) {
+    final selectedDate = isoDate(_day);
+    final dayInTrip =
+        _day.difference(DateUtils.dateOnly(widget.trip.startDate)).inDays + 1;
+    final last = stops
+        .where(
+          (stop) =>
+              stop['poi_id'] is String &&
+              (stop['date'] == selectedDate ||
+                  (stop['date'] == null && stop['day'] == dayInTrip)) &&
+              (_progress[stop['id']] ?? stop['status']) == 'completed',
+        )
+        .lastOrNull;
+    if (last != null) {
+      return 'Điểm vừa ghé · ${last['name'] ?? 'Điểm dừng đã ghi nhận'}';
+    }
+    return widget.trip.basePoiId != null ? 'Nơi lưu trú của chuyến đi' : null;
+  }
+
   Future<void> _submit(String source) async {
     final place = _place;
-    if (place == null ||
-        _submitting ||
+    if (_submitting ||
+        widget.state.isPlanning ||
         widget.state.activeTrip?.id != widget.trip.id) {
       return;
     }
-    setState(() => _submitting = true);
+    setState(() {
+      _submitting = true;
+      _submitError = null;
+    });
     final time =
         '${_time.hour.toString().padLeft(2, '0')}:${_time.minute.toString().padLeft(2, '0')}';
-    await widget.state.requestReplan(
-      sourceVersionId: source,
-      completedActivityIds: [
-        for (final item in _progress.entries)
-          if (item.value == 'completed') item.key,
-      ],
-      skippedActivityIds: [
-        for (final item in _progress.entries)
-          if (item.value == 'skipped') item.key,
-      ],
-      currentPoiId: place.id,
-      remainingFrom: '${isoDate(_day)}T$time:00+07:00',
-      includeCurrentStop: _keepPlace,
-    );
-    if (!mounted) return;
-    if (widget.state.errorMessage == null) {
-      Navigator.of(context).pop();
-    } else {
-      setState(() => _submitting = false);
+    try {
+      await widget.state.requestReplan(
+        sourceVersionId: source,
+        completedActivityIds: [
+          for (final item in _progress.entries)
+            if (item.value == 'completed') item.key,
+        ],
+        skippedActivityIds: [
+          for (final item in _progress.entries)
+            if (item.value == 'skipped') item.key,
+        ],
+        currentPoiId: place?.id,
+        remainingFrom: '${isoDate(_day)}T$time:00+07:00',
+        includeCurrentStop: place != null && _keepPlace,
+      );
+      if (mounted && widget.state.errorMessage == null) {
+        Navigator.of(context).pop();
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => _submitError = error is ApiException
+              ? error.message
+              : 'Chưa lập lại được lịch. Hãy thử lại.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _submitting = false);
     }
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: widget.state,
+    builder: (context, _) => _content(context),
+  );
+
+  Widget _content(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Đổi kế hoạch')),
     body: FutureBuilder<_ReplanData>(
       future: _active,
@@ -208,14 +261,18 @@ class _GroupReplanScreenState extends State<GroupReplanScreen> {
           return ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              Text(
-                error is ApiException
-                    ? error.message
-                    : 'Cần có lịch đã chốt trước khi lập lại phần còn lại.',
-              ),
+              Text(switch (error) {
+                ApiException(:final message) => message,
+                null => 'Cần có lịch đã chốt trước khi lập lại phần còn lại.',
+                _ => 'Chưa tải được lịch của nhóm. Hãy thử lại.',
+              }),
               if (snapshot.hasError)
                 TextButton(
-                  onPressed: () => setState(() => _active = _load()),
+                  onPressed: () {
+                    setState(() {
+                      _active = _load();
+                    });
+                  },
                   child: const Text('Thử lại'),
                 ),
             ],
@@ -224,6 +281,7 @@ class _GroupReplanScreenState extends State<GroupReplanScreen> {
         final data = snapshot.data!;
         final active = data.active!;
         final stops = (active['activities'] as List? ?? []).cast<Map>();
+        final defaultOrigin = _defaultOrigin(stops);
         return SafeArea(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
@@ -281,6 +339,15 @@ class _GroupReplanScreenState extends State<GroupReplanScreen> {
               ),
               if (_looking) const LinearProgressIndicator(),
               if (_placeMessage != null) Text(_placeMessage!),
+              if (_place == null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text(
+                    defaultOrigin == null
+                        ? 'Chưa có điểm đã ghé trong ngày hoặc nơi lưu trú. Hãy chọn điểm xuất phát.'
+                        : 'Điểm xuất phát mặc định · $defaultOrigin',
+                  ),
+                ),
               for (final place in _places)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
@@ -337,7 +404,13 @@ class _GroupReplanScreenState extends State<GroupReplanScreen> {
                           lastDate: DateUtils.dateOnly(widget.trip.endDate),
                         );
                         if (mounted && date != null) {
-                          setState(() => _day = date);
+                          setState(() {
+                            if (date != _day &&
+                                date.isAfter(DateUtils.dateOnly(_localNow))) {
+                              _time = _opening;
+                            }
+                            _day = date;
+                          });
                         }
                       },
               ),
@@ -369,7 +442,7 @@ class _GroupReplanScreenState extends State<GroupReplanScreen> {
                 ),
                 for (final stop in stops) _stopRow(stop),
               ],
-              if (widget.state.errorMessage case final error?)
+              if (_submitError ?? widget.state.errorMessage case final error?)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Text(
@@ -382,7 +455,10 @@ class _GroupReplanScreenState extends State<GroupReplanScreen> {
               const SizedBox(height: 12),
               FilledButton(
                 key: const Key('group-replan-submit'),
-                onPressed: _place == null || _submitting
+                onPressed:
+                    (_place == null && defaultOrigin == null) ||
+                        _submitting ||
+                        widget.state.isPlanning
                     ? null
                     : () => _submit(active['id'] as String),
                 child: Text(
@@ -407,6 +483,7 @@ class _GroupReplanScreenState extends State<GroupReplanScreen> {
     };
     final date = DateTime.tryParse(stop['date']?.toString() ?? '');
     final start = stop['start'] as String?;
+    final choices = [if (saved == 'planned') 'planned', 'completed', 'skipped'];
     return ListTile(
       contentPadding: EdgeInsets.zero,
       title: Text(stop['name'] as String? ?? 'Điểm dừng'),
@@ -417,17 +494,15 @@ class _GroupReplanScreenState extends State<GroupReplanScreen> {
           label(value),
         ].join(' · '),
       ),
-      trailing: saved == 'completed' || saved == 'skipped'
-          ? null
-          : PopupMenuButton<String>(
-              enabled: !_submitting,
-              tooltip: 'Đổi trạng thái điểm dừng',
-              onSelected: (value) => setState(() => _progress[id] = value),
-              itemBuilder: (_) => [
-                for (final state in ['planned', 'completed', 'skipped'])
-                  PopupMenuItem(value: state, child: Text(label(state))),
-              ],
-            ),
+      trailing: PopupMenuButton<String>(
+        enabled: !_submitting,
+        tooltip: 'Đổi trạng thái điểm dừng',
+        onSelected: (value) => setState(() => _progress[id] = value),
+        itemBuilder: (_) => [
+          for (final state in choices)
+            PopupMenuItem(value: state, child: Text(label(state))),
+        ],
+      ),
     );
   }
 }

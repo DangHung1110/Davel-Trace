@@ -185,6 +185,10 @@ def plan_itinerary(body: ItineraryIn, diverse: bool = False, *, interactive: boo
                                   "rules": drop_counts}
         if gps_report is not None:
             plan["gps_origin"] = gps_report
+        if prepared["must_visit_conflicts"]:
+            plan["must_visit_conflicts"] = prepared["must_visit_conflicts"]
+        if trip.get("must_visit_override"):
+            plan["must_visit_override"] = trip["must_visit_override"]
         warnings = base_warnings + list(plan.get("warnings") or [])
         if warnings:
             plan["warnings"] = warnings

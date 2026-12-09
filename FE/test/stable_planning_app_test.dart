@@ -2,12 +2,16 @@ import 'package:davel_trace/app.dart';
 import 'package:davel_trace/app_state.dart';
 import 'package:davel_trace/core/errors/api_exception.dart';
 import 'package:davel_trace/features/itinerary/presentation/itinerary_screen.dart';
+import 'package:davel_trace/features/itinerary/presentation/personal_replan_editor.dart';
 import 'package:davel_trace/features/itinerary/presentation/planning_request_review.dart';
 import 'package:davel_trace/features/management/data/management_repository.dart';
 import 'package:davel_trace/features/management/domain/models.dart';
+import 'package:davel_trace/features/map/domain/location_state.dart';
+import 'package:davel_trace/features/map/presentation/planned_route_map.dart';
 import 'package:davel_trace/features/map/presentation/widgets/map_canvas.dart';
 import 'package:davel_trace/features/planning/data/planning_repository.dart';
 import 'package:davel_trace/features/planning/domain/models.dart';
+import 'package:davel_trace/features/planning/domain/plan_days.dart';
 import 'package:davel_trace/features/shell/presentation/main_shell.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -23,8 +27,10 @@ class _LifecyclePlanningRepository
   final planningKeys = <String>[];
   final acceptanceKeys = <String>[];
   final replanKeys = <String>[];
+  final replanInputs = <Map<String, dynamic>>[];
   final overrides = <Map<String, dynamic>>[];
   SavedItineraryPlan? savedPlan;
+  PlanAlternative response = alternative;
 
   static const alternative = PlanAlternative(
     id: 'alternative-010',
@@ -44,7 +50,7 @@ class _LifecyclePlanningRepository
     overrides.add(
       Map<String, dynamic>.from(request['constraint_overrides'] as Map),
     );
-    return const PlanningResult(items: [alternative], requestId: 'request-010');
+    return PlanningResult(items: [response], requestId: 'request-010');
   }
 
   @override
@@ -84,9 +90,21 @@ class _LifecyclePlanningRepository
     List<String> skippedActivityIds = const [],
     String? currentPoiId,
     String? remainingFrom,
+    Map<String, double>? currentLocation,
+    Map<String, dynamic> changedConstraints = const {},
     bool includeCurrentStop = false,
   }) async {
     replanKeys.add(key);
+    replanInputs.add({
+      'source_version_id': sourceVersionId,
+      'completed_activity_ids': completedActivityIds,
+      'skipped_activity_ids': skippedActivityIds,
+      'current_poi_id': currentPoiId,
+      'remaining_from': remainingFrom,
+      'current_location': currentLocation,
+      'changed_constraints': changedConstraints,
+      'include_current_stop': includeCurrentStop,
+    });
     return const PlanningResult(
       items: [alternative],
       requestId: 'replan-request-010',
@@ -188,8 +206,82 @@ class _SavedMapManagement extends _HotelManagement
   }
 }
 
+class _ReplanLocation implements MapLocationProvider {
+  int reads = 0;
+
+  @override
+  Future<MapLocationResult> currentLocation() async {
+    reads++;
+    return const MapLocationResult(
+      MapLocationStatus.located,
+      location: MapLocation(
+        latitude: 16.06,
+        longitude: 108.21,
+        accuracyMeters: 18,
+      ),
+    );
+  }
+
+  @override
+  Stream<MapLocationResult> watchLocation() =>
+      throw StateError('Expected a one-shot GPS fix.');
+}
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets(
+    'personal replan only sends a fix after an explicit location request',
+    (tester) async {
+      final today = isoDate(
+        DateTime.now().toUtc().add(const Duration(hours: 7)),
+      );
+      final trip = await _HotelManagement().updateTrip('trip-1', {
+        'start_date': today,
+        'end_date': today,
+      });
+      final location = _ReplanLocation();
+      PersonalReplanInput? input;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async =>
+                  input = await showDialog<PersonalReplanInput>(
+                    context: context,
+                    builder: (_) => PersonalReplanEditor(
+                      trip: trip,
+                      locationProvider: location,
+                    ),
+                  ),
+              child: const Text('Mở lập lại lịch'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Mở lập lại lịch'));
+      await tester.pumpAndSettle();
+      expect(location.reads, 0);
+      await tester.tap(find.text('Dùng vị trí hiện tại'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tạo phương án'));
+      await tester.pumpAndSettle();
+      expect(location.reads, 1);
+      expect(
+        input?.remainingFrom,
+        startsWith(
+          '$today'
+          'T',
+        ),
+      );
+      expect(input?.remainingFrom, endsWith('+07:00'));
+      expect(input?.currentLocation, {
+        'lat': 16.06,
+        'lon': 108.21,
+        'accuracy_m': 18.0,
+      });
+    },
+  );
 
   testWidgets(
     'the focused prompt closes safely and opens review after a retry',
@@ -275,8 +367,10 @@ void main() {
         },
         'plan': {
           'activities': [
-            {'poi_id': 'bridge', 'start': '08:00', 'end': '09:00'},
-            {'poi_id': 'hotel-1', 'start': '09:30', 'end': '10:30'},
+            {'poi_id': 'bridge', 'start': '08:00', 'end': '09:00', 'day': 1},
+            {'poi_id': 'hotel-1', 'start': '09:30', 'end': '10:30', 'day': 1},
+            {'poi_id': 'hotel-1', 'start': '10:00', 'end': '11:00', 'day': 2},
+            {'poi_id': 'bridge', 'start': '11:30', 'end': '12:30', 'day': 2},
           ],
         },
       });
@@ -285,9 +379,7 @@ void main() {
     await state.initialize();
     expect(state.itinerary?.activities, isEmpty);
     expect(state.savedPlanForSelectedDay?.versionId, 'version-010');
-    state.selectTripDate(DateTime(2026, 10, 18));
-    expect(state.savedPlanForSelectedDay, isNull);
-    state.selectTripDate(DateTime(2026, 10, 17));
+    expect(state.savedPlanForSelectedDay?.plan.activities, hasLength(2));
     await tester.pumpWidget(MaterialApp(home: MainShell(state: state)));
     await tester.tap(find.byKey(const Key('map-tab')));
     await tester.pumpAndSettle();
@@ -300,6 +392,152 @@ void main() {
     expect(management.routedIds, ['bridge', 'hotel-1']);
     expect(canvas.routePreview?.quality, 'road_route');
     expect(find.byKey(const Key('locate-user-button')), findsOneWidget);
+
+    state.selectTripDate(DateTime(2026, 10, 18));
+    await tester.pumpAndSettle();
+    final nextDay = tester.widget<MapCanvas>(find.byType(MapCanvas));
+    expect(nextDay.stops.map((stop) => stop.title), [
+      'Khách sạn Biển',
+      'Cầu Rồng',
+    ]);
+    expect(management.routedIds, ['hotel-1', 'bridge']);
+  });
+
+  test('relative activities in a day-two replan belong to day two', () {
+    final plan = PlanAlternative.fromJson({
+      'activities': [
+        {'poi_id': 'bridge', 'day': 1},
+      ],
+      'window': {'day': 2},
+    });
+    expect(plan.daysInPlan, [2]);
+    expect(plan.activitiesForDay(1), isEmpty);
+    expect(plan.activitiesForDay(2).single['poi_id'], 'bridge');
+  });
+
+  testWidgets('a planned map retries and redraws only the chosen day', (
+    tester,
+  ) async {
+    final management = _SavedMapManagement();
+    var temporarilyUnavailable = true;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PlannedRouteMap(
+          plan: PlanAlternative.fromJson({
+            'activities': [
+              {'poi_id': 'bridge', 'day': 1},
+              {'poi_id': 'hotel-1', 'day': 1},
+              {'poi_id': 'hotel-1', 'day': 2},
+              {'poi_id': 'bridge', 'day': 2},
+            ],
+          }),
+          tripId: 'trip-1',
+          repository: management,
+          resolvePlace: (id) => temporarilyUnavailable
+              ? Future.value(null)
+              : management.getPoiDetails(id),
+          title: 'Lộ trình dự kiến',
+          onBack: () {},
+          isDraft: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final retry = find.byKey(const Key('retry-plan-preview'));
+    expect(retry, findsOneWidget);
+    temporarilyUnavailable = false;
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(management.routedIds, ['bridge', 'hotel-1']);
+    await tester.tap(find.byKey(const Key('map-day-2')));
+    await tester.pumpAndSettle();
+    expect(management.routedIds, ['hotel-1', 'bridge']);
+    final map = tester.widget<MapCanvas>(find.byType(MapCanvas));
+    expect(map.stops.map((stop) => stop.title), ['Khách sạn Biển', 'Cầu Rồng']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('planning area and result evidence stay visible and editable', (
+    tester,
+  ) async {
+    final management = _HotelManagement();
+    final planning = _LifecyclePlanningRepository()
+      ..response = PlanAlternative.fromJson({
+        'id': 'with-evidence',
+        'profile': 'experience',
+        'total_cost': 380000,
+        'passed': true,
+        'access_fees': [
+          {'name': 'Vé Sun World', 'vnd': 320000, 'day': 1},
+        ],
+        'segments': [
+          {
+            'transfers': [
+              {
+                'mode': 'cable_car',
+                'name': 'Bà Nà',
+                'runs': '08:00-16:30',
+                'minutes': 20,
+              },
+            ],
+          },
+        ],
+        'activity_match': [
+          {'activity': 'tắm biển', 'status': 'outside_areas'},
+        ],
+        'warnings': ['Vé có thể thay đổi theo mùa.'],
+        'must_visit_conflicts': [
+          {
+            'poi_id': 'beach',
+            'name': 'Bãi biển',
+            'rule': 'must_avoid',
+            'can_override': true,
+          },
+          {
+            'poi_id': 'seafood',
+            'name': 'Quán hải sản',
+            'rule': 'allergy',
+            'can_override': false,
+          },
+        ],
+      });
+    final state = AppState(management, planningRepository: planning);
+    await state.initialize();
+    await tester.pumpWidget(MaterialApp(home: PlanningScreen(state: state)));
+    final area = find.byKey(const Key('planning-area-hoi_an'));
+    await tester.ensureVisible(area);
+    await tester.tap(area);
+    await tester.pumpAndSettle();
+    expect(state.activeTrip!.areas, ['hoi_an']);
+    expect(tester.widget<FilterChip>(area).selected, isTrue);
+    await tester.tap(area);
+    await tester.pumpAndSettle();
+    expect(state.activeTrip!.areas, isEmpty);
+
+    final request = find.byKey(const Key('request-plan-button'));
+    await tester.ensureVisible(request);
+    await tester.tap(request);
+    await tester.pumpAndSettle();
+    final warning = find.text('Vé có thể thay đổi theo mùa.');
+    await tester.scrollUntilVisible(warning, 180);
+    expect(find.textContaining('Vé Sun World · Ngày 1 ·'), findsOneWidget);
+    expect(find.textContaining('Giờ hoạt động 08:00-16:30'), findsOneWidget);
+    expect(find.text('Ngoài khu vực đã chọn: tắm biển'), findsOneWidget);
+    expect(warning, findsOneWidget);
+    final keep = find.byKey(const Key('keep-place-with-evidence-beach'));
+    await tester.ensureVisible(keep);
+    await tester.pumpAndSettle();
+    await tester.tap(keep.hitTestable());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Xác nhận'));
+    await tester.pumpAndSettle();
+    expect(planning.overrides.last['must_visit_override'], ['beach']);
+    expect(
+      find.byKey(const Key('keep-place-with-evidence-seafood')),
+      findsNothing,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    state.dispose();
   });
 
   testWidgets(
@@ -421,6 +659,62 @@ void main() {
     expect(planning.acceptanceKeys.toSet(), hasLength(1));
     expect(planning.replanKeys.toSet(), hasLength(1));
     expect(state.currentPlanningRequestId, 'replan-request-010');
+  });
+
+  test('replan retries reuse the key only for the same inputs', () async {
+    final planning = _LifecyclePlanningRepository();
+    final state = AppState(_HotelManagement(), planningRepository: planning);
+    addTearDown(state.dispose);
+    await state.initialize();
+    const from = '2026-10-18T10:30:00+07:00';
+    const fix = {'lat': 16.05, 'lon': 108.2, 'accuracy_m': 9.0};
+
+    await state.requestReplan(remainingFrom: from, currentLocation: fix);
+    await state.requestReplan(
+      remainingFrom: from,
+      currentLocation: {'accuracy_m': 9, 'lon': 108.2, 'lat': 16.05},
+    );
+    await state.requestReplan(
+      remainingFrom: from,
+      currentLocation: {'lat': 16.06, 'lon': 108.2},
+    );
+    await state.requestReplan(remainingFrom: from, currentLocation: fix);
+    await state.retryWithMustVisits(['bridge']);
+
+    expect(planning.replanKeys[1], planning.replanKeys[0]);
+    expect(planning.replanKeys.skip(1).toSet(), hasLength(4));
+    expect(planning.replanInputs.last, containsPair('current_location', fix));
+    expect(planning.replanInputs.last, containsPair('remaining_from', from));
+    expect(planning.replanInputs.last['changed_constraints'], {
+      'must_visit_override': ['bridge'],
+    });
+    expect(planning.planningKeys, isEmpty);
+  });
+
+  test('keeping a warned place retains the confirmed plan overrides', () async {
+    final planning = _LifecyclePlanningRepository();
+    final state = AppState(_HotelManagement(), planningRepository: planning);
+    addTearDown(state.dispose);
+    await state.initialize();
+    state.aiProposal = AiInterpretationProposal.fromJson({
+      'proposal_id': 'proposal-1',
+    });
+
+    await state.confirmAiProposalAndPlan(
+      corrections: {
+        'must_visit': ['bridge', 'museum'],
+        'areas': ['trung_tam'],
+      },
+    );
+    await state.retryWithMustVisits(['bridge']);
+    await state.retryWithMustVisits(['museum']);
+
+    expect(planning.overrides.last, {
+      'must_visit': ['bridge', 'museum'],
+      'areas': ['trung_tam'],
+      'must_visit_override': ['bridge', 'museum'],
+    });
+    expect(planning.planningKeys.toSet(), hasLength(3));
   });
 
   testWidgets('demo route preview fits a 390x844 viewport', (tester) async {

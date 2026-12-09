@@ -108,6 +108,7 @@ def request_public(session, row: PlanningRequestModel) -> dict:
         "returned_count": row.returned_count,
         "shortage_reason": row.shortage_reason,
         "failure_code": row.failure_code,
+        "constraint_overrides": (row.input_payload or {}).get("constraint_overrides") or {},
         "source_version_id": str(row.source_version_id) if row.source_version_id else None,
         "remaining_context": row.remaining_context,
         "created_at": iso(row.created_at),

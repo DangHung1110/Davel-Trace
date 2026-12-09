@@ -459,8 +459,12 @@ def test_a_replan_keeps_the_constraints_the_source_was_planned_with(lifecycle):
     planning.replan(owner, trip_id, "kept-replan", {"source_version_id": source})
     planning.replan(owner, trip_id, "changed-replan", {
         "source_version_id": source, "changed_constraints": {"areas": ["hoi_an"]}})
+    planning.replan(owner, trip_id, "keep-stop-replan", {
+        "source_version_id": source,
+        "changed_constraints": {"must_visit_override": ["poi-1", "poi-9", "unknown"]},
+    })
 
-    kept, changed = seen[1], seen[2]
+    kept, changed, keep_stop = seen[1:]
     assert kept["must_visit"] == ["poi-1"]
     assert kept["avoid"] == ["poi-9"]
     assert kept["activities"] == ["biển"]
@@ -469,6 +473,7 @@ def test_a_replan_keeps_the_constraints_the_source_was_planned_with(lifecycle):
     assert kept["budget"] == 1_500_000
     assert changed["areas"] == ["hoi_an"]
     assert changed["must_visit"] == ["poi-1"]
+    assert keep_stop["must_visit_override"] == ["poi-1"]
     with session_scope(database_url) as session:
         rows = {row.idempotency_key: row for row in session.scalars(select(PlanningRequestModel))}
         assert rows["kept-replan"].input_payload["constraint_overrides"] == confirmed

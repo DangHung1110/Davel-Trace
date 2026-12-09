@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 
@@ -19,6 +20,7 @@ class GroupTripsScreen extends StatefulWidget {
     required this.api,
     required this.ownedTrips,
     required this.openPlanning,
+    this.openReplan,
     this.createTrip,
     this.editTrip,
     this.openExpensesOnSelection = false,
@@ -27,6 +29,7 @@ class GroupTripsScreen extends StatefulWidget {
   final ApiClient api;
   final List<Trip> ownedTrips;
   final Future<void> Function(String tripId) openPlanning;
+  final Future<void> Function(String tripId)? openReplan;
   final Future<Trip?> Function()? createTrip;
   final Future<void> Function(String tripId)? editTrip;
   final bool openExpensesOnSelection;
@@ -42,7 +45,9 @@ class _GroupTripsScreenState extends State<GroupTripsScreen> {
 
   Future<void> _refresh() async {
     final groups = _repository.list();
-    setState(() => _groups = groups);
+    setState(() {
+      _groups = groups;
+    });
     try {
       await groups;
     } catch (_) {
@@ -51,6 +56,7 @@ class _GroupTripsScreenState extends State<GroupTripsScreen> {
   }
 
   Future<void> _open(String tripId, [Json? initial]) async {
+    if (!mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => GroupTripScreen(
@@ -59,6 +65,9 @@ class _GroupTripsScreenState extends State<GroupTripsScreen> {
           initial: initial,
           openExpensesOnStart: widget.openExpensesOnSelection,
           onOpenPlanning: () => widget.openPlanning(tripId),
+          onOpenReplan: widget.openReplan == null
+              ? null
+              : () => widget.openReplan!(tripId),
           onEditTrip: widget.editTrip == null
               ? null
               : () => widget.editTrip!(tripId),
@@ -68,12 +77,11 @@ class _GroupTripsScreenState extends State<GroupTripsScreen> {
     if (mounted) await _refresh();
   }
 
-  Future<void> _enable(Trip trip) async {
+  Future<void> _openGuarded(Future<void> Function() open) async {
     if (!mounted || _opening) return;
     setState(() => _opening = true);
     try {
-      final group = await _repository.enable(trip.id);
-      if (mounted) await _open(trip.id, group);
+      await open();
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -84,16 +92,14 @@ class _GroupTripsScreenState extends State<GroupTripsScreen> {
     }
   }
 
+  Future<void> _enable(Trip trip) async {
+    final group = await _repository.enable(trip.id);
+    if (mounted) await _open(trip.id, group);
+  }
+
   Future<void> _create() async {
-    try {
-      final trip = await widget.createTrip?.call();
-      if (trip != null && mounted) await _enable(trip);
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(groupError(error))));
-      }
-    }
+    final trip = await widget.createTrip?.call();
+    if (trip != null && mounted) await _enable(trip);
   }
 
   Future<void> _convert(List<Json> groups) async {
@@ -214,12 +220,14 @@ class _GroupTripsScreenState extends State<GroupTripsScreen> {
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                     subtitle: Text(
-                      '${groupDateRange(trip)}\n${groupRole(trip)} · ${integerField(trip, 'traveler_count')} người đi',
+                      '${groupDateRange(trip)}\n${groupRole(trip)} · ${_partySize(trip)} người đi',
                     ),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: _opening
                         ? null
-                        : () => _open(textField(trip, 'trip_id')),
+                        : () => _openGuarded(
+                            () => _open(textField(trip, 'trip_id')),
+                          ),
                   ),
                   const Divider(height: 1),
                 ],
@@ -234,19 +242,21 @@ class _GroupTripsScreenState extends State<GroupTripsScreen> {
               onPressed: _opening
                   ? null
                   : canCreate
-                  ? _create
-                  : () => _convert(groups),
+                  ? () => _openGuarded(_create)
+                  : () => _openGuarded(() => _convert(groups)),
               icon: const Icon(Icons.add),
               label: Text(canCreate ? 'Tạo chuyến nhóm' : 'Dùng chuyến đã tạo'),
             ),
             OutlinedButton(
               key: const Key('join-group-trip'),
-              onPressed: _opening ? null : _join,
+              onPressed: _opening ? null : () => _openGuarded(_join),
               child: const Text('Nhập mã tham gia'),
             ),
             if (canCreate && widget.ownedTrips.isNotEmpty)
               TextButton(
-                onPressed: _opening ? null : () => _convert(groups),
+                onPressed: _opening
+                    ? null
+                    : () => _openGuarded(() => _convert(groups)),
                 child: const Text('Dùng chuyến đã tạo'),
               ),
           ],
@@ -318,8 +328,11 @@ class _JoinGroupState extends State<_JoinGroup> {
               autocorrect: false,
               enableSuggestions: false,
               textInputAction: TextInputAction.next,
-              validator: (value) =>
-                  value == null || value.trim().isEmpty ? 'Nhập mã mời.' : null,
+              validator: (value) => switch (value?.trim().length ?? 0) {
+                0 => 'Nhập mã mời.',
+                < 16 || > 128 => 'Mã mời phải dài từ 16 đến 128 ký tự.',
+                _ => null,
+              },
             ),
             const SizedBox(height: 12),
             TextFormField(
@@ -359,6 +372,7 @@ class GroupTripScreen extends StatefulWidget {
     required this.repository,
     required this.tripId,
     required this.onOpenPlanning,
+    this.onOpenReplan,
     this.onEditTrip,
     this.initial,
     this.openExpensesOnStart = false,
@@ -367,6 +381,7 @@ class GroupTripScreen extends StatefulWidget {
   final GroupRepository repository;
   final String tripId;
   final Future<void> Function() onOpenPlanning;
+  final Future<void> Function()? onOpenReplan;
   final Future<void> Function()? onEditTrip;
   final Json? initial;
   final bool openExpensesOnStart;
@@ -383,6 +398,9 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
   );
   Json? _plans;
   bool _readingPlans = false;
+  bool _childOpen = false;
+  bool _chatPlansOpen = false;
+  bool _plansFailed = false;
 
   @override
   void initState() {
@@ -402,29 +420,55 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
       await _group.refresh();
       if (_group.detail != null) {
         final result = await widget.repository.get(widget.tripId, '/plans');
+        _plansFailed = false;
         if (mounted) setState(() => _plans = result);
       } else if (mounted) {
         setState(() => _plans = null);
       }
     } catch (_) {
-      // The Plans page reports its own fetch failures and offers retry.
+      _plansFailed = true;
     } finally {
       _readingPlans = false;
     }
   }
 
   Future<void> _open(Widget child) async {
-    final leftGroup = await Navigator.of(context)
-        .push<bool>(MaterialPageRoute(builder: (_) => child));
-    if (!mounted) return;
-    if (leftGroup == true) {
-      Navigator.pop(context);
-    } else {
-      await _refresh();
+    if (_childOpen) return;
+    _childOpen = true;
+    try {
+      final leftGroup = await Navigator.of(context)
+          .push<bool>(MaterialPageRoute(builder: (_) => child));
+      if (!mounted) return;
+      if (leftGroup == true) {
+        Navigator.pop(context);
+      } else {
+        await _refresh();
+      }
+    } finally {
+      _childOpen = false;
+    }
+  }
+
+  GroupPlansScreen _plansScreen() => GroupPlansScreen(
+    group: _group,
+    onOpenPlanning: widget.onOpenPlanning,
+    onOpenReplan: widget.onOpenReplan,
+  );
+
+  Future<void> _openPlansFromChat() async {
+    if (_chatPlansOpen) return;
+    _chatPlansOpen = true;
+    try {
+      await Navigator.of(context)
+          .push<void>(MaterialPageRoute(builder: (_) => _plansScreen()));
+    } finally {
+      _chatPlansOpen = false;
     }
   }
 
   Future<void> _editTrip() async {
+    if (_childOpen) return;
+    _childOpen = true;
     try {
       await widget.onEditTrip?.call();
       if (mounted) await _refresh();
@@ -433,6 +477,8 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(groupError(error))));
       }
+    } finally {
+      _childOpen = false;
     }
   }
 
@@ -445,6 +491,7 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
   @override
   Widget build(BuildContext context) => GroupPolling(
     onRefresh: _refresh,
+    hasFailure: () => _plansFailed || _group.failure != null,
     child: ListenableBuilder(
       listenable: _group,
       builder: (context, _) {
@@ -488,7 +535,7 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
                           GroupStatus(
                             icon: Icons.people_outline,
                             text:
-                                '${integerField(detail, 'traveler_count')} người đi · ${groupRole(detail)}',
+                                '${_partySize(detail)} người đi · ${groupRole(detail)}',
                           ),
                           const SizedBox(height: 24),
                           Material(
@@ -524,12 +571,7 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
                                   const SizedBox(height: 12),
                                   FilledButton(
                                     key: const Key('open-group-plans'),
-                                    onPressed: () => _open(
-                                      GroupPlansScreen(
-                                        group: _group,
-                                        onOpenPlanning: widget.onOpenPlanning,
-                                      ),
-                                    ),
+                                    onPressed: () => _open(_plansScreen()),
                                     child: Text(
                                       active.isNotEmpty || options > 0
                                           ? 'Xem lịch và phương án'
@@ -557,12 +599,7 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
                             onTap: () => _open(
                               GroupChatScreen(
                                 group: _group,
-                                onOpenPlans: () => _open(
-                                  GroupPlansScreen(
-                                    group: _group,
-                                    onOpenPlanning: widget.onOpenPlanning,
-                                  ),
-                                ),
+                                onOpenPlans: _openPlansFromChat,
                               ),
                             ),
                           ),
@@ -590,7 +627,7 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
                             icon: Icons.group_outlined,
                             title: 'Thành viên',
                             caption:
-                                '${_group.members.length} người trong nhóm',
+                                '${_group.members.length} đã tham gia · ${_partySize(detail)} người đi',
                             onTap: () =>
                                 _open(GroupPeopleScreen(group: _group)),
                           ),
@@ -604,6 +641,11 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
     ),
   );
 }
+
+int _partySize(Json group) => max(
+  integerField(group, 'traveler_count'),
+  integerField(group, 'attendee_count'),
+);
 
 class _GroupDestination extends StatelessWidget {
   const _GroupDestination({

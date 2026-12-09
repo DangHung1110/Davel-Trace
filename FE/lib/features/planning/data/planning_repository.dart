@@ -18,6 +18,8 @@ abstract interface class ItineraryLifecycleRepository {
     List<String> skippedActivityIds,
     String? currentPoiId,
     String? remainingFrom,
+    Map<String, double>? currentLocation,
+    Map<String, dynamic> changedConstraints,
     bool includeCurrentStop,
   });
 }
@@ -159,6 +161,8 @@ class HttpPlanningRepository
     List<String> skippedActivityIds = const [],
     String? currentPoiId,
     String? remainingFrom,
+    Map<String, double>? currentLocation,
+    Map<String, dynamic> changedConstraints = const {},
     bool includeCurrentStop = false,
   }) async {
     final json = Map<String, dynamic>.from(
@@ -171,6 +175,9 @@ class HttpPlanningRepository
           'skipped_activity_ids': skippedActivityIds,
           'current_poi_id': ?currentPoiId,
           'remaining_from': ?remainingFrom,
+          'current_location': ?currentLocation,
+          if (changedConstraints.isNotEmpty)
+            'changed_constraints': changedConstraints,
           if (includeCurrentStop) 'include_current_stop': true,
           'target_count': 5,
         },

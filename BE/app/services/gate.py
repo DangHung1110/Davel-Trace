@@ -57,7 +57,7 @@ from BE.app.services.soft_rules import (
     rest_span,
     same_category_edges,
 )
-from BE.app.services.profile_filter import drop_reason
+from BE.app.services.profile_filter import plan_drop_reason
 from BE.common import deadline, in_range, paid_access, party_size, plan_cost, to_min
 
 
@@ -130,7 +130,7 @@ def check_profile_safe(itinerary: dict, trip: dict, pois: dict,
                            ("allergy", "must_avoid", "accessibility")):
         return _result(True, 1.0)
     bad = sum(1 for a in acts
-              if drop_reason(pois.get(a.get("poi_id")) or {}, profile))
+              if plan_drop_reason(a.get("poi_id"), pois, trip))
     return _result(bad == 0, 1.0 - bad / len(acts))
 
 

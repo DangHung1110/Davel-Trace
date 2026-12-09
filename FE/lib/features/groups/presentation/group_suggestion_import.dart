@@ -19,19 +19,21 @@ class _GroupSuggestionImportState extends State<GroupSuggestionImport> {
   List<Json>? _items;
   List<String> _unresolved = [];
   bool _busy = false;
+  bool _showDraftError = false;
   String? _failure;
 
   Future<void> _interpret() async {
     if (_busy) return;
     final draft = _draft.text.trim();
-    if (draft.isEmpty) {
-      setState(() => _failure = 'Nhập điều bạn mong muốn cho chuyến đi.');
+    if (draft.length < 3) {
+      setState(() => _showDraftError = true);
       return;
     }
     FocusScope.of(context).unfocus();
     final group = widget.group;
     setState(() {
       _busy = true;
+      _showDraftError = false;
       _failure = null;
     });
     try {
@@ -118,11 +120,20 @@ class _GroupSuggestionImportState extends State<GroupSuggestionImport> {
                 maxLines: 7,
                 enabled: !_busy,
                 textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(
+                onChanged: (value) {
+                  if (_showDraftError && value.trim().length >= 3) {
+                    setState(() => _showDraftError = false);
+                  }
+                },
+                decoration: InputDecoration(
                   labelText: 'Bạn muốn nhóm lưu ý điều gì?',
                   hintText:
                       'Ví dụ: Muốn ghé Bảo tàng Chăm và ăn món địa phương.',
                   alignLabelWithHint: true,
+                  errorMaxLines: 2,
+                  errorText: _showDraftError
+                      ? 'Nhập góp ý có ít nhất 3 ký tự.'
+                      : null,
                 ),
               ),
               const SizedBox(height: 8),
@@ -172,34 +183,39 @@ class _GroupSuggestionImportState extends State<GroupSuggestionImport> {
           ],
         ),
       ),
-      bottomNavigationBar: GroupActions(
-        children: [
-          FilledButton(
-            key: const Key('submit-group-text-idea'),
-            onPressed: _busy || (items != null && _selected.isEmpty)
-                ? null
-                : items == null
-                ? _interpret
-                : _save,
-            child: Text(
-              _busy
-                  ? 'Đang xử lý…'
-                  : items == null
-                  ? 'Đọc góp ý'
-                  : 'Gửi ${_selected.length} mục đã chọn',
-            ),
-          ),
-          if (items != null)
-            TextButton(
-              onPressed: _busy
+      bottomNavigationBar: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: GroupActions(
+          children: [
+            FilledButton(
+              key: const Key('submit-group-text-idea'),
+              onPressed: _busy || (items != null && _selected.isEmpty)
                   ? null
-                  : () => setState(() {
-                      _items = null;
-                      _failure = null;
-                    }),
-              child: const Text('Sửa nội dung'),
+                  : items == null
+                  ? _interpret
+                  : _save,
+              child: Text(
+                _busy
+                    ? 'Đang xử lý…'
+                    : items == null
+                    ? 'Đọc góp ý'
+                    : 'Gửi ${_selected.length} mục đã chọn',
+              ),
             ),
-        ],
+            if (items != null)
+              TextButton(
+                onPressed: _busy
+                    ? null
+                    : () => setState(() {
+                        _items = null;
+                        _failure = null;
+                      }),
+                child: const Text('Sửa nội dung'),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -266,7 +282,7 @@ class _GroupSuggestionImportState extends State<GroupSuggestionImport> {
                         _choices[index] = candidates.firstWhere(
                           (entry) => entry['poi_id'] == value,
                         );
-                        _selected.remove(index);
+                        _selected.add(index);
                       });
                     },
             ),

@@ -9,10 +9,11 @@ import '../../../theme/app_theme.dart';
 import '../../groups/groups.dart';
 import '../../management/domain/models.dart';
 import '../../map/map.dart';
-import '../../planning/domain/models.dart';
+import '../../planning/planning.dart';
 import '../../profile/profile.dart';
 import 'hotel_picker.dart';
 import 'planning_request_review.dart';
+import 'personal_replan_editor.dart';
 
 class ItineraryScreen extends StatelessWidget {
   const ItineraryScreen({
@@ -490,6 +491,17 @@ class PlanningScreen extends StatelessWidget {
                 ? 'Lịch trình chỉ thay đổi khi bạn xác nhận một phương án.'
                 : 'Cả nhóm sẽ nhận được phương án để xem và bình chọn. Bạn chốt lịch khi đã sẵn sàng.',
           ),
+          if (groupApi != null)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: state.isPlanning
+                    ? null
+                    : () => Navigator.of(context).maybePop(),
+                icon: const Icon(Icons.arrow_back),
+                label: const Text('Quay lại Lịch nhóm'),
+              ),
+            ),
           const SizedBox(height: 16),
           if (groupApi == null)
             SurfaceCard(
@@ -725,6 +737,7 @@ class _PlanningPanelState extends State<_PlanningPanel> {
   @override
   Widget build(BuildContext context) {
     final basePoiId = state.activeTrip?.basePoiId;
+    final areas = state.activeTrip?.areas ?? const <String>[];
     final busy = state.isPlanning || state.isInterpreting || state.isMutating;
     final live = state.demoSource == DemoSource.live;
     final stale = state.demoSource == DemoSource.stale;
@@ -759,6 +772,53 @@ class _PlanningPanelState extends State<_PlanningPanel> {
                       onPressed: busy ? null : () => _saveHotel(null),
                       icon: const Icon(Icons.close),
                     ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          SurfaceCard(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Khu vực muốn đi',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  areas.isEmpty
+                      ? 'Đang tìm ở mọi khu vực.'
+                      : 'Chỉ tìm điểm ghé trong khu vực đã chọn.',
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    for (final area in planningAreaLabels.entries)
+                      FilterChip(
+                        key: Key('planning-area-${area.key}'),
+                        label: Text(area.value),
+                        selected: areas.contains(area.key),
+                        onSelected: busy
+                            ? null
+                            : (selected) async {
+                                final next = areas.toSet();
+                                if (selected) {
+                                  next.add(area.key);
+                                } else {
+                                  next.remove(area.key);
+                                }
+                                try {
+                                  await state.setPlanningAreas(next.toList());
+                                } catch (_) {
+                                  // The panel displays the error recorded by AppState.
+                                }
+                              },
+                      ),
+                  ],
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 8),
@@ -906,10 +966,36 @@ class _PlanningPanelState extends State<_PlanningPanel> {
                   state.activeAlternative?.id == plan.id &&
                   state.acceptance != null,
               isLive: live,
-              busy: state.isPlanning || state.isDemoManagement || stale,
+              busy: busy || state.isDemoManagement || stale,
               previewOnly: state.isDemoManagement,
               resolvePlace: _resolvePlace,
-              onSelect: () => state.acceptAlternative(plan),
+              onSelect: () async {
+                if (widget.groupApi != null &&
+                    !await _confirm(
+                      context,
+                      'Chốt lịch cho cả nhóm?',
+                      'Mọi thành viên sẽ thấy lịch đã chốt và nhận cập nhật trong trò chuyện.',
+                      destructive: false,
+                    )) {
+                  return;
+                }
+                if (context.mounted && state.planAlternatives.contains(plan)) {
+                  await state.acceptAlternative(plan);
+                }
+              },
+              onKeepPlace: (id, name) async {
+                final keep = await _confirm(
+                  context,
+                  'Giữ $name trong yêu cầu?',
+                  'Điểm này không hợp với sở thích đã lưu. Lịch gợi ý sẽ được tính lại cho lần này.',
+                  destructive: false,
+                );
+                if (keep &&
+                    context.mounted &&
+                    state.planAlternatives.contains(plan)) {
+                  await state.retryWithMustVisits([id]);
+                }
+              },
               onPreview: state.activeTrip == null
                   ? null
                   : () => _previewPlan(plan),
@@ -982,8 +1068,19 @@ class _PlanningPanelState extends State<_PlanningPanel> {
                               ),
                             ),
                           );
-                        } else {
-                          await state.requestReplan();
+                        } else if (trip != null) {
+                          final input = await showDialog<PersonalReplanInput>(
+                            context: context,
+                            builder: (_) => PersonalReplanEditor(trip: trip),
+                          );
+                          if (input != null &&
+                              context.mounted &&
+                              state.activeTrip?.id == trip.id) {
+                            await state.requestReplan(
+                              remainingFrom: input.remainingFrom,
+                              currentLocation: input.currentLocation,
+                            );
+                          }
                         }
                       },
                 icon: const Icon(Icons.refresh_rounded),
@@ -1011,6 +1108,7 @@ class _AlternativeCard extends StatelessWidget {
     required this.busy,
     required this.onSelect,
     required this.resolvePlace,
+    this.onKeepPlace,
     this.onPreview,
     this.previewOnly = false,
   });
@@ -1021,6 +1119,7 @@ class _AlternativeCard extends StatelessWidget {
   final bool isLive;
   final bool busy;
   final VoidCallback onSelect;
+  final void Function(String id, String name)? onKeepPlace;
   final Future<PoiItem?> Function(String) resolvePlace;
   final VoidCallback? onPreview;
   final bool previewOnly;
@@ -1028,16 +1127,19 @@ class _AlternativeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SurfaceCard(
     key: Key('alternative-${plan.id}'),
-    color: selected ? const Color(0xFFEAF8F6) : Colors.white,
+    color: selected ? AppColors.surfaceLow : AppColors.surface,
     padding: const EdgeInsets.all(12),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(switch (plan.profile) {
-          'savings' => 'Tiết kiệm',
-          'balanced' => 'Cân bằng',
-          'experience' => 'Khám phá',
-          _ => plan.profile,
+          'savings' || 'budget' || 'economy' || 'Tiết kiệm' => 'Tiết kiệm',
+          'balanced' || 'Cân bằng' => 'Cân bằng',
+          'experience' || 'Trải nghiệm' => 'Trải nghiệm',
+          'fast' || 'Nhiều điểm' => 'Đi được nhiều điểm',
+          'relaxed' || 'relax' || 'Thư thả' => 'Thư thả',
+          'family' => 'Phù hợp gia đình',
+          _ => 'Phương án lịch trình',
         }, style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 7),
         Text(
@@ -1045,18 +1147,60 @@ class _AlternativeCard extends StatelessWidget {
           style: Theme.of(context).textTheme.bodySmall,
         ),
         const SizedBox(height: 8),
-        for (final activity in plan.activities)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: FutureBuilder<PoiItem?>(
-              future: activity['name'] != null || activity['title'] != null
-                  ? null
-                  : resolvePlace(activity['poi_id']?.toString() ?? ''),
-              builder: (_, snapshot) => Text(
-                '${activity['start'] ?? activity['start_time'] ?? ''}  ${activity['name'] ?? activity['title'] ?? snapshot.data?.name ?? (snapshot.connectionState == ConnectionState.waiting ? 'Đang tải địa điểm…' : 'Chưa tải được tên địa điểm')}',
+        for (final day in plan.daysInPlan) ...[
+          if (plan.daysInPlan.length > 1 || day > 1)
+            Padding(
+              padding: const EdgeInsets.only(top: 4, bottom: 6),
+              child: Text(
+                'Ngày $day',
+                style: Theme.of(context).textTheme.titleSmall,
               ),
             ),
-          ),
+          for (final activity in plan.activitiesForDay(day))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: FutureBuilder<PoiItem?>(
+                future: activity['name'] != null || activity['title'] != null
+                    ? null
+                    : resolvePlace(activity['poi_id']?.toString() ?? ''),
+                builder: (_, snapshot) => Text(
+                  '${activity['start'] ?? activity['start_time'] ?? ''}  ${activity['name'] ?? activity['title'] ?? snapshot.data?.name ?? (snapshot.connectionState == ConnectionState.waiting ? 'Đang tải địa điểm…' : 'Chưa tải được tên địa điểm')}',
+                ),
+              ),
+            ),
+        ],
+        PlanMetadata(plan: plan),
+        for (final conflict in plan.mustVisitConflicts)
+          if (conflict['poi_id'] case final String id)
+            if (!plan.mustVisitOverride.contains(id))
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${conflict['name'] ?? 'Điểm muốn ghé'} · ${switch (conflict['rule']) {
+                        'allergy' => 'Vướng yêu cầu về dị ứng',
+                        'accessibility' => 'Không phù hợp nhu cầu tiếp cận',
+                        _ => 'Trùng sở thích cần tránh',
+                      }}',
+                    ),
+                    if (conflict['can_override'] == true &&
+                        onKeepPlace != null &&
+                        !previewOnly)
+                      TextButton(
+                        key: Key('keep-place-${plan.id}-$id'),
+                        onPressed: busy
+                            ? null
+                            : () => onKeepPlace!(
+                                id,
+                                conflict['name']?.toString() ?? 'điểm này',
+                              ),
+                        child: const Text('Giữ điểm này'),
+                      ),
+                  ],
+                ),
+              ),
         if (onPreview != null && plan.activities.isNotEmpty)
           TextButton.icon(
             key: Key('preview-plan-${plan.id}'),
@@ -1087,7 +1231,7 @@ class _NoTrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Center(
-    child: Padding(
+    child: SingleChildScrollView(
       padding: const EdgeInsets.all(28),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -1567,7 +1711,7 @@ class _TripEditorState extends State<TripEditor> {
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
                   labelText: 'Ngân sách (VND)',
-                  helperText: 'Tổng ngân sách cho cả nhóm',
+                  helperText: 'Tổng chi phí dự kiến cho chuyến đi',
                 ),
                 validator: _nonNegative,
               ),
@@ -1780,7 +1924,7 @@ class _ActivityEditorState extends State<ActivityEditor> {
                   style: Theme.of(sheetContext).textTheme.titleLarge,
                 ),
                 const SizedBox(height: 6),
-                Text(place.type),
+                Text(poiTypeLabel(place.type)),
                 const SizedBox(height: 12),
                 _PoiEvidenceRow(
                   label: 'Giờ mở cửa',
@@ -1797,7 +1941,7 @@ class _ActivityEditorState extends State<ActivityEditor> {
                                 ? (place.priceLevel == null
                                       ? 'Có dữ liệu mức giá'
                                       : 'Mức giá ${place.priceLevel}')
-                                : '${place.fee} ₫')),
+                                : moneyVnd(place.fee!))),
                 ),
                 if (!place.verified)
                   const Text(
@@ -1918,7 +2062,7 @@ class _ActivityEditorState extends State<ActivityEditor> {
                       dense: true,
                       title: Text(poi.name),
                       subtitle: Text(
-                        '${poi.type} · ${poi.verified ? 'Đã xác minh' : 'Chưa xác minh'}',
+                        '${poiTypeLabel(poi.type)} · ${poi.verified ? 'Đã xác minh' : 'Chưa xác minh'}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -2109,8 +2253,9 @@ String _clock(DateTime value) =>
 Future<bool> _confirm(
   BuildContext context,
   String title,
-  String message,
-) async =>
+  String message, {
+  bool destructive = true,
+}) async =>
     await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
@@ -2122,6 +2267,12 @@ Future<bool> _confirm(
             child: const Text('Hủy'),
           ),
           FilledButton(
+            style: destructive
+                ? FilledButton.styleFrom(
+                    backgroundColor: AppColors.error,
+                    foregroundColor: Colors.white,
+                  )
+                : null,
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Xác nhận'),
           ),

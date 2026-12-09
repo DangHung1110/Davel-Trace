@@ -137,6 +137,8 @@ def prepare(trip, pois, cells, *, profile_provided=True, fetch_weather=True, nor
     requested_must, unresolved_must = [], []
     retired_warnings_merged: list[str] = []
     insisted_warnings: list[str] = []
+    profile_conflicts = {}
+    kept_overrides = []
     override = {(o or "").strip() for o in trip.get("must_visit_override") or []}
     override |= {name_to_id[o.lower()] for o in list(override) if o.lower() in name_to_id}
     drop_detail = {d["poi_id"]: d for d in profile_drops}
@@ -154,6 +156,16 @@ def prepare(trip, pois, cells, *, profile_provided=True, fetch_weather=True, nor
         elif pid not in requested_must:
             requested_must.append(pid)
         insisted = pid is not None and (pid in override or key in override)
+        if pid in dropped_ids:
+            can_override = (pid not in (trip.get("avoid") or [])
+                            and profile_filter.drop_reason(by_id[pid], profile,
+                                                           keep_preference=True) is None)
+            if by_id[pid].get("verified") and by_id[pid].get("status") != "excluded":
+                profile_conflicts[pid] = {
+                    **drop_detail[pid],
+                    "can_override": can_override,
+                }
+            insisted = insisted and can_override
         if pid is None:
             dropped_must.append((m, "khong co trong du lieu"))
         elif pid in dropped_ids and not insisted:
@@ -172,7 +184,10 @@ def prepare(trip, pois, cells, *, profile_provided=True, fetch_weather=True, nor
                 insisted_warnings.append(
                     f"giu '{by_id[pid].get('name') or pid}' theo yeu cau du khong hop template {tpl_name}")
             kept_must.append(pid)
+            if insisted:
+                kept_overrides.append(pid)
     trip["must_visit"] = kept_must
+    trip["must_visit_override"] = list(dict.fromkeys(kept_overrides))
     retired_warnings = [
         f"khong dua vao lich '{m}': {why}" for m, why in dropped_must] + retired_warnings_merged \
         + insisted_warnings
@@ -248,6 +263,7 @@ def prepare(trip, pois, cells, *, profile_provided=True, fetch_weather=True, nor
     return dict(trip=trip, profile=profile, by_id=by_id, pois=pois,
                 allowed_by_id=allowed_by_id, cells=cells, profile_drops=profile_drops,
                 tpl_name=tpl_name, retired_warnings=retired_warnings,
+                must_visit_conflicts=list(profile_conflicts.values()),
                 retrieval=retrieval, ctx=ctx, ranked=ranked, gps_report=gps_report,
                 # Final audit covers only the must-visits handed to the solver: places
                 # dropped by the profile/template, unknown or unverified ones are

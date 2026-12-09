@@ -79,6 +79,7 @@ class _GroupSuggestionsScreenState extends State<GroupSuggestionsScreen> {
       description:
           'Góp ý này sẽ không được tính khi nhóm trưởng lập lịch lần tới.',
       action: 'Xóa góp ý',
+      destructive: true,
     );
     if (!confirmed || !mounted) return;
     await _run(
@@ -89,6 +90,7 @@ class _GroupSuggestionsScreenState extends State<GroupSuggestionsScreen> {
   @override
   Widget build(BuildContext context) => GroupPolling(
     onRefresh: group.refresh,
+    hasFailure: () => group.failure != null,
     child: ListenableBuilder(
       listenable: group,
       builder: (context, _) {
@@ -101,7 +103,7 @@ class _GroupSuggestionsScreenState extends State<GroupSuggestionsScreen> {
                 IconButton(
                   tooltip: 'Dùng sở thích từ hồ sơ',
                   onPressed: _busy ? null : _import,
-                  icon: const Icon(Icons.person_add_alt_outlined),
+                  icon: const Icon(Icons.manage_accounts_outlined),
                 ),
             ],
           ),

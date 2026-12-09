@@ -62,6 +62,10 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
             child: const Text('Hủy'),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.error,
+              foregroundColor: Colors.white,
+            ),
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Xóa khoản chi'),
           ),

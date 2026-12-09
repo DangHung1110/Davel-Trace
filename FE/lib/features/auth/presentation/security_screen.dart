@@ -168,6 +168,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
       context,
       title: 'Xóa tài khoản?',
       action: 'Xóa tài khoản',
+      destructive: true,
       explanation: 'Bạn sẽ đăng xuất ngay. Có thể khôi phục trong 30 ngày.',
     );
     if (password != null && context.mounted) {
@@ -183,6 +184,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
     required String title,
     required String action,
     String? explanation,
+    bool destructive = false,
   }) {
     var password = '';
     return showDialog<String>(
@@ -216,6 +218,12 @@ class _SecurityScreenState extends State<SecurityScreen> {
             child: const Text('Hủy'),
           ),
           FilledButton(
+            style: destructive
+                ? FilledButton.styleFrom(
+                    backgroundColor: Theme.of(context).colorScheme.error,
+                    foregroundColor: Theme.of(context).colorScheme.onError,
+                  )
+                : null,
             onPressed: () {
               if (password.isNotEmpty) Navigator.pop(context, password);
             },

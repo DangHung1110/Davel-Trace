@@ -91,4 +91,73 @@ void main() {
     expect(calls, 2);
     expect(retriedAuthorization, 'Bearer renewed');
   });
+
+  for (final method in ['POST', 'PUT', 'PATCH', 'DELETE']) {
+    test(
+      '$method refreshes once after the auth guard rejects the write',
+      () async {
+        final requests = <http.Request>[];
+        var refreshed = 0;
+        final api =
+            ApiClient(
+                baseUrl: 'http://example.test',
+                client: MockClient((request) async {
+                  requests.add(request);
+                  return http.Response(
+                    '{"error":"AUTHENTICATION_REQUIRED"}',
+                    401,
+                  );
+                }),
+              )
+              ..accessToken = 'expired'
+              ..onUnauthorized = () async {
+                refreshed++;
+                return 'renewed';
+              };
+        const path = '/v1/trips/trip-1';
+        const body = {'title': 'Chuyến đi'};
+        await expectLater(switch (method) {
+          'POST' => api.post(path, body: body),
+          'PUT' => api.put(path, body: body),
+          'PATCH' => api.patch(path, body: body),
+          _ => api.delete(path),
+        }, throwsA(isA<ApiException>()));
+
+        expect(refreshed, 1);
+        expect(requests.map((request) => request.method), [method, method]);
+        expect(requests.map((request) => request.headers['Authorization']), [
+          'Bearer expired',
+          'Bearer renewed',
+        ]);
+        expect(requests.last.body, requests.first.body);
+      },
+    );
+  }
+
+  test(
+    'an ambiguous write rejection only retries with an idempotency key',
+    () async {
+      final requests = <http.Request>[];
+      final api =
+          ApiClient(
+              baseUrl: 'http://example.test',
+              client: MockClient((request) async {
+                requests.add(request);
+                return request.headers['Authorization'] == 'Bearer renewed'
+                    ? http.Response('{"ok":true}', 200)
+                    : http.Response('{"error":"INVALID_CREDENTIALS"}', 401);
+              }),
+            )
+            ..accessToken = 'expired'
+            ..onUnauthorized = () async => 'renewed';
+      const path = '/v1/trips/trip-1/planning-requests';
+      await expectLater(api.post(path), throwsA(isA<ApiException>()));
+      expect(requests, hasLength(1));
+      expect(await api.post(path, headers: {'idempotency-key': 'plan-key'}), {
+        'ok': true,
+      });
+      expect(requests, hasLength(3));
+      expect(requests.last.headers['idempotency-key'], 'plan-key');
+    },
+  );
 }

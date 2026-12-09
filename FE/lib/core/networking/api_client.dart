@@ -64,13 +64,14 @@ class ApiClient {
   }) async {
     final uri = Uri.parse('$_baseUrl$path').replace(queryParameters: query);
     final correlationId = CorrelationId.create();
+    final sentToken = accessToken;
     late http.Response response;
     try {
       final headers = {
         'Accept': 'application/json',
         'Content-Type': 'application/json',
         'X-Correlation-ID': correlationId,
-        if (accessToken != null) 'Authorization': 'Bearer $accessToken',
+        if (sentToken != null) 'Authorization': 'Bearer $sentToken',
         ...?extraHeaders,
       };
       response = switch (method) {
@@ -108,13 +109,30 @@ class ApiClient {
     } catch (_) {
       payload = null;
     }
+    final map = payload is Map<String, dynamic> ? payload : null;
+    final rawError = map?['error'];
+    final nested = rawError is Map<String, dynamic> ? rawError : null;
+    final code =
+        nested?['code'] as String? ?? (rawError is String ? rawError : null);
+    final hasIdempotencyKey =
+        _header(extraHeaders ?? const {}, 'Idempotency-Key')?.isNotEmpty ??
+        false;
+    final refresh = onUnauthorized;
     if (response.statusCode == 401 &&
         !retried &&
-        method == 'GET' &&
-        onUnauthorized != null &&
-        path != '/v1/auth/refresh') {
-      final replacement = await onUnauthorized!();
-      if (replacement != null) {
+        sentToken != null &&
+        sentToken == accessToken &&
+        _header(extraHeaders ?? const {}, 'Authorization') == null &&
+        refresh != null &&
+        !path.startsWith('/v1/auth/') &&
+        (method == 'GET' ||
+            code == 'AUTHENTICATION_REQUIRED' ||
+            hasIdempotencyKey)) {
+      // Authentication failures happen before the server handles the write.
+      // Other write failures need an idempotency key before replaying.
+      final replacement = await refresh();
+      if (replacement != null &&
+          (accessToken == sentToken || accessToken == replacement)) {
         accessToken = replacement;
         return _send(
           method,
@@ -127,13 +145,8 @@ class ApiClient {
       }
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      final map = payload is Map<String, dynamic> ? payload : null;
-      final nested = map?['error'] is Map<String, dynamic>
-          ? map!['error'] as Map<String, dynamic>
-          : null;
-      final flatCode = map?['error'] is String ? map!['error'] as String : null;
       throw ApiException(
-        nested?['code'] as String? ?? flatCode ?? 'HTTP_${response.statusCode}',
+        code ?? 'HTTP_${response.statusCode}',
         nested?['message'] as String? ??
             map?['message'] as String? ??
             'Yêu cầu không thành công.',

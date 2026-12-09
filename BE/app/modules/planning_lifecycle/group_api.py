@@ -84,6 +84,31 @@ def _overview(plan):
         overview["warnings"] = plan["warnings"]
     if plan.get("window"):
         overview["window"] = plan["window"]
+    if plan.get("activity_match"):
+        overview["activity_match"] = [
+            {"activity": item.get("activity"), "status": "outside_areas"}
+            for item in plan["activity_match"]
+            if item.get("status") == "outside_areas"
+        ]
+    if plan.get("must_visit_conflicts"):
+        overview["must_visit_conflicts"] = [
+            {key: item[key] for key in ("poi_id", "name", "can_override") if key in item}
+            for item in plan["must_visit_conflicts"]
+        ]
+    if plan.get("must_visit_override"):
+        overview["must_visit_override"] = plan["must_visit_override"]
+    # Synthetic origin identifiers can contain a private GPS fix.
+    transfer_segments = [
+        {
+            key: segment[key]
+            for key in ("day", "mode", "minutes", "km", "transfers")
+            if key in segment
+        }
+        for segment in plan.get("segments") or []
+        if segment.get("transfers")
+    ]
+    if transfer_segments:
+        overview["segments"] = transfer_segments
     return overview
 
 

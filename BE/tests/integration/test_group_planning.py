@@ -37,6 +37,17 @@ def _alternative(*poi_ids):
         },
         "total_cost": 150_000,
         "total_km": 2.5,
+        "segments": [
+            {
+                "from_id": "private-origin",
+                "to_id": poi_ids[0],
+                "mode": "boat",
+                "minutes": 20,
+                "transfers": [
+                    {"name": "Cano", "mode": "boat", "runs": "08:00-16:30"},
+                ],
+            }
+        ],
         "private_token": "never include planner evidence in shared view",
     }
 
@@ -130,6 +141,7 @@ def test_shared_round_covers_different_people_votes_and_leader_publishes(
     response = client.get(path, headers={"subject": "member"})
     assert response.status_code == 200
     assert "private_token" not in response.text
+    assert "private-origin" not in response.text
     plan = response.json()
     assert plan["active"] is None
     first, second = plan["round"]["alternatives"]
@@ -137,6 +149,7 @@ def test_shared_round_covers_different_people_votes_and_leader_publishes(
     assert second["priority_unmatched"] == ["museum"]
     assert "request" not in first
     assert first["activities"][0]["lat"] == 16.07
+    assert first["segments"][0]["transfers"][0]["runs"] == "08:00-16:30"
     vote_path = f"{path}/{newer['request_id']}/vote"
     for chosen in (first, first, second):
         assert (

@@ -104,27 +104,43 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
     if (mounted) await _refresh();
   });
 
-  Future<void> _guest() async {
+  Future<void> _guest() => _run(() async {
+    final form = GlobalKey<FormState>();
     String name = '';
     final selected = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
         title: const Text('Thêm người đi cùng'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'Dành cho người đi cùng không dùng app. Bạn có thể nhập góp ý và ghi khoản chia cho họ.',
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              key: const Key('group-guest-name'),
-              maxLength: 80,
-              decoration: const InputDecoration(labelText: 'Tên người đi cùng'),
-              onChanged: (value) => name = value.trim(),
-            ),
-          ],
+        content: Form(
+          key: form,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Dành cho người đi cùng không dùng app. Bạn có thể nhập góp ý và ghi khoản chia cho họ.',
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                key: const Key('group-guest-name'),
+                maxLength: 80,
+                textInputAction: TextInputAction.done,
+                autovalidateMode: AutovalidateMode.onUserInteraction,
+                decoration: const InputDecoration(
+                  labelText: 'Tên người đi cùng',
+                ),
+                validator: (value) => (value?.trim().isEmpty ?? true)
+                    ? 'Nhập tên người đi cùng.'
+                    : null,
+                onChanged: (value) => name = value.trim(),
+                onFieldSubmitted: (_) {
+                  if (form.currentState?.validate() ?? false) {
+                    Navigator.pop(context, name);
+                  }
+                },
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -133,7 +149,9 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
           ),
           FilledButton(
             onPressed: () {
-              if (name.isNotEmpty) Navigator.pop(context, name);
+              if (form.currentState?.validate() ?? false) {
+                Navigator.pop(context, name);
+              }
             },
             child: const Text('Thêm người'),
           ),
@@ -141,14 +159,12 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
       ),
     );
     if (selected == null || !mounted) return;
-    await _run(() async {
-      group.update(
-        await group.repository.post(group.tripId, '/guests', {
-          'display_name': selected,
-        }),
-      );
-    });
-  }
+    group.update(
+      await group.repository.post(group.tripId, '/guests', {
+        'display_name': selected,
+      }),
+    );
+  });
 
   Future<void> _remove(Json member) async {
     final id = textField(member, 'id');
@@ -160,6 +176,7 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
           ? 'Bạn sẽ mất quyền xem lịch và trò chuyện. Các khoản chia đã ghi vẫn được giữ.'
           : '${textField(member, 'display_name')} sẽ mất quyền tham gia. Các khoản chia đã ghi vẫn được giữ.',
       action: leaving ? 'Rời chuyến' : 'Ngừng quyền',
+      destructive: true,
     );
     if (!agreed || !mounted) return;
     await _run(() async {
@@ -179,6 +196,7 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
       title: 'Thu hồi lời mời?',
       description: 'Người đã nhận mã sẽ không thể dùng mã này để tham gia.',
       action: 'Thu hồi mã',
+      destructive: true,
     );
     if (!confirmed || !mounted) return;
     await _run(() async {
@@ -190,6 +208,7 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
   @override
   Widget build(BuildContext context) => GroupPolling(
     onRefresh: _refresh,
+    hasFailure: () => group.failure != null || _inviteFailure != null,
     child: ListenableBuilder(
       listenable: group,
       builder: (context, _) {
@@ -284,6 +303,11 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
                       Align(
                         alignment: Alignment.centerLeft,
                         child: TextButton(
+                          style: TextButton.styleFrom(
+                            foregroundColor: Theme.of(context)
+                                .colorScheme
+                                .error,
+                          ),
                           onPressed: _busy ? null : () => _remove(me),
                           child: const Text('Rời chuyến'),
                         ),

@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -18,39 +21,38 @@ class GroupExpensesScreen extends StatefulWidget {
 
 class _GroupExpensesScreenState extends State<GroupExpensesScreen> {
   GroupState get group => widget.group;
-  bool _busy = false;
+  final _busy = ValueNotifier(false);
 
-  Future<void> _edit({Json? existing, bool repayment = false}) async {
-    final response = await Navigator.of(context).push<Json>(
-      MaterialPageRoute(
-        builder: (_) => _GroupExpenseEditor(
-          group: group,
-          existing: existing,
-          repayment: repayment,
-        ),
-      ),
-    );
-    if (response != null && mounted) group.update(response);
+  @override
+  void initState() {
+    super.initState();
+    if (group.detail == null) unawaited(group.refresh());
   }
 
+  Future<void> _edit({Json? existing, bool repayment = false}) => _openEditor(
+    _GroupExpenseEditor(group: group, existing: existing, repayment: repayment),
+  );
+
   Future<void> _delete(Json item) async {
+    if (_busy.value) return;
     final contribution = item['kind'] == 'contribution';
     final fundExpense = item['source'] == 'fund';
-    final agreed = await confirmGroupAction(
-      context,
-      title: contribution
-          ? 'Hủy ghi nhận đóng quỹ?'
-          : item['kind'] == 'settlement'
-          ? 'Bỏ ghi nhận hoàn tiền?'
-          : 'Xóa khoản chi?',
-      description: contribution || fundExpense
-          ? 'Số dư quỹ và lịch sử giao dịch sẽ được cập nhật.'
-          : 'Số tiền cần hoàn giữa các thành viên sẽ được tính lại.',
-      action: 'Xác nhận xóa',
-    );
-    if (!agreed || !mounted || _busy) return;
-    setState(() => _busy = true);
+    _busy.value = true;
     try {
+      final agreed = await confirmGroupAction(
+        context,
+        title: contribution
+            ? 'Hủy ghi nhận đóng quỹ?'
+            : item['kind'] == 'settlement'
+            ? 'Bỏ ghi nhận hoàn tiền?'
+            : 'Xóa khoản chi?',
+        description: contribution || fundExpense
+            ? 'Số dư quỹ và lịch sử giao dịch sẽ được cập nhật.'
+            : 'Số tiền cần hoàn giữa các thành viên sẽ được tính lại.',
+        action: 'Xác nhận xóa',
+        destructive: true,
+      );
+      if (!agreed || !mounted) return;
       group.update(
         await group.repository.delete(group.tripId, '/expenses/${item['id']}'),
       );
@@ -60,7 +62,7 @@ class _GroupExpensesScreenState extends State<GroupExpensesScreen> {
             .showSnackBar(SnackBar(content: Text(groupError(error))));
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) _busy.value = false;
     }
   }
 
@@ -72,11 +74,19 @@ class _GroupExpensesScreenState extends State<GroupExpensesScreen> {
     );
   }
 
-  Future<void> _contribute() async {
-    final response = await Navigator.of(context).push<Json>(
-      MaterialPageRoute(builder: (_) => GroupContributionEditor(group: group)),
-    );
-    if (response != null && mounted) group.update(response);
+  Future<void> _contribute([Json? existing]) =>
+      _openEditor(GroupContributionEditor(group: group, existing: existing));
+
+  Future<void> _openEditor(Widget editor) async {
+    if (_busy.value) return;
+    _busy.value = true;
+    try {
+      final response = await Navigator.of(context)
+          .push<Json>(MaterialPageRoute(builder: (_) => editor));
+      if (response != null && mounted) group.update(response);
+    } finally {
+      if (mounted) _busy.value = false;
+    }
   }
 
   void _viewContributions() {
@@ -84,7 +94,9 @@ class _GroupExpensesScreenState extends State<GroupExpensesScreen> {
       MaterialPageRoute<void>(
         builder: (_) => GroupContributionsScreen(
           group: group,
+          busy: _busy,
           onDetails: _history,
+          onEdit: _contribute,
           onRemove: _delete,
         ),
       ),
@@ -98,7 +110,7 @@ class _GroupExpensesScreenState extends State<GroupExpensesScreen> {
     final payer = group.name(textField(item, 'payer_id'));
     final attendees = item['member_ids'] as List? ?? const [];
     final note = textField(item, 'note');
-    final canChange = group.canEdit && item['author_id'] == group.memberId;
+    final canChange = group.canEditExpense(item);
     final description = repayment && attendees.isNotEmpty
         ? '$payer hoàn cho ${group.name(attendees.first.toString())}'
         : fromFund
@@ -126,7 +138,7 @@ class _GroupExpensesScreenState extends State<GroupExpensesScreen> {
           trailing: canChange
               ? PopupMenuButton<String>(
                   tooltip: 'Tùy chọn khoản chi',
-                  enabled: !_busy,
+                  enabled: !_busy.value,
                   onSelected: (action) async {
                     if (action == 'edit') {
                       await _edit(existing: item);
@@ -153,10 +165,17 @@ class _GroupExpensesScreenState extends State<GroupExpensesScreen> {
   }
 
   @override
+  void dispose() {
+    _busy.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => GroupPolling(
     onRefresh: group.refresh,
+    hasFailure: () => group.failure != null,
     child: ListenableBuilder(
-      listenable: group,
+      listenable: Listenable.merge([group, _busy]),
       builder: (context, _) {
         final detail = group.detail ?? {};
         final entries = jsonObjects(detail['expenses']);
@@ -171,123 +190,140 @@ class _GroupExpensesScreenState extends State<GroupExpensesScreen> {
         final spent = integerField(detail, 'spent_vnd');
         final budget = integerField(detail, 'budget_vnd');
         return Scaffold(
-          appBar: AppBar(
-            title: const Text('Chi tiêu chung'),
-            actions: [
-              if (group.canEdit &&
-                  balance.values.any((value) => value is num && value != 0))
-                PopupMenuButton<String>(
-                  tooltip: 'Tùy chọn chi tiêu chung',
-                  onSelected: (_) => _edit(repayment: true),
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(
-                      value: 'settlement',
-                      child: Text('Ghi đã hoàn tiền'),
-                    ),
-                  ],
-                ),
-            ],
-          ),
+          appBar: AppBar(title: const Text('Chi tiêu chung')),
           body: SafeArea(
             bottom: false,
-            child: RefreshIndicator(
-              onRefresh: group.refresh,
-              child: CustomScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                slivers: [
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-                    sliver: SliverToBoxAdapter(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (group.failure case String failure)
-                            GroupProblem(
-                              message: failure,
-                              onRetry: group.refresh,
-                            ),
-                          if (group.detail != null) ...[
-                            GroupFundSummary(
-                              fund: fund,
-                              onView: _viewContributions,
-                            ),
-                            const SizedBox(height: 14),
-                            Wrap(
-                              spacing: 16,
-                              runSpacing: 4,
+            child: group.detail == null && group.failure == null
+                ? const Center(child: CircularProgressIndicator())
+                : RefreshIndicator(
+                    onRefresh: group.refresh,
+                    child: CustomScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      slivers: [
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+                          sliver: SliverToBoxAdapter(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text('Cả nhóm đã chi ${moneyVnd(spent)}'),
-                                if (budget > 0)
-                                  Text('Ngân sách ${moneyVnd(budget)}'),
+                                if (group.failure case String failure)
+                                  GroupProblem(
+                                    message: failure,
+                                    onRetry: group.refresh,
+                                  ),
+                                if (group.detail != null) ...[
+                                  GroupFundSummary(
+                                    fund: fund,
+                                    onView: _viewContributions,
+                                  ),
+                                  const SizedBox(height: 14),
+                                  Wrap(
+                                    spacing: 16,
+                                    runSpacing: 4,
+                                    children: [
+                                      Text('Cả nhóm đã chi ${moneyVnd(spent)}'),
+                                      if (budget > 0)
+                                        Text('Ngân sách ${moneyVnd(budget)}'),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 20),
+                                  Text(
+                                    'Khoản chi từ quỹ',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleLarge,
+                                  ),
+                                  const SizedBox(height: 6),
+                                  if (fundExpenses.isEmpty)
+                                    const Text('Chưa có khoản chi từ quỹ.'),
+                                ],
                               ],
                             ),
-                            const SizedBox(height: 20),
-                            Text(
-                              'Khoản chi từ quỹ',
-                              style: Theme.of(context).textTheme.titleLarge,
-                            ),
-                            const SizedBox(height: 6),
-                            if (fundExpenses.isEmpty)
-                              const Text('Chưa có khoản chi từ quỹ.'),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-                  SliverPadding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    sliver: SliverList.builder(
-                      itemCount: fundExpenses.length,
-                      itemBuilder: (_, index) =>
-                          _expenseTile(fundExpenses[index]),
-                    ),
-                  ),
-                  if (group.detail != null)
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(20, 20, 20, 6),
-                      sliver: SliverToBoxAdapter(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Ứng trước và hoàn tiền',
-                              style: Theme.of(context).textTheme.titleLarge,
-                            ),
-                            const SizedBox(height: 6),
-                            if (balance.values.every((value) => value == 0))
-                              const Text('Không còn khoản ứng trước phải hoàn.')
-                            else
-                              for (final person in group.allMembers.where(
-                                (person) =>
-                                    integerField(
-                                      balance,
-                                      textField(person, 'id'),
-                                    ) !=
-                                    0,
-                              ))
-                                _BalanceRow(
-                                  group: group,
-                                  person: person,
-                                  amount: integerField(
-                                    balance,
-                                    textField(person, 'id'),
-                                  ),
-                                ),
-                          ],
+                          ),
                         ),
-                      ),
-                    ),
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-                    sliver: SliverList.builder(
-                      itemCount: personalEntries.length,
-                      itemBuilder: (_, index) =>
-                          _expenseTile(personalEntries[index]),
+                        SliverPadding(
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          sliver: SliverList.builder(
+                            itemCount: fundExpenses.length,
+                            itemBuilder: (_, index) =>
+                                _expenseTile(fundExpenses[index]),
+                          ),
+                        ),
+                        if (group.detail != null)
+                          SliverPadding(
+                            padding: const EdgeInsets.fromLTRB(20, 20, 20, 6),
+                            sliver: SliverToBoxAdapter(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Ứng trước và hoàn tiền',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleLarge,
+                                  ),
+                                  const SizedBox(height: 6),
+                                  if (group.canEdit &&
+                                      (group.isLeader ||
+                                          integerField(
+                                                balance,
+                                                group.memberId,
+                                              ) !=
+                                              0) &&
+                                      balance.values.any(
+                                        (value) => value is num && value < 0,
+                                      ) &&
+                                      balance.values.any(
+                                        (value) => value is num && value > 0,
+                                      ))
+                                    OutlinedButton.icon(
+                                      key: const Key('record-group-settlement'),
+                                      onPressed: _busy.value
+                                          ? null
+                                          : () => _edit(repayment: true),
+                                      icon: const Icon(
+                                        Icons.currency_exchange_outlined,
+                                      ),
+                                      label: const Text('Ghi đã hoàn tiền'),
+                                    ),
+                                  if (balance.values.every(
+                                    (value) => value == 0,
+                                  ))
+                                    const Text(
+                                      'Không còn khoản ứng trước phải hoàn.',
+                                    )
+                                  else
+                                    for (final person in group.allMembers.where(
+                                      (person) =>
+                                          integerField(
+                                            balance,
+                                            textField(person, 'id'),
+                                          ) !=
+                                          0,
+                                    ))
+                                      _BalanceRow(
+                                        group: group,
+                                        person: person,
+                                        amount: integerField(
+                                          balance,
+                                          textField(person, 'id'),
+                                        ),
+                                      ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                          sliver: SliverList.builder(
+                            itemCount: personalEntries.length,
+                            itemBuilder: (_, index) =>
+                                _expenseTile(personalEntries[index]),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
-              ),
-            ),
           ),
           bottomNavigationBar: !group.canEdit
               ? null
@@ -295,14 +331,13 @@ class _GroupExpensesScreenState extends State<GroupExpensesScreen> {
                   children: [
                     FilledButton.icon(
                       key: const Key('add-group-expense'),
-                      onPressed: _busy ? null : () => _edit(),
+                      onPressed: _busy.value ? null : () => _edit(),
                       icon: const Icon(Icons.add),
                       label: const Text('Ghi khoản chi'),
                     ),
-                    const SizedBox(height: 8),
                     OutlinedButton.icon(
                       key: const Key('add-group-contribution'),
-                      onPressed: _busy ? null : _contribute,
+                      onPressed: _busy.value ? null : _contribute,
                       icon: const Icon(Icons.savings_outlined),
                       label: const Text('Đóng quỹ'),
                     ),
@@ -361,7 +396,8 @@ class _GroupExpenseEditor extends StatefulWidget {
 class _GroupExpenseEditorState extends State<_GroupExpenseEditor> {
   GroupState get group => widget.group;
   final _form = GlobalKey<FormState>();
-  final _requestId = CorrelationId.create();
+  String _requestId = CorrelationId.create();
+  String? _lastSubmission;
   late final _label = TextEditingController(
     text: widget.repayment
         ? 'Hoàn tiền'
@@ -388,8 +424,9 @@ class _GroupExpenseEditorState extends State<_GroupExpenseEditor> {
           ) ??
           group.members.map((person) => textField(person, 'id'))),
   };
-  late String _payer =
-      (widget.existing?['payer_id'] as String?) ?? group.memberId;
+  late String? _payer = widget.repayment
+      ? (_debtors.firstOrNull?['id'] as String?)
+      : (widget.existing?['payer_id'] as String?) ?? group.memberId;
   String? _recipient;
   String? _failure;
   bool _busy = false;
@@ -399,6 +436,16 @@ class _GroupExpenseEditorState extends State<_GroupExpenseEditor> {
       (widget.existing?['source'] == 'fund'
           ? integerField(widget.existing!, 'amount_vnd')
           : 0);
+
+  List<Json> get _debtors => _eligible
+      .where(
+        (person) =>
+            integerField(_balance, textField(person, 'id')) < 0 &&
+            (group.isLeader ||
+                person['id'] == group.memberId ||
+                integerField(_balance, group.memberId) > 0),
+      )
+      .toList();
 
   List<Json> get _eligible => widget.repayment
       ? group.allMembers
@@ -417,9 +464,10 @@ class _GroupExpenseEditorState extends State<_GroupExpenseEditor> {
 
   Future<void> _submit() async {
     if (_busy || !(_form.currentState?.validate() ?? false)) return;
-    if ((!_fromFund && _payer.isEmpty) ||
+    final payer = _payer;
+    if ((!_fromFund && (payer == null || payer.isEmpty)) ||
         (!widget.repayment && _included.isEmpty) ||
-        (widget.repayment && (_recipient == null || _payer == _recipient))) {
+        (widget.repayment && (_recipient == null || payer == _recipient))) {
       setState(
         () => _failure = widget.repayment
             ? 'Chọn người hoàn và người nhận.'
@@ -427,44 +475,51 @@ class _GroupExpenseEditorState extends State<_GroupExpenseEditor> {
       );
       return;
     }
-    if (widget.repayment) {
-      final accepted = await confirmGroupAction(
-        context,
-        title: 'Ghi nhận đã hoàn tiền?',
-        description:
-            '${group.name(_payer)} đã gửi ${moneyVnd(int.parse(_amount.text))} cho ${group.name(_recipient!)}.',
-        action: 'Ghi đã hoàn',
-      );
-      if (!accepted || !mounted) return;
-    }
     setState(() {
       _busy = true;
       _failure = null;
     });
+    final amount = int.parse(_amount.text);
     final body = {
       'kind': widget.repayment ? 'settlement' : 'expense',
       'label': _label.text.trim(),
-      'payer_id': _fromFund ? group.memberId : _payer,
-      'member_ids': widget.repayment ? [_recipient!] : _included.toList(),
-      'amount_vnd': int.parse(_amount.text),
+      'payer_id': _fromFund ? group.memberId : payer!,
+      'member_ids': widget.repayment
+          ? [_recipient!]
+          : (_included.toList()..sort()),
+      'amount_vnd': amount,
       if (_fromFund) 'source': 'fund',
       if (!widget.repayment) 'note': _note.text.trim(),
       if (widget.existing?['version'] != null)
         'version': widget.existing!['version'],
     };
     try {
+      if (widget.repayment) {
+        final accepted = await confirmGroupAction(
+          context,
+          title: 'Ghi nhận đã hoàn tiền?',
+          description:
+              '${group.name(payer!)} đã gửi ${moneyVnd(amount)} cho ${group.name(_recipient!)}.',
+          action: 'Ghi đã hoàn',
+        );
+        if (!accepted || !mounted) return;
+      }
       final id = widget.existing?['id'];
+      final submission = jsonEncode(body);
+      if (_lastSubmission != null && submission != _lastSubmission) {
+        _requestId = CorrelationId.create();
+      }
+      _lastSubmission = submission;
       final detail = id == null
           ? await group.repository.createExpense(group.tripId, body, _requestId)
           : await group.repository.patch(group.tripId, '/expenses/$id', body);
       if (mounted) Navigator.pop(context, detail);
     } catch (error) {
       if (mounted) {
-        setState(() {
-          _busy = false;
-          _failure = groupError(error);
-        });
+        setState(() => _failure = groupError(error));
       }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -478,18 +533,15 @@ class _GroupExpenseEditorState extends State<_GroupExpenseEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final payers = _eligible
-        .where(
-          (member) =>
-              !widget.repayment ||
-              integerField(_balance, textField(member, 'id')) < 0,
-        )
-        .toList();
+    final payers = widget.repayment ? _debtors : _eligible;
     final recipients = _eligible
         .where(
           (member) =>
               member['id'] != _payer &&
-              integerField(_balance, textField(member, 'id')) > 0,
+              integerField(_balance, textField(member, 'id')) > 0 &&
+              (group.isLeader ||
+                  _payer == group.memberId ||
+                  member['id'] == group.memberId),
         )
         .toList();
     final title = widget.repayment
@@ -584,6 +636,7 @@ class _GroupExpenseEditorState extends State<_GroupExpenseEditor> {
                   )
                 else
                   DropdownButtonFormField<String>(
+                    key: const Key('group-expense-payer'),
                     initialValue: payers.any((person) => person['id'] == _payer)
                         ? _payer
                         : null,
@@ -608,7 +661,12 @@ class _GroupExpenseEditorState extends State<_GroupExpenseEditor> {
                     onChanged: _busy
                         ? null
                         : (value) {
-                            if (value != null) setState(() => _payer = value);
+                            if (value != null) {
+                              setState(() {
+                                if (_payer != value) _recipient = null;
+                                _payer = value;
+                              });
+                            }
                           },
                   ),
                 if (!widget.repayment) ...[
@@ -629,6 +687,7 @@ class _GroupExpenseEditorState extends State<_GroupExpenseEditor> {
                 const SizedBox(height: 16),
                 if (widget.repayment)
                   DropdownButtonFormField<String>(
+                    key: ValueKey('group-settlement-recipient-$_payer'),
                     initialValue: _recipient,
                     isExpanded: true,
                     decoration: const InputDecoration(labelText: 'Người nhận'),
@@ -772,7 +831,12 @@ class _GroupExpenseDetailsState extends State<_GroupExpenseDetails> {
                 if (snapshot.hasError) {
                   return GroupProblem(
                     message: groupError(snapshot.error!),
-                    onRetry: () => setState(() => _history = _load()),
+                    onRetry: () {
+                      final history = _load();
+                      setState(() {
+                        _history = history;
+                      });
+                    },
                   );
                 }
                 final entries = jsonObjects(snapshot.data?['items']);

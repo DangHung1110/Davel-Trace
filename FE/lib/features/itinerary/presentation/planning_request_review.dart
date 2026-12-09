@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../management/management.dart';
-import '../../planning/domain/models.dart';
+import '../../planning/planning.dart';
 
 /// Editable confirmation; place IDs remain data, never text the traveler must enter.
 class PlanningRequestReview extends StatefulWidget {
@@ -36,6 +36,7 @@ class _PlanningRequestReviewState extends State<PlanningRequestReview> {
   };
   late final Map<String, TextEditingController> _fields;
   late final Map<String, List<String>> _places;
+  late final Set<String> _areas;
   final _names = <String, Future<PoiItem?>>{};
   final _choices = <int, String>{};
   final _removedResolutions = <int>{};
@@ -64,6 +65,11 @@ class _PlanningRequestReviewState extends State<PlanningRequestReview> {
   @override
   void initState() {
     super.initState();
+    final areas = widget.values['areas'];
+    _areas = {
+      if (areas is List)
+        ...areas.whereType<String>().where(planningAreaLabels.containsKey),
+    };
     _fields = {
       for (final key in _labels.keys)
         key: TextEditingController(
@@ -150,6 +156,7 @@ class _PlanningRequestReviewState extends State<PlanningRequestReview> {
     }
     final result = <String, dynamic>{
       ...widget.values,
+      if (widget.values.containsKey('areas')) 'areas': _areas.toList(),
       for (final entry in places.entries)
         entry.key: entry.value.toSet().toList(),
     };
@@ -314,6 +321,33 @@ class _PlanningRequestReviewState extends State<PlanningRequestReview> {
               validator: (value) => _validate(entry.key, value),
             ),
             const SizedBox(height: 12),
+          ],
+          if (widget.values.containsKey('areas')) ...[
+            Text(
+              'Khu vực muốn đi',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            if (_areas.isEmpty)
+              Text(
+                widget.trip?.areas.isNotEmpty == true
+                    ? 'Sẽ dùng khu vực đã lưu trong chuyến.'
+                    : 'Không giới hạn khu vực.',
+              ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final area in _areas)
+                  InputChip(
+                    key: Key('review-area-$area'),
+                    label: Text(planningAreaLabels[area]!),
+                    deleteButtonTooltipMessage:
+                        'Bỏ ${planningAreaLabels[area]}',
+                    onDeleted: () => setState(() => _areas.remove(area)),
+                  ),
+              ],
+            ),
           ],
           for (final entry in _places.entries) ...[
             const SizedBox(height: 12),

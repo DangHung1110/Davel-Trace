@@ -23,6 +23,14 @@ class _CountingManagement extends FakeManagementRepository {
   }
 }
 
+class _PendingPoiSearch extends FakeManagementRepository {
+  final pendingSearch = Completer<List<PoiItem>>();
+
+  @override
+  Future<List<PoiItem>> searchPois(String query, {String? category}) =>
+      pendingSearch.future;
+}
+
 class _Planning implements PlanningRepository, ItineraryLifecycleRepository {
   Completer<PlanningResult>? pending;
   int accepts = 0;
@@ -67,6 +75,8 @@ class _Planning implements PlanningRepository, ItineraryLifecycleRepository {
     List<String> skippedActivityIds = const [],
     String? currentPoiId,
     String? remainingFrom,
+    Map<String, double>? currentLocation,
+    Map<String, dynamic> changedConstraints = const {},
     bool includeCurrentStop = false,
   }) => requestPlan({});
 }
@@ -84,6 +94,45 @@ const _tripB = {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test('pending search can finish after app state is disposed', () async {
+    final repository = _PendingPoiSearch();
+    final state = AppState(repository);
+    final search = state.searchPois('Cầu Rồng');
+    state.dispose();
+    repository.pendingSearch.complete([]);
+    expect(await search, isEmpty);
+  });
+
+  test('replan forwards the one-shot fix and changed constraints', () async {
+    late Map<String, dynamic> payload;
+    final client = MockClient((request) async {
+      expect(request.url.path, '/v1/trips/trip-1/replans');
+      expect(request.headers['Idempotency-Key'], 'replan-1');
+      payload = jsonDecode(request.body) as Map<String, dynamic>;
+      return http.Response('{"alternatives":[]}', 200);
+    });
+    final planning = HttpPlanningRepository(
+      ApiClient(client: client, baseUrl: 'http://example.test'),
+    );
+    const fix = {'lat': 16.05, 'lon': 108.2, 'accuracy_m': 5.0};
+    await planning.replan(
+      'trip-1',
+      'version-1',
+      'replan-1',
+      remainingFrom: '2026-10-18T10:30:00+07:00',
+      currentLocation: fix,
+      changedConstraints: {
+        'must_visit_override': ['bridge'],
+      },
+    );
+
+    expect(payload['remaining_from'], '2026-10-18T10:30:00+07:00');
+    expect(payload['current_location'], fix);
+    expect(payload['changed_constraints'], {
+      'must_visit_override': ['bridge'],
+    });
+  });
 
   test(
     'planning publishes the response without a diagnostic API request',
