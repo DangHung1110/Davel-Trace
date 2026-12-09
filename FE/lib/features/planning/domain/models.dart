@@ -1,3 +1,5 @@
+import '../../management/domain/models.dart';
+
 enum DemoSource { seeded, live, stale }
 
 class PlanAlternative {
@@ -12,6 +14,15 @@ class PlanAlternative {
     required this.totalKm,
     required this.totalMinutes,
     this.shortageReason,
+    this.accessFees = const [],
+    this.segments = const [],
+    this.transfers = const [],
+    this.warnings = const [],
+    this.activityMatches = const [],
+    this.mustVisitConflicts = const [],
+    this.mustVisitOverride = const [],
+    this.window = const {},
+    this.gpsOrigin = const {},
   });
 
   final String id;
@@ -24,6 +35,38 @@ class PlanAlternative {
   final double totalKm;
   final int totalMinutes;
   final String? shortageReason;
+  final List<Map<String, dynamic>> accessFees;
+  final List<Map<String, dynamic>> segments;
+  final List<Map<String, dynamic>> transfers;
+  final List<String> warnings;
+  final List<Map<String, dynamic>> activityMatches;
+  final List<Map<String, dynamic>> mustVisitConflicts;
+  final List<String> mustVisitOverride;
+  final Map<String, dynamic> window;
+  final Map<String, dynamic> gpsOrigin;
+
+  PlanAlternative copyWith({List<Map<String, dynamic>>? activities}) =>
+      PlanAlternative(
+        id: id,
+        profile: profile,
+        activities: activities ?? this.activities,
+        rank: rank,
+        gatePassed: gatePassed,
+        dataVersion: dataVersion,
+        totalCost: totalCost,
+        totalKm: totalKm,
+        totalMinutes: totalMinutes,
+        shortageReason: shortageReason,
+        accessFees: accessFees,
+        segments: segments,
+        transfers: transfers,
+        warnings: warnings,
+        activityMatches: activityMatches,
+        mustVisitConflicts: mustVisitConflicts,
+        mustVisitOverride: mustVisitOverride,
+        window: window,
+        gpsOrigin: gpsOrigin,
+      );
 
   factory PlanAlternative.fromJson(
     Map<String, dynamic> json, {
@@ -36,28 +79,41 @@ class PlanAlternative {
         ? json['gate'] as Map
         : plan['gate'] as Map?;
     return PlanAlternative(
-      id: json['alternative_id'] as String? ?? plan['itinerary_id'] as String,
+      id:
+          (json['alternative_id'] ?? json['id'] ?? plan['itinerary_id'])
+              ?.toString() ??
+          '',
       profile:
           json['profile'] as String? ??
           plan['profile'] as String? ??
           'balanced',
-      activities: (plan['activities'] as List? ?? const [])
-          .map((item) => Map<String, dynamic>.from(item as Map))
-          .toList(),
+      activities: _planningRows(plan['activities']),
       rank:
           json['deterministic_rank'] as int? ??
           plan['deterministic_rank'] as int? ??
           plan['diverse_rank'] as int? ??
+          json['rank'] as int? ??
           1,
       gatePassed: gate?['passed'] as bool? ?? true,
       dataVersion:
           json['data_version'] as String? ??
           plan['data_version'] as String? ??
           'unknown',
-      totalCost: (plan['total_cost'] as num?)?.round() ?? 0,
+      totalCost:
+          ((plan['total_cost'] ?? plan['total_cost_vnd']) as num?)?.round() ??
+          0,
       totalKm: (plan['total_km'] as num?)?.toDouble() ?? 0,
       totalMinutes: (plan['total_min'] as num?)?.round() ?? 0,
       shortageReason: shortageReason,
+      accessFees: _planningRows(plan['access_fees']),
+      segments: _planningRows(plan['segments']),
+      transfers: _planningRows(plan['transfers']),
+      warnings: _planningStrings(plan['warnings']),
+      activityMatches: _planningRows(plan['activity_match']),
+      mustVisitConflicts: _planningRows(plan['must_visit_conflicts']),
+      mustVisitOverride: _planningStrings(plan['must_visit_override']),
+      window: _planningMap(plan['window']),
+      gpsOrigin: _planningMap(plan['gps_origin']),
     );
   }
 
@@ -130,6 +186,25 @@ class PlanAlternative {
     ),
   ];
 }
+
+Map<String, dynamic> _planningMap(Object? value) =>
+    value is Map ? Map<String, dynamic>.from(value) : const {};
+
+List<Map<String, dynamic>> _planningRows(Object? value) => value is List
+    ? value.whereType<Map>().map(_planningMap).toList()
+    : const [];
+
+List<String> _planningStrings(Object? value) =>
+    value is List ? value.whereType<String>().toList() : const [];
+
+const planningAreaLabels = {
+  'trung_tam': 'Trung tâm Đà Nẵng',
+  'son_tra_my_khe': 'Sơn Trà – Mỹ Khê',
+  'ngu_hanh_son': 'Ngũ Hành Sơn',
+  'hoi_an': 'Hội An',
+  'hai_van_lien_chieu': 'Hải Vân – Liên Chiểu',
+  'ba_na_tay': 'Bà Nà và phía Tây',
+};
 
 class PlanningResult {
   const PlanningResult({
@@ -209,16 +284,18 @@ class SavedItineraryPlan {
   final DateTime? date;
 
   factory SavedItineraryPlan.fromJson(Map<String, dynamic> json) {
+    final plan = PlanAlternative.fromJson({
+      ...json,
+      'alternative_id': json['version_id'],
+    });
     final request = json['request'] as Map?;
     final trip = request?['trip'] as Map?;
-    final date = trip?['start_date'] as String?;
+    final date =
+        plan.window['date']?.toString() ?? trip?['start_date'] as String?;
     return SavedItineraryPlan(
       versionId: json['version_id'] as String,
       tripId: json['trip_id'] as String,
-      plan: PlanAlternative.fromJson({
-        ...json,
-        'alternative_id': json['version_id'],
-      }),
+      plan: plan,
       date: date == null ? null : DateTime.tryParse(date),
     );
   }
@@ -252,7 +329,7 @@ class PlaceNameCandidate {
       );
 
   String get description => [
-    if (type.isNotEmpty) type,
+    if (type.isNotEmpty) poiTypeLabel(type),
     if (address.isNotEmpty) address,
     if (address.isEmpty && latitude != null && longitude != null)
       '${latitude!.toStringAsFixed(5)}, ${longitude!.toStringAsFixed(5)}',

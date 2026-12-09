@@ -266,11 +266,11 @@ class _PlaceMarker extends StatelessWidget {
       color: color,
       shape: BoxShape.circle,
       border: Border.all(color: Colors.white, width: 3),
-      boxShadow: const [
+      boxShadow: [
         BoxShadow(
-          color: Color(0x33173C35),
+          color: AppColors.ink.withValues(alpha: 0.20),
           blurRadius: 8,
-          offset: Offset(0, 3),
+          offset: const Offset(0, 3),
         ),
       ],
     ),
@@ -306,10 +306,12 @@ class _CarMarker extends StatelessWidget {
   const _CarMarker();
   @override
   Widget build(BuildContext context) => Container(
-    decoration: const BoxDecoration(
+    decoration: BoxDecoration(
       color: AppColors.accent,
       shape: BoxShape.circle,
-      boxShadow: [BoxShadow(color: Color(0x441E2926), blurRadius: 8)],
+      boxShadow: [
+        BoxShadow(color: AppColors.ink.withValues(alpha: 0.27), blurRadius: 8),
+      ],
     ),
     child: const Icon(
       Icons.directions_car_filled_rounded,

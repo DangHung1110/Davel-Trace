@@ -1,0 +1,403 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../../../core/errors/api_exception.dart';
+import '../../../theme/app_theme.dart';
+import '../../management/domain/models.dart';
+import '../data/group_repository.dart';
+
+String groupError(Object error) => switch (error) {
+  ApiException(statusCode: 404) => 'Chuyến đi hoặc mục này không còn khả dụng.',
+  ApiException(statusCode: 403, :final message) =>
+    message.trim().isEmpty
+        ? 'Bạn không có quyền thực hiện thao tác này.'
+        : message,
+  ApiException(statusCode: 422, :final message) => _validationError(message),
+  ApiException(statusCode: 500, :final message) =>
+    message.trim().isEmpty || message.trim().toLowerCase() == 'loi noi bo'
+        ? 'Hệ thống gặp sự cố. Hãy thử lại sau.'
+        : message,
+  ApiException(:final message) => message,
+  _ => 'Không thể kết nối. Hãy thử lại.',
+};
+
+String _validationError(String message) {
+  final trimmed = message.trim();
+  if (trimmed.isEmpty ||
+      trimmed.toLowerCase().startsWith('du lieu khong hop le')) {
+    return 'Kiểm tra lại thông tin rồi thử lại.';
+  }
+  return trimmed;
+}
+
+String groupDate(String value) {
+  final date = DateTime.tryParse(value);
+  return date == null ? value : '${date.day}/${date.month}/${date.year}';
+}
+
+String groupDateRange(Json item) {
+  final first = groupDate(textField(item, 'start_date'));
+  final last = groupDate(textField(item, 'end_date'));
+  return first == last || last.isEmpty ? first : '$first – $last';
+}
+
+String groupClock(String value) {
+  final match = RegExp(r'(\d{2}:\d{2})').firstMatch(value);
+  return match?.group(0) ?? value;
+}
+
+String groupRole(Json item) => switch (item['role']) {
+  'leader' || 'owner' => 'Nhóm trưởng',
+  'guest' => 'Khách đi cùng',
+  _ => item['is_guest'] == true ? 'Khách đi cùng' : 'Thành viên',
+};
+
+class GroupState extends ChangeNotifier {
+  GroupState(this.repository, this.tripId, [Json? initial]) : detail = initial;
+
+  final GroupRepository repository;
+  final String tripId;
+  Json? detail;
+  String? failure;
+  bool _loading = false;
+  bool _disposed = false;
+  int _revision = 0;
+
+  List<Json> get allMembers => jsonObjects(detail?['members']);
+  List<Json> get members =>
+      allMembers.where((person) => person['active'] != false).toList();
+  String get memberId => detail?['member_id']?.toString() ?? '';
+  bool get isLeader => const {'owner', 'leader'}.contains(detail?['role']);
+  bool get canEdit => detail != null && detail?['read_only'] != true;
+
+  bool canEditExpense(Json entry) =>
+      canEdit &&
+      (entry['author_id'] == memberId ||
+          isLeader &&
+              !members.any((person) => person['id'] == entry['author_id']));
+
+  String name(String id) =>
+      allMembers
+          .where((person) => person['id'] == id)
+          .map((person) => textField(person, 'display_name'))
+          .firstOrNull ??
+      'Thành viên';
+
+  Future<void> refresh() async {
+    if (_loading || _disposed) return;
+    _loading = true;
+    final revision = _revision;
+    try {
+      final result = await repository.get(tripId);
+      if (!_disposed && revision == _revision) {
+        detail = result;
+        failure = null;
+      }
+    } catch (error) {
+      if (!_disposed && revision == _revision) {
+        // If membership is revoked, remove previously shown private trip data.
+        if (error is ApiException &&
+            {401, 403, 404}.contains(error.statusCode)) {
+          detail = null;
+        }
+        failure = groupError(error);
+      }
+    } finally {
+      _loading = false;
+      if (!_disposed && revision == _revision) notifyListeners();
+    }
+  }
+
+  void update(Json response) {
+    if (_disposed || response['trip_id'] == null) return;
+    _revision++;
+    detail = response;
+    failure = null;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+}
+
+class GroupPolling extends StatefulWidget {
+  const GroupPolling({
+    super.key,
+    required this.onRefresh,
+    this.hasFailure,
+    required this.child,
+  });
+
+  final Future<void> Function() onRefresh;
+  final bool Function()? hasFailure;
+  final Widget child;
+
+  @override
+  State<GroupPolling> createState() => _GroupPollingState();
+}
+
+class _GroupPollingState extends State<GroupPolling>
+    with WidgetsBindingObserver {
+  Timer? _timer;
+  bool _refreshing = false;
+  bool _foreground = true;
+  int _failures = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _start();
+  }
+
+  void _start() {
+    if (_timer != null || !_foreground || !mounted) return;
+    _timer = Timer(Duration(seconds: 5 * (1 << _failures)), () async {
+      _timer = null;
+      await _refresh();
+      _start();
+    });
+  }
+
+  Future<void> _refresh() async {
+    if (!mounted ||
+        !_foreground ||
+        _refreshing ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
+    _refreshing = true;
+    try {
+      await widget.onRefresh();
+      _failures = (widget.hasFailure?.call() ?? false)
+          ? (_failures + 1).clamp(0, 3)
+          : 0;
+    } catch (_) {
+      _failures = (_failures + 1).clamp(0, 3);
+    } finally {
+      _refreshing = false;
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (state == AppLifecycleState.resumed) {
+      _failures = 0;
+      unawaited(_refresh().whenComplete(_start));
+    } else {
+      _timer?.cancel();
+      _timer = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+class GroupProblem extends StatelessWidget {
+  const GroupProblem({super.key, required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: Material(
+      color: Theme.of(context).colorScheme.errorContainer,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(message),
+            TextButton(onPressed: onRetry, child: const Text('Thử lại')),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class GroupStatus extends StatelessWidget {
+  const GroupStatus({super.key, required this.icon, required this.text});
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Icon(icon, color: AppColors.primary, size: 20),
+      const SizedBox(width: 8),
+      Expanded(child: Text(text, style: Theme.of(context).textTheme.bodySmall)),
+    ],
+  );
+}
+
+class GroupActions extends StatelessWidget {
+  const GroupActions({super.key, required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
+      children: children,
+    ),
+  );
+}
+
+Future<bool> confirmGroupAction(
+  BuildContext context, {
+  required String title,
+  required String description,
+  required String action,
+  bool destructive = false,
+}) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: Text(title),
+        content: Text(description),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Quay lại'),
+          ),
+          FilledButton(
+            style: destructive
+                ? FilledButton.styleFrom(
+                    backgroundColor: AppColors.error,
+                    foregroundColor: Theme.of(context).colorScheme.onError,
+                  )
+                : null,
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(action),
+          ),
+        ],
+      ),
+    ) ??
+    false;
+
+class GroupPlacePicker extends StatefulWidget {
+  const GroupPlacePicker({
+    super.key,
+    required this.repository,
+    this.title = 'Chọn địa điểm',
+  });
+
+  final GroupRepository repository;
+  final String title;
+
+  @override
+  State<GroupPlacePicker> createState() => _GroupPlacePickerState();
+}
+
+class _GroupPlacePickerState extends State<GroupPlacePicker> {
+  final _query = TextEditingController();
+  Future<List<PoiItem>>? _result;
+
+  void _search() {
+    final query = _query.text.trim();
+    if (query.isEmpty) return;
+    FocusScope.of(context).unfocus();
+    final result = widget.repository.places(query);
+    setState(() {
+      _result = result;
+    });
+  }
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(widget.title)),
+    body: SafeArea(
+      child: FutureBuilder<List<PoiItem>>(
+        future: _result,
+        builder: (context, snapshot) => ListView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: TextField(
+                key: const Key('group-place-search'),
+                controller: _query,
+                maxLength: 120,
+                autofocus: true,
+                textInputAction: TextInputAction.search,
+                onSubmitted: (_) => _search(),
+                decoration: InputDecoration(
+                  labelText: 'Tên địa điểm',
+                  hintText: 'Ví dụ: Bảo tàng Chăm',
+                  counterText: '',
+                  suffixIcon: IconButton(
+                    onPressed: _search,
+                    tooltip: 'Tìm địa điểm',
+                    icon: const Icon(Icons.search),
+                  ),
+                ),
+              ),
+            ),
+            if (_result == null)
+              const Padding(
+                padding: EdgeInsets.all(20),
+                child: Text('Tìm và chọn đúng địa điểm ở Đà Nẵng.'),
+              )
+            else if (snapshot.connectionState == ConnectionState.waiting)
+              const Center(child: CircularProgressIndicator())
+            else if (snapshot.hasError)
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: GroupProblem(
+                  message: 'Chưa tải được địa điểm.',
+                  onRetry: _search,
+                ),
+              )
+            else if (snapshot.data?.isEmpty ?? true)
+              const Padding(
+                padding: EdgeInsets.all(20),
+                child: Text('Chưa tìm thấy. Hãy thử tên khác.'),
+              )
+            else
+              for (final place in snapshot.data!) ...[
+                ListTile(
+                  key: ValueKey('group-place-${place.id}'),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                  leading: const Icon(Icons.place_outlined),
+                  title: Text(place.name),
+                  onTap: () => Navigator.pop(context, place),
+                ),
+                const Divider(height: 1),
+              ],
+          ],
+        ),
+      ),
+    ),
+  );
+}

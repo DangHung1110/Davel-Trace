@@ -4,7 +4,7 @@ import '../../../app_state.dart';
 import '../../../shared/widgets/app_header.dart';
 import '../../../shared/widgets/surface_card.dart';
 import '../../../theme/app_theme.dart';
-import '../../profile/presentation/profile_screen.dart';
+import '../../profile/profile.dart';
 import '../application/auth_controller.dart';
 import 'security_screen.dart';
 

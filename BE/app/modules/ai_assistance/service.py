@@ -193,6 +193,67 @@ class AiAssistanceService:
         result["trip_id"] = str(trip_id)
         return result
 
+    def interpret_group_suggestions(
+        self,
+        principal,
+        trip_id,
+        text: str,
+        *,
+        catalog_reader=None,
+    ) -> dict:
+        """Interpret free-text group suggestions without exposing trip or profile context."""
+        from BE.app.db.session import session_scope
+        from BE.app.modules.catalog.domain import CatalogUnavailable
+        from BE.app.modules.catalog.infrastructure import load_catalog
+        from BE.app.modules.identity.service import IdentityError
+        from BE.app.modules.trip_groups.service import require_trip_group
+
+        with session_scope(self.settings.database_url) as session:
+            trip = require_trip_group(session, principal.account_id, trip_id)
+            if trip.lifecycle_state != "available":
+                raise IdentityError("GROUP_READ_ONLY", "Chuyến này chỉ có thể xem.", 409)
+        reader = catalog_reader or load_catalog
+        try:
+            places = {
+                row["poi_id"]: row
+                for row in reader()["pois"]
+                if row.get("status") != "excluded" and row.get("verified") is True
+            }
+            draft = self.interpret(
+                text, catalog=list(places.values()), trip_context={}
+            )
+        except (LLMError, CatalogUnavailable, ValueError) as exc:
+            raise IdentityError(
+                "GROUP_INTERPRETATION_UNAVAILABLE",
+                "Chưa đọc được góp ý lúc này. Bạn có thể chọn từng mục.",
+                503,
+            ) from exc
+        hard = draft["hard_constraints"]
+        soft = draft["soft_preferences"]
+        items = [
+            {"kind": kind, "poi_id": poi_id, "title": places[poi_id]["name"]}
+            for key, kind in (("must_visit", "place"), ("avoid", "avoid"))
+            for poi_id in hard.get(key, []) if poi_id in places
+        ]
+        items.extend(
+            {"kind": kind, "title": title[:200]}
+            for values, kind in (
+                (hard.get("accessibility", []), "accessibility"),
+                (soft.get("activities", []), "interest"),
+                (soft.get("food_preferences", []), "food"),
+            )
+            for title in values
+        )
+        items.extend(
+            {
+                "kind": "avoid" if item["constraint"] == "avoid" else "place",
+                "title": item["name"][:200],
+                "candidates": item["candidates"],
+            }
+            for item in draft.get("place_resolutions", []) if item.get("candidates")
+        )
+        return {"items": items[:20], "unresolved": draft.get("unresolved", [])}
+
     def explain(
         self,
         *,

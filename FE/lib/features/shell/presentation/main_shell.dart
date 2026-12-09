@@ -3,18 +3,19 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../app_state.dart';
+import '../../../core/networking/api_client.dart';
 import '../../../theme/app_theme.dart';
+import '../../auth/auth.dart';
 import '../../expenses/expenses.dart';
-import '../../itinerary/presentation/trips_screen.dart';
+import '../../groups/groups.dart';
+import '../../itinerary/itinerary.dart';
 import '../../map/map.dart';
-import '../../map/presentation/planned_route_map.dart';
-import '../../auth/application/auth_controller.dart';
-import '../../auth/presentation/account_screen.dart';
 
 class MainShell extends StatefulWidget {
-  const MainShell({super.key, required this.state, this.auth});
+  const MainShell({super.key, required this.state, this.auth, this.api});
   final AppState state;
   final AuthController? auth;
+  final ApiClient? api;
 
   @override
   State<MainShell> createState() => _MainShellState();
@@ -26,6 +27,40 @@ class _MainShellState extends State<MainShell> {
   int _tripCollectionRequest = 0;
   final Set<int> _visited = {0};
   bool _showManualRoute = false;
+  Set<String> _groupTripIds = const {};
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadGroupTripIds());
+  }
+
+  @override
+  void didUpdateWidget(covariant MainShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.api != oldWidget.api || widget.state != oldWidget.state) {
+      _groupTripIds = const {};
+      unawaited(_loadGroupTripIds());
+    }
+  }
+
+  Future<void> _loadGroupTripIds() async {
+    final api = widget.api;
+    final state = widget.state;
+    if (api == null) return;
+    try {
+      final groups = await GroupRepository(api).list();
+      if (!mounted || api != widget.api || state != widget.state) return;
+      setState(
+        () => _groupTripIds = {
+          for (final group in groups)
+            if (group['trip_id'] case final String id) id,
+        },
+      );
+    } catch (_) {
+      // The group workspace has its own error and retry states.
+    }
+  }
 
   void _select(int index, {bool manualRoute = false}) {
     setState(() {
@@ -44,8 +79,102 @@ class _MainShellState extends State<MainShell> {
     _select(0);
   }
 
+  Future<void> _openGroups({bool expenses = false}) async {
+    final api = widget.api;
+    if (api == null) {
+      final auth = widget.auth;
+      if (auth?.status != AuthStatus.demo) return;
+      final signIn = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Đi cùng gia đình và bạn bè'),
+          content: const Text(
+            'Đăng nhập để tạo chuyến nhóm hoặc tham gia bằng mã mời.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Quay lại'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Đăng nhập'),
+            ),
+          ],
+        ),
+      );
+      if (mounted && signIn == true) auth!.leaveDemo();
+      return;
+    }
+    final state = widget.state;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (routeContext) => AnimatedBuilder(
+          animation: state,
+          builder: (context, _) => GroupTripsScreen(
+            api: api,
+            ownedTrips: state.trips,
+            openExpensesOnSelection: expenses,
+            createTrip: () => TripsScreen.createTrip(context, state),
+            editTrip: (id) async {
+              final (trip, _, _) = await state.repository.getTrip(id);
+              if (!routeContext.mounted) return;
+              await state.selectTrip(trip);
+              if (!routeContext.mounted || state.activeTrip?.id != id) return;
+              await ItineraryScreen(
+                state: state,
+                onOpenMap: () => _select(1),
+              ).openTripEditor(routeContext, trip: state.activeTrip!);
+            },
+            openPlanning: (id) async {
+              final trip =
+                  state.trips.where((trip) => trip.id == id).firstOrNull ??
+                  (await state.repository.getTrip(id)).$1;
+              if (!routeContext.mounted) return;
+              await state.selectTrip(trip);
+              if (!routeContext.mounted || state.activeTrip?.id != id) return;
+              await Navigator.of(routeContext).push<void>(
+                MaterialPageRoute(
+                  builder: (_) => PlanningScreen(state: state, groupApi: api),
+                ),
+              );
+            },
+            openReplan: (id) async {
+              final trip =
+                  state.trips.where((trip) => trip.id == id).firstOrNull ??
+                  (await state.repository.getTrip(id)).$1;
+              if (!routeContext.mounted) return;
+              await state.selectTrip(trip);
+              if (!routeContext.mounted || state.activeTrip?.id != id) return;
+              await Navigator.of(routeContext).push<void>(
+                MaterialPageRoute(
+                  builder: (_) => GroupReplanScreen(
+                    state: state,
+                    api: api,
+                    trip: state.activeTrip!,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    if (mounted) unawaited(_loadGroupTripIds());
+    if (mounted &&
+        identical(state, widget.state) &&
+        widget.auth?.status == AuthStatus.authenticated) {
+      await state.refresh();
+    }
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.state,
+    builder: (context, _) => _buildShell(),
+  );
+
+  Widget _buildShell() {
     final state = widget.state;
     final savedPlan = state.savedPlanForSelectedDay;
     final stops = state.activitiesForSelectedDay
@@ -81,6 +210,8 @@ class _MainShellState extends State<MainShell> {
                 children: [
                   TripsScreen(
                     state: state,
+                    onOpenGroups: widget.auth == null ? null : _openGroups,
+                    groupTripIds: _groupTripIds,
                     onOpenMap: () => _select(1),
                     onOpenManualMap: () => _select(1, manualRoute: true),
                     detailRequest: _tripDetailRequest,
@@ -90,7 +221,10 @@ class _MainShellState extends State<MainShell> {
                       savedPlan != null &&
                       !_showManualRoute)
                     PlannedRouteMap(
-                      key: ValueKey(savedPlan.versionId),
+                      key: ValueKey((
+                        savedPlan.versionId,
+                        state.selectedTripDate,
+                      )),
                       plan: savedPlan.plan,
                       tripId: savedPlan.tripId,
                       repository: state.repository,
@@ -114,6 +248,9 @@ class _MainShellState extends State<MainShell> {
                     const SizedBox.shrink(),
                   ExpensesScreen(
                     state: state,
+                    onOpenGroupExpenses: widget.auth == null
+                        ? null
+                        : () => _openGroups(expenses: true),
                     onOpenTrips: () {
                       _tripCollectionRequest++;
                       _select(0);
@@ -182,7 +319,7 @@ class OfflineSyncBanner extends StatelessWidget {
         : 'Đang xem bản lưu trên thiết bị';
     return Material(
       key: const Key('offline-sync-banner'),
-      color: hasConflict ? const Color(0xFFFFE4E6) : const Color(0xFFE6FFFB),
+      color: hasConflict ? const Color(0xFFFFE4E6) : AppColors.surfaceLow,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 7, 8, 7),
         child: Row(
@@ -217,6 +354,10 @@ class OfflineSyncBanner extends StatelessWidget {
                                 child: const Text('Quay lại'),
                               ),
                               FilledButton(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: AppColors.error,
+                                  foregroundColor: Colors.white,
+                                ),
                                 onPressed: () => Navigator.pop(context, true),
                                 child: const Text('Dùng bản đã lưu'),
                               ),

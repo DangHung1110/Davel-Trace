@@ -13,8 +13,64 @@ class ApiClient {
 
   final http.Client _client;
   final String _baseUrl;
-  String? accessToken;
+  String? _accessToken;
+  String? _refreshedFromToken;
+  String? _refreshedToToken;
+  Future<String?>? _refreshInFlight;
+  String? _refreshingToken;
+  int _clearGeneration = 0;
   Future<String?> Function()? onUnauthorized;
+
+  String? get accessToken => _accessToken;
+  set accessToken(String? value) {
+    if (value == null) {
+      _clearGeneration++;
+      _refreshedFromToken = null;
+      _refreshedToToken = null;
+      _accessToken = null;
+      return;
+    }
+    if (value != _accessToken) {
+      if (value != _refreshedToToken) {
+        _refreshedFromToken = null;
+        _refreshedToToken = null;
+      }
+      _accessToken = value;
+    }
+  }
+
+  Future<String?> _refreshToken(
+    String sentToken,
+    int sentClearGen,
+    Future<String?> Function() refresh,
+  ) {
+    if (_refreshInFlight != null && _refreshingToken == sentToken) {
+      return _refreshInFlight!;
+    }
+    late final Future<String?> task;
+    task = () async {
+      try {
+        final replacement = await refresh();
+        if (replacement != null &&
+            _clearGeneration == sentClearGen &&
+            (_accessToken == sentToken || _accessToken == replacement)) {
+          _refreshedFromToken = sentToken;
+          _refreshedToToken = replacement;
+          _accessToken = replacement;
+          return replacement;
+        }
+        return null;
+      } finally {
+        if (identical(_refreshInFlight, task)) {
+          _refreshInFlight = null;
+          _refreshingToken = null;
+        }
+      }
+    }();
+    _refreshingToken = sentToken;
+    _refreshInFlight = task;
+    return task;
+  }
 
   String? _header(Map<String, String> headers, String name) {
     final wanted = name.toLowerCase();
@@ -64,13 +120,15 @@ class ApiClient {
   }) async {
     final uri = Uri.parse('$_baseUrl$path').replace(queryParameters: query);
     final correlationId = CorrelationId.create();
+    final sentToken = _accessToken;
+    final sentClearGen = _clearGeneration;
     late http.Response response;
     try {
       final headers = {
         'Accept': 'application/json',
         'Content-Type': 'application/json',
         'X-Correlation-ID': correlationId,
-        if (accessToken != null) 'Authorization': 'Bearer $accessToken',
+        if (sentToken != null) 'Authorization': 'Bearer $sentToken',
         ...?extraHeaders,
       };
       response = switch (method) {
@@ -108,14 +166,40 @@ class ApiClient {
     } catch (_) {
       payload = null;
     }
+    final map = payload is Map<String, dynamic> ? payload : null;
+    final rawError = map?['error'];
+    final nested = rawError is Map<String, dynamic> ? rawError : null;
+    final code =
+        nested?['code'] as String? ?? (rawError is String ? rawError : null);
+    final hasIdempotencyKey =
+        _header(extraHeaders ?? const {}, 'Idempotency-Key')?.isNotEmpty ??
+        false;
+    final refresh = onUnauthorized;
     if (response.statusCode == 401 &&
         !retried &&
-        method == 'GET' &&
-        onUnauthorized != null &&
-        path != '/v1/auth/refresh') {
-      final replacement = await onUnauthorized!();
-      if (replacement != null) {
-        accessToken = replacement;
+        sentToken != null &&
+        _clearGeneration == sentClearGen &&
+        _header(extraHeaders ?? const {}, 'Authorization') == null &&
+        refresh != null &&
+        !path.startsWith('/v1/auth/') &&
+        (method == 'GET' ||
+            code == 'AUTHENTICATION_REQUIRED' ||
+            hasIdempotencyKey)) {
+      // Authentication failures happen before the server handles the write.
+      // Other write failures need an idempotency key before replaying.
+      String? replacement;
+      if (_refreshedFromToken == sentToken &&
+          _refreshedToToken != null &&
+          _accessToken == _refreshedToToken) {
+        replacement = _refreshedToToken;
+      } else if (_refreshInFlight != null && _refreshingToken == sentToken) {
+        replacement = await _refreshInFlight;
+      } else if (sentToken == _accessToken) {
+        replacement = await _refreshToken(sentToken, sentClearGen, refresh);
+      }
+      if (replacement != null &&
+          _clearGeneration == sentClearGen &&
+          _accessToken == replacement) {
         return _send(
           method,
           path,
@@ -127,13 +211,8 @@ class ApiClient {
       }
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      final map = payload is Map<String, dynamic> ? payload : null;
-      final nested = map?['error'] is Map<String, dynamic>
-          ? map!['error'] as Map<String, dynamic>
-          : null;
-      final flatCode = map?['error'] is String ? map!['error'] as String : null;
       throw ApiException(
-        nested?['code'] as String? ?? flatCode ?? 'HTTP_${response.statusCode}',
+        code ?? 'HTTP_${response.statusCode}',
         nested?['message'] as String? ??
             map?['message'] as String? ??
             'Yêu cầu không thành công.',

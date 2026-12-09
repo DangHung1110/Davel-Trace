@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../../management/data/management_repository.dart';
-import '../../management/domain/models.dart';
-import '../../planning/domain/models.dart';
+import '../../management/management.dart';
+import '../../planning/planning.dart';
 
 /// Editable confirmation; place IDs remain data, never text the traveler must enter.
 class PlanningRequestReview extends StatefulWidget {
@@ -11,10 +10,14 @@ class PlanningRequestReview extends StatefulWidget {
     required this.values,
     required this.repository,
     this.placeResolutions = const [],
+    this.trip,
+    this.useGroupDetails = false,
   });
   final Map<String, dynamic> values;
   final ManagementRepository repository;
   final List<PlaceNameResolution> placeResolutions;
+  final Trip? trip;
+  final bool useGroupDetails;
 
   @override
   State<PlanningRequestReview> createState() => _PlanningRequestReviewState();
@@ -33,14 +36,40 @@ class _PlanningRequestReviewState extends State<PlanningRequestReview> {
   };
   late final Map<String, TextEditingController> _fields;
   late final Map<String, List<String>> _places;
+  late final Set<String> _areas;
   final _names = <String, Future<PoiItem?>>{};
   final _choices = <int, String>{};
   final _removedResolutions = <int>{};
   String? _placeError;
 
+  Map<String, String> get _savedDetails {
+    final trip = widget.trip;
+    return trip == null
+        ? const {}
+        : {
+            'indicative_budget': '${trip.budgetVnd}',
+            'traveler_count': '${trip.travelers}',
+            'day_start': trip.dayStart.substring(0, 5),
+            'day_end': trip.dayEnd.substring(0, 5),
+          };
+  }
+
+  bool _showField(String key) {
+    if (widget.trip == null) return true;
+    final proposed = widget.values[key];
+    if (proposed == null || proposed is List && proposed.isEmpty) return false;
+    final saved = _savedDetails[key];
+    return saved == null || !widget.useGroupDetails && '$proposed' != saved;
+  }
+
   @override
   void initState() {
     super.initState();
+    final areas = widget.values['areas'];
+    _areas = {
+      if (areas is List)
+        ...areas.whereType<String>().where(planningAreaLabels.containsKey),
+    };
     _fields = {
       for (final key in _labels.keys)
         key: TextEditingController(
@@ -87,9 +116,17 @@ class _PlanningRequestReviewState extends State<PlanningRequestReview> {
       if (!RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(text)) {
         return 'Nhập giờ theo HH:MM';
       }
-      if (key == 'day_end' &&
-          _fields['day_start']!.text.isNotEmpty &&
-          text.compareTo(_fields['day_start']!.text.trim()) <= 0) {
+      String counterpart(String other) {
+        final entered = _fields[other]!.text.trim();
+        return _showField(other) && entered.isNotEmpty
+            ? entered
+            : _savedDetails[other] ?? '';
+      }
+
+      final other = counterpart(key == 'day_start' ? 'day_end' : 'day_start');
+      final start = key == 'day_start' ? text : other;
+      final end = key == 'day_end' ? text : other;
+      if (start.isNotEmpty && end.isNotEmpty && end.compareTo(start) <= 0) {
         return 'Giờ kết thúc phải sau giờ bắt đầu';
       }
     }
@@ -119,13 +156,14 @@ class _PlanningRequestReviewState extends State<PlanningRequestReview> {
     }
     final result = <String, dynamic>{
       ...widget.values,
+      if (widget.values.containsKey('areas')) 'areas': _areas.toList(),
       for (final entry in places.entries)
         entry.key: entry.value.toSet().toList(),
     };
     for (final entry in _fields.entries) {
       final text = entry.value.text.trim();
-      if (text.isEmpty) {
-        result.remove(entry.key);
+      if (!_showField(entry.key) || text.isEmpty) {
+        if (widget.values.containsKey(entry.key)) result[entry.key] = null;
         continue;
       }
       result[entry.key] = switch (entry.key) {
@@ -261,11 +299,21 @@ class _PlanningRequestReviewState extends State<PlanningRequestReview> {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const Text(
-            'Chỉnh lại thông tin trợ lý AI đã hiểu. Địa điểm được giữ theo lựa chọn bên dưới; bạn có thể bỏ địa điểm không đúng.',
+          if (widget.trip case final trip?)
+            Text(
+              '${trip.travelers} người · ${moneyVnd(trip.budgetVnd)} · '
+              '${_savedDetails['day_start']}–${_savedDetails['day_end']} đã lưu trong chuyến',
+            ),
+          const SizedBox(height: 8),
+          Text(
+            widget.useGroupDetails
+                ? 'Kiểm tra các mong muốn bên dưới. Đổi số người, ngân sách hoặc giờ đi trong Cài đặt chuyến.'
+                : 'Kiểm tra mong muốn AI vừa đọc. Bạn chỉ cần sửa những mục muốn thay đổi cho lần lập lịch này.',
           ),
           const SizedBox(height: 20),
-          for (final entry in _labels.entries) ...[
+          for (final entry in _labels.entries.where(
+            (entry) => _showField(entry.key),
+          )) ...[
             TextFormField(
               key: Key('review-${entry.key}'),
               controller: _fields[entry.key],
@@ -273,6 +321,33 @@ class _PlanningRequestReviewState extends State<PlanningRequestReview> {
               validator: (value) => _validate(entry.key, value),
             ),
             const SizedBox(height: 12),
+          ],
+          if (widget.values.containsKey('areas')) ...[
+            Text(
+              'Khu vực muốn đi',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            if (_areas.isEmpty)
+              Text(
+                widget.trip?.areas.isNotEmpty == true
+                    ? 'Sẽ dùng khu vực đã lưu trong chuyến.'
+                    : 'Không giới hạn khu vực.',
+              ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final area in _areas)
+                  InputChip(
+                    key: Key('review-area-$area'),
+                    label: Text(planningAreaLabels[area]!),
+                    deleteButtonTooltipMessage:
+                        'Bỏ ${planningAreaLabels[area]}',
+                    onDeleted: () => setState(() => _areas.remove(area)),
+                  ),
+              ],
+            ),
           ],
           for (final entry in _places.entries) ...[
             const SizedBox(height: 12),

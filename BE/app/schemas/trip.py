@@ -13,6 +13,10 @@ Neutral defaults: spending/pace/fitness = 2, outdoor_bias = 0.0, lists empty.
 
 `TripRequest.areas` names the planning zones the traveller wants to stay in (the
 `zone` of every danang-v2 POI). Empty means anywhere: the plan is unchanged.
+
+`InternalTripRequest` is the request the server builds for the app's replan: a
+TripRequest plus what the stops already done paid (`paid_access`). A client cannot
+send it (see the section at the end).
 """
 
 from __future__ import annotations
@@ -45,17 +49,27 @@ class TripProfile(BaseModel):
 
 
 class Origin(BaseModel):
-    """Where each day starts: the traveller's base or the stop they are at.
+    """Where each day starts: the traveller's base, the stop they are at, or a GPS fix.
 
     `poi_id` names a place of the snapshot (a lodging, or the last stop on a replan);
     only a place with a matrix row moves the plan, because every leg must come from
-    the matrix (gate B3, no haversine). `lat`/`lon` alone are kept for display.
+    the matrix (gate B3). With a `poi_id`, `lat`/`lon` are only for display.
+
+    `lat`/`lon` WITHOUT a `poi_id` are a device position (GPS fix): the day starts
+    there, its legs borrowed from the places with a matrix row nearest to it plus the
+    ride to them (services/gps_origin.py). A fix that cannot be used (more than 3 km
+    from every place, outside Da Nang, `accuracy_m` over 1 km) starts the day at
+    `fallback_poi_id` instead, or leaves it an open tour; the plan warns either way.
     """
 
-    lat: float | None = None
-    lon: float | None = None
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lon: float | None = Field(default=None, ge=-180, le=180)
     label: str = ""
     poi_id: str | None = None
+    # The device's own uncertainty radius of the fix, in metres (GPS only).
+    accuracy_m: float | None = Field(default=None, ge=0)
+    # Where the day starts when the fix cannot be used (GPS only).
+    fallback_poi_id: str | None = None
 
     @model_validator(mode="after")
     def _anchored(self) -> "Origin":
@@ -92,7 +106,13 @@ class TripRequest(BaseModel):
     budget: int = Field(default=3000000, ge=0)
     transport: list[str] = Field(default_factory=lambda: ["motorbike"])
     must_visit: list[str] = Field(default_factory=list)
+    # must_visit entries the traveller keeps after being warned that their profile
+    # (allergy / must_avoid / accessibility) or day template rules them out. They are
+    # planned anyway and the plan says why it warned. Unknown/unverified places are
+    # still not planned (there is nothing verified to schedule).
+    must_visit_override: list[str] = Field(default_factory=list)
     avoid: list[str] = Field(default_factory=list)
+    soft_poi_weights: dict[str, int] = Field(default_factory=dict, max_length=40)
     activities: list[str] = Field(default_factory=list)
     food_prefs: list[str] = Field(default_factory=list)
     order_prefs: list[list[str]] = Field(default_factory=list)
@@ -102,6 +122,14 @@ class TripRequest(BaseModel):
     # The default is the neutral profile (levels 2, bias 0, empty lists), so a
     # client that omits `profile` still sees the exact same key set it can send.
     profile: dict = Field(default_factory=lambda: TripProfile().model_dump())
+
+    @field_validator("soft_poi_weights")
+    @classmethod
+    def _validate_soft_poi_weights(cls, value: dict[str, int]) -> dict[str, int]:
+        if any(not 1 <= weight <= 100 or not 1 <= len(key) <= 128
+               for key, weight in value.items()):
+            raise ValueError("Ưu tiên địa điểm phải từ 1 đến 100.")
+        return value
 
     @model_validator(mode="after")
     def _one_day_resumes_at_its_start(self) -> "TripRequest":
@@ -136,3 +164,39 @@ class TripRequest(BaseModel):
         if not isinstance(value, dict):
             raise ValueError("profile phai la object")
         return TripProfile(**value).model_dump()
+
+
+# --------------------------------------------------------------------------
+# What only the server puts in a plan request
+# --------------------------------------------------------------------------
+# The app's replan (planning_lifecycle) knows which stops are done, so it knows what
+# they already paid: a summit stop bought the Sun World ticket (good for 3 days), the
+# island the cano of that day. These fields carry it to the planner as
+# `paid_access` (BE.common.PAID_ACCESS), which multiday and /v1/replan already use.
+# They are not part of the public contract: POST /v1/itinerary reads its body as
+# TripRequest, which ignores them, and the API schema does not show them. The
+# planner reads them from `model_dump()` of the request it is handed.
+
+
+class InternalResume(Resume):
+    """`Resume` plus what the stops done earlier that day paid for the rest of it
+    (`paid_access`: the cano of the island the traveller is on). The days after
+    the first pay it again."""
+
+    paid_access: list[str] = Field(default_factory=list)
+
+
+class InternalTripRequest(TripRequest):
+    """A TripRequest built by the server: `paid_access` is what the trip already paid
+    (a ticket bought by a stop done, a parent visited), not charged again on any day."""
+
+    resume: InternalResume | None = None
+    paid_access: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _one_day_resumes_at_its_start(self) -> "InternalTripRequest":
+        """A one-day trip has no later day: what its first day already paid is the
+        trip's, then `resume` folds into its start and origin (TripRequest)."""
+        if self.resume is not None and self.days == 1:
+            self.paid_access = sorted({*self.paid_access, *self.resume.paid_access})
+        return TripRequest._one_day_resumes_at_its_start(self)

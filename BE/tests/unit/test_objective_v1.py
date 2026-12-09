@@ -182,6 +182,17 @@ class TestMonotone(unittest.TestCase):
 
 
 class TestGateUnderV1(unittest.TestCase):
+    def test_v2_candidate_is_selectable_and_changes_only_learned_b_keys(self):
+        base = objective.weights("v1")
+        candidate = objective.weights("v2_candidate")
+        learned = {"w_wait", "tau", "w_state", "repeat_scale", "pace_scale", "zeta", "gamma"}
+        self.assertEqual(candidate["version"], "v2_candidate")
+        changed = {key for key in base if base.get(key) != candidate.get(key)} - {"version", "note"}
+        self.assertEqual(changed, learned)
+        self.assertEqual(candidate["w_wait"], 0.022800713704229123)
+        with mock.patch.dict(os.environ, {"DAVEL_OBJECTIVE": "v2_candidate"}):
+            self.assertEqual(objective.weights()["version"], "v2_candidate")
+
     def test_taste_rules_widen_and_strict_rules_harden(self):
         from BE.app.services import soft_rules
         with mock.patch.dict(os.environ, {"DAVEL_OBJECTIVE": "v1"}):

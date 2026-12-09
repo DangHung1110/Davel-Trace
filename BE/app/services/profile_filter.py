@@ -394,12 +394,21 @@ def _accessibility_drop(poi: dict, accessibility: list[str]) -> dict | None:
     return None
 
 
-def drop_reason(poi: dict, profile: dict | None) -> dict | None:
+def drop_reason(poi: dict, profile: dict | None, *, keep_preference=False) -> dict | None:
     """First hard-profile violation for `poi`, or None to keep it."""
     profile = profile or {}
     return (_allergy_drop(poi, profile.get("allergy") or [])
-            or _avoid_drop(poi, profile.get("must_avoid") or [])
+            or (None if keep_preference else _avoid_drop(poi, profile.get("must_avoid") or []))
             or _accessibility_drop(poi, profile.get("accessibility") or []))
+
+
+def plan_drop_reason(poi_id: str, pois: dict, trip: dict) -> dict | None:
+    """A requested POI can waive a personal dislike for this plan."""
+    keep_preference = (poi_id in (trip.get("must_visit") or [])
+                       and poi_id in (trip.get("must_visit_override") or [])
+                       and poi_id not in (trip.get("avoid") or []))
+    return drop_reason(pois.get(poi_id) or {}, trip.get("profile"),
+                       keep_preference=keep_preference)
 
 
 def hard_filter(pois: list[dict], profile: dict | None) -> tuple[list[dict], list[dict]]:

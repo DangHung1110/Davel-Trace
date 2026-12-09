@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 import json
+import os
 from typing import Callable
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
@@ -24,16 +25,26 @@ from BE.app.db.models import (
     ItineraryVersionModel,
     ItineraryVersionTransitionModel,
     PlanningRequestModel,
-    TripActivityModel,
-    TripDayModel,
-    TripModel,
 )
 from BE.app.db.session import session_scope
+from BE.app.modules.catalog.application import resolve_place
+from BE.app.modules.catalog.domain import CatalogUnavailable
+from BE.app.modules.catalog.infrastructure import load_catalog
 from BE.app.modules.identity.service import IdentityError
 from BE.app.modules.planning_lifecycle.application import (
     alternative_fingerprint,
     canonical_fingerprint,
     internal_acceptance_key,
+)
+from BE.app.modules.planning_lifecycle.group_plans import (
+    apply_group_inputs,
+    group_conditions_match,
+    group_conditions_match_payload,
+    group_hard_inputs,
+    latest_group_round,
+    ranked_group_plans,
+    stop_order,
+    trip_stops,
 )
 from BE.app.modules.planning_lifecycle.infrastructure import (
     acceptance_public,
@@ -49,8 +60,17 @@ from BE.app.modules.planning_lifecycle.infrastructure import (
 )
 from BE.app.modules.planning_lifecycle.stable_planner import with_product_evidence
 from BE.app.modules.trips.service import trip_public
+from BE.app.modules.trip_groups.service import (
+    group_actual_spend,
+    group_exists,
+    group_planning_inputs,
+    post_plan_event,
+)
 from BE.app.routers.itinerary import ItineraryIn, plan_itinerary as legacy_itinerary
-from BE.app.schemas.trip import AREA_CODES, TripRequest
+from BE.app.schemas.trip import AREA_CODES, InternalTripRequest
+from BE.app.services import matrix
+from BE.app.services import retrieval as retrieval_svc
+from BE.common import paid_after
 
 
 Planner = Callable[[dict, int, str], dict]
@@ -163,6 +183,53 @@ def _current_stop(completed: list[str], known: dict) -> dict | None:
     return {"poi_id": latest["poi_id"], "date": latest.get("date")}
 
 
+def _actual_spend(session, trip_id, grouped=False):
+    if grouped:
+        return float(group_actual_spend(session, trip_id))
+    personal = session.scalar(select(func.coalesce(func.sum(
+        ExpenseEntryModel.amount
+    ), Decimal("0"))).where(ExpenseEntryModel.trip_id == trip_id))
+    return float(personal or 0)
+
+
+def _require_routable_start(poi_id, snapshot_dir):
+    try:
+        point = resolve_place(load_catalog(), poi_id, include_excluded=False)
+        routable = (
+            point is not None
+            and point.get("verified") is True
+            and matrix.has_row(matrix.load_cells(snapshot_dir), poi_id)
+        )
+    except (OSError, CatalogUnavailable, ValueError):
+        raise IdentityError("STARTING_PLACE_UNAVAILABLE", "Chưa thể kiểm tra điểm xuất phát.", 503) from None
+    if not routable:
+        raise IdentityError(
+            "STARTING_PLACE_UNAVAILABLE",
+            "Chưa có đường đi từ địa điểm này. Hãy chọn điểm xuất phát khác.",
+            422,
+        )
+
+
+def _check_group_acceptance(session, trip, request, data_version):
+    latest = latest_group_round(session, trip, data_version)
+    if latest is None or latest.request_id != request.request_id:
+        raise IdentityError(
+            "ALTERNATIVE_STALE", "Các phương án đã thay đổi. Hãy mở lại lịch của nhóm.", 409,
+        )
+    if not group_conditions_match(
+        request, group_planning_inputs(session, trip.trip_id), trip.traveler_count
+    ):
+        raise IdentityError(
+            "GROUP_INPUTS_CHANGED", "Điều kiện của nhóm đã đổi. Hãy tạo phương án mới.", 409,
+        )
+    if request.request_kind == "replan" and _actual_spend(
+        session, trip.trip_id, grouped=True
+    ) != request.remaining_context.get("actual_spend"):
+        raise IdentityError(
+            "GROUP_EXPENSES_CHANGED", "Chi phí đã đổi. Hãy tạo phương án mới.", 409,
+        )
+
+
 def _minutes(value: time) -> int:
     return value.hour * 60 + value.minute
 
@@ -206,6 +273,8 @@ def _moment(value) -> tuple[date | None, time | None]:
         if clock.tzinfo is not None:
             clock = datetime.combine(date(2000, 1, 1), clock).astimezone(LOCAL_TZ).time()
         return None, clock.replace(tzinfo=None)
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"  # Python 3.10 fromisoformat lacks the ISO-8601 Z suffix.
     try:
         moment = datetime.fromisoformat(text)
     except ValueError:
@@ -268,6 +337,26 @@ def _window(snapshot: dict, remaining_from=None, now: datetime | None = None) ->
             "days": count - index, "start_time": _hhmm(start)}
 
 
+def _moment_date(remaining_from=None, now: datetime | None = None) -> str | None:
+    """The Đà Nẵng date of a replan's moment: that of `remaining_from`, else of `now`."""
+    on_day, _at = _moment(remaining_from)
+    if on_day is None and now is not None:
+        on_day = now.astimezone(LOCAL_TZ).date()
+    return on_day.isoformat() if on_day else None
+
+
+def _device_fix(value) -> dict | None:
+    """The device position of a replan (`current_location`), rounded to 4 decimals
+    (~11 m): as good as a fix to route from, and no finer than that in the stored
+    request. None when the app sent none."""
+    if not isinstance(value, dict) or value.get("lat") is None or value.get("lon") is None:
+        return None
+    fix = {"lat": round(float(value["lat"]), 4), "lon": round(float(value["lon"]), 4)}
+    if value.get("accuracy_m") is not None:
+        fix["accuracy_m"] = int(round(float(value["accuracy_m"])))
+    return fix
+
+
 def _replan_overrides(source_request: dict | None, changes: dict) -> dict:
     """The constraints a replan plans with: those of the planning request that made the
     source version (copied onto the version when it was accepted), with the client's
@@ -292,12 +381,30 @@ def _areas(snapshot: dict) -> list[str]:
     return [code for code in saved if code in AREA_CODES]
 
 
-def _trip_request(snapshot: dict, remaining: dict) -> dict:
+def _paid_by(done: list[dict], pois: dict, first_date: str | None) -> tuple[list[str], list[str]]:
+    """What the stops already done paid (`BE.common.paid_after`, as /v1/replan reads
+    it): (for the rest of the trip, for the rest of the first planned day only).
+
+    `done` is [{"poi_id", "date"}]. A ticket a stop bought counts for the whole trip
+    (the Sun World ticket is good for 3 days, the Hội An one once a trip), and so does
+    a parent the traveller visited. A transfer fare (`fare:<gateway>`, the cano: a round
+    trip in the day) counts only when the stop was done on `first_date`, the day the
+    plan starts; a stop of an earlier day did not pay today's boat.
+    """
+    trip = paid_after(done, pois)
+    today = paid_after([stop for stop in done if stop.get("date") == first_date],
+                       pois, trip, same_day=True)
+    return sorted(trip), sorted(today - trip)
+
+
+def _trip_request(snapshot: dict, remaining: dict, paid=(), paid_today=()) -> dict:
     """The planner's TripRequest: the trip with its confirmed overrides (`snapshot`)
     and, on a replan, what is already behind the traveller (`remaining`).
 
     `remaining["window"]` is the part of the trip still to plan, resolved by the
     service on its clock (`_window`); without it the window is read without a clock.
+    `paid` and `paid_today` are what the stops done paid (`_paid_by`): the first for
+    every day planned, the second for the window's first day only.
     """
     window = remaining.get("window") or _window(snapshot, remaining.get("remaining_from"))
     day_start = _hhmm(_clock(snapshot.get("day_start"), "07:00"))
@@ -312,6 +419,15 @@ def _trip_request(snapshot: dict, remaining: dict) -> dict:
     ]))
     avoid = list(dict.fromkeys([*(snapshot.get("avoid") or []), *gone]))
     must_visit = [poi for poi in snapshot.get("must_visit") or [] if poi not in gone]
+    if remaining.get("include_current_stop") and remaining.get("current_poi_id") not in gone:
+        point = remaining["current_poi_id"]
+        if point in avoid:
+            raise IdentityError(
+                "GROUP_CONSTRAINT_CONFLICT",
+                "Điểm xuất phát đang nằm trong danh sách cần tránh.",
+                422,
+            )
+        must_visit = [point, *(poi for poi in must_visit if poi != point)]
     # A day starts at the base the traveller chose. A replan resumes its first day where
     # they last finished a stop that day; a stop of an earlier day is behind a night at
     # the base. The planner uses a place only when the matrix can route it.
@@ -320,17 +436,34 @@ def _trip_request(snapshot: dict, remaining: dict) -> dict:
     here = remaining.get("current_poi_id")
     if here and remaining.get("current_poi_date") not in (None, window["date"]):
         here = None
-    first_origin = here or base
+    base_origin = {"poi_id": base} if base else None
+    first_origin = {"poi_id": here or base} if here or base else None
+    # Where the device is (one GPS fix sent with the replan) beats the last finished
+    # stop: the first day starts there, and at that stop or the base when the planner
+    # cannot use the fix. A window on another day than the fix starts at the base.
+    fix = remaining.get("current_location")
+    if fix and remaining.get("current_location_date") not in (None, window["date"]):
+        fix = None
+    if fix:
+        first_origin = {"lat": fix["lat"], "lon": fix["lon"], "label": "Vị trí hiện tại",
+                        "accuracy_m": fix.get("accuracy_m"),
+                        "fallback_poi_id": here or base}
     start_time, origin, resume = window["start_time"], first_origin, None
-    if window["days"] > 1 and (start_time != day_start or first_origin != base):
-        # Only the first day resumes; the days after it start at the base at day_start.
+    paid, paid_today = sorted(set(paid)), sorted(set(paid_today) - set(paid))
+    if window["days"] == 1:
+        # The first day is the only one: what that morning paid, the trip paid.
+        paid = sorted({*paid, *paid_today})
+    elif start_time != day_start or first_origin != base_origin or paid_today:
+        # Only the first day resumes; the days after it start at the base at day_start
+        # and pay the cano again.
         resume = {"start_time": start_time,
-                  "origin": {"poi_id": first_origin} if first_origin else None}
-        start_time, origin = day_start, base
-    return TripRequest(
+                  "origin": first_origin,
+                  "paid_access": paid_today}
+        start_time, origin = day_start, base_origin
+    data = InternalTripRequest(
         trip_id=snapshot["id"],
         user_id=snapshot.get("account_id", "owned-user"),
-        origin={"poi_id": origin} if origin else None,
+        origin=origin,
         resume=resume,
         city="da-nang",
         date=window["date"],
@@ -341,12 +474,25 @@ def _trip_request(snapshot: dict, remaining: dict) -> dict:
         budget=max(0, int(float(budget or 0) - actual)),
         transport=[snapshot.get("preferred_transport") or "mixed"],
         must_visit=must_visit,
+        must_visit_override=[
+            poi for poi in snapshot.get("must_visit_override") or []
+            if poi in must_visit and poi not in avoid
+        ],
         avoid=avoid,
+        soft_poi_weights={
+            poi_id: weight
+            for poi_id, weight in (snapshot.get("soft_poi_weights") or {}).items()
+            if poi_id not in avoid
+        },
         activities=list(snapshot.get("activities") or []),
         food_prefs=list(snapshot.get("food_preferences") or []),
         areas=_areas(snapshot),
         profile=_profile(_effective_profile(snapshot)),
+        paid_access=paid,
     ).model_dump()
+    if not data["soft_poi_weights"]:
+        data.pop("soft_poi_weights")
+    return data
 
 
 class PlanningLifecycleService:
@@ -368,7 +514,8 @@ class PlanningLifecycleService:
         executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="planner")
         future = executor.submit(
             legacy_itinerary,
-            ItineraryIn(trip=TripRequest(**trip_input)),
+            # Internal: it keeps `paid_access`, which the public TripRequest ignores.
+            ItineraryIn(trip=InternalTripRequest(**trip_input)),
             False,
             interactive=(kind == "plan"),
         )
@@ -386,6 +533,20 @@ class PlanningLifecycleService:
         return with_product_evidence(_legacy_payload(result),
                                      self.settings.snapshot_name)
 
+    def _paid_access(self, done: list[dict] | None, window: dict | None):
+        """`_paid_by` over the snapshot the planner reads (its POI views carry what
+        reaching each place costs, `access_fees`). A snapshot that cannot be read
+        knows no charge: the planner then answers SNAPSHOT_MISSING itself."""
+        if not done:
+            return [], []
+        try:
+            pois = retrieval_svc.load_pois_json(
+                os.path.join(self.settings.snapshot_dir, "pois.json"))
+        except (FileNotFoundError, NotADirectoryError):
+            pois = []
+        return _paid_by(done, {poi["poi_id"]: poi for poi in pois},
+                        (window or {}).get("date"))
+
     def create_planning_request(
         self,
         principal,
@@ -397,7 +558,11 @@ class PlanningLifecycleService:
         request_kind: str = "plan",
         source_version_id: UUID | None = None,
         remaining_context: dict | None = None,
+        done_stops: list[dict] | None = None,
     ) -> dict:
+        """`done_stops` ([{"poi_id", "date"}], a replan's completed stops) say what the
+        trip already paid (`_paid_by`). Like the window, that is read from the trip,
+        not sent, so it stays out of the fingerprint and of `remaining_context`."""
         key = _require_key(idempotency_key)
         if not 1 <= target_count <= 5:
             raise IdentityError("VALIDATION_ERROR", "Số phương án phải từ 1 đến 5.", 422)
@@ -410,6 +575,8 @@ class PlanningLifecycleService:
 
         with session_scope(self.settings.database_url) as session:
             trip = owned_trip(session, principal.account_id, trip_id, lock=True)
+            grouped = group_exists(session, trip_id)
+            group_inputs = group_planning_inputs(session, trip_id) if grouped else {}
             snapshot = trip_public(session, trip)
             snapshot["account_id"] = str(principal.account_id)
             if len(snapshot.get("days") or []) > 2:
@@ -422,7 +589,7 @@ class PlanningLifecycleService:
             for field in (
                 "indicative_budget", "preferred_transport", "day_start",
                 "day_end", "traveler_count", "preference_overrides",
-                "must_visit", "avoid", "activities", "food_preferences",
+                "must_visit", "must_visit_override", "avoid", "activities", "food_preferences",
                 "base_poi_id", "areas",
             ):
                 if field in overrides:
@@ -431,11 +598,16 @@ class PlanningLifecycleService:
                 profile_snapshot = dict(effective_snapshot.get("profile_snapshot") or {})
                 profile_snapshot["accessibility_needs"] = overrides["accessibility"]
                 effective_snapshot["profile_snapshot"] = profile_snapshot
+            if grouped:
+                apply_group_inputs(effective_snapshot, group_inputs)
             input_payload = {
                 "trip": effective_snapshot,
                 "constraint_overrides": overrides,
                 "request_kind": request_kind,
             }
+            if grouped:
+                input_payload["group_collaboration"] = True
+                input_payload["group_hard_inputs"] = group_hard_inputs(group_inputs)
             fingerprint = canonical_fingerprint({
                 "trip_id": str(trip_id),
                 "trip_version": trip.version,
@@ -443,6 +615,7 @@ class PlanningLifecycleService:
                 "overrides": overrides,
                 "source_version_id": str(source_version_id) if source_version_id else None,
                 "remaining_context": remaining,
+                **({"group_inputs": group_inputs} if grouped else {}),
             })
             existing = session.scalar(select(PlanningRequestModel).where(
                 PlanningRequestModel.account_id == principal.account_id,
@@ -458,13 +631,42 @@ class PlanningLifecycleService:
                     )
                 return request_public(session, existing)
             if request_kind == "replan":
+                active = active_for_trip(session, trip_id)
+                if source_version_id and (active is None or active.version_id != source_version_id):
+                    raise IdentityError(
+                        "SOURCE_VERSION_STALE", "Lịch đang dùng đã thay đổi. Hãy mở lại lịch.", 409,
+                    )
                 # Which part of the trip is left: resolved once, after the replay check
                 # (a retry gets the plan it asked for even when that time has passed),
                 # outside the fingerprint (the clock is not part of what was sent),
                 # and kept with the request so its answer says what it planned.
+                now = self._clock()
                 remaining["window"] = _window(
-                    effective_snapshot, remaining.get("remaining_from"), self._clock()
+                    effective_snapshot, remaining.get("remaining_from"), now
                 )
+                if (
+                    remaining.get("current_poi_id")
+                    and remaining.get("current_poi_date") is None
+                ):
+                    remaining["current_poi_date"] = _moment_date(
+                        remaining.get("remaining_from"), now
+                    )
+                if (
+                    remaining.get("include_current_stop")
+                    and remaining.get("current_poi_date") not in (
+                        None, remaining["window"]["date"]
+                    )
+                ):
+                    raise IdentityError(
+                        "REPLAN_WINDOW_CLOSED",
+                        "Ngày đã chọn không còn đủ thời gian để thêm điểm dừng.",
+                        409,
+                    )
+                if remaining.get("current_location"):
+                    # The day the GPS fix was taken: only a window on it starts there.
+                    remaining["current_location_date"] = _moment_date(
+                        remaining.get("remaining_from"), now
+                    )
             row = PlanningRequestModel(
                 account_id=principal.account_id,
                 trip_id=trip.trip_id,
@@ -499,11 +701,21 @@ class PlanningLifecycleService:
                     )
                 return request_public(session, existing)
             request_id = row.request_id
-            planner_input = _trip_request(effective_snapshot, remaining)
+            # What the stops done bought is not charged again (a summit stop's Sun
+            # World ticket, the cano of the island the traveller is on).
+            paid, paid_today = self._paid_access(done_stops, remaining.get("window"))
+            planner_input = _trip_request(effective_snapshot, remaining, paid, paid_today)
 
+        retained_completed_pois = {
+            stop["poi_id"]
+            for stop in (remaining.get("group_retained_stops") or [])
+            if stop.get("status") == "completed" and stop.get("poi_id")
+        }
         try:
             planned = self._planner(planner_input, target_count, request_kind)
             plans = list(planned.get("plans") or [])[:target_count]
+            if grouped:
+                plans = ranked_group_plans(plans, group_inputs, retained_completed_pois)
         except IdentityError as exc:
             with session_scope(self.settings.database_url) as session:
                 row = session.get(PlanningRequestModel, request_id, with_for_update=True)
@@ -522,12 +734,38 @@ class PlanningLifecycleService:
                 return request_public(session, row)
 
         with session_scope(self.settings.database_url) as session:
+            # Serialize publication with voting and leader acceptance for this trip.
+            trip = owned_trip(session, principal.account_id, trip_id, lock=True) if grouped else None
             row = session.get(PlanningRequestModel, request_id, with_for_update=True)
+            if grouped and not group_conditions_match(
+                row, group_planning_inputs(session, trip_id), trip.traveler_count
+            ):
+                row.status = "failed"
+                row.failure_code = "GROUP_INPUTS_CHANGED"
+                row.completed_at = _now()
+                session.flush()
+                return request_public(session, row)
+            if (
+                grouped
+                and request_kind == "replan"
+                and _actual_spend(session, trip_id, grouped=True)
+                != remaining.get("actual_spend")
+            ):
+                row.status = "failed"
+                row.failure_code = "GROUP_EXPENSES_CHANGED"
+                row.completed_at = _now()
+                session.flush()
+                return request_public(session, row)
             seen: set[str] = set()
             rank = 0
             for plan in plans:
                 poi_ids = {item.get("poi_id") for item in plan.get("activities") or []}
-                if (not set(planner_input.get("must_visit") or []).issubset(poi_ids)
+                required_must = (
+                    plan.get("_effective_must_visit")
+                    if "_effective_must_visit" in plan
+                    else planner_input.get("must_visit") or []
+                )
+                if (not set(required_must).issubset(poi_ids)
                         or set(planner_input.get("avoid") or []).intersection(poi_ids)):
                     continue
                 gate = dict(plan.get("gate") or {})
@@ -547,12 +785,30 @@ class PlanningLifecycleService:
                 seen.add(fingerprint)
                 rank += 1
                 public_plan = dict(plan)
+                public_plan.pop("_effective_must_visit", None)
                 public_plan["preserved_completed"] = remaining.get(
                     "completed_activity_ids", []
                 )
                 if remaining.get("window"):
                     # The trip day, date and time this replan starts at.
                     public_plan["window"] = remaining["window"]
+                if remaining.get("group_retained_stops"):
+                    public_plan["group_retained_stops"] = remaining["group_retained_stops"]
+                if grouped:
+                    suggested = group_inputs.get("priority_poi_ids") or []
+                    covered_pois = poi_ids | retained_completed_pois
+                    public_plan["group_priority_matches"] = [pid for pid in suggested if pid in covered_pois]
+                    public_plan["group_priority_unmatched"] = [pid for pid in suggested if pid not in covered_pois]
+                    public_plan["group_plan_date"] = planner_input["date"]
+                    window = remaining.get("window")
+                    resume = planner_input.get("resume") or {}
+                    origin = resume.get("origin") if resume else planner_input.get("origin")
+                    if window and origin and origin.get("poi_id"):
+                        public_plan["group_departure"] = {
+                            "poi_id": origin["poi_id"],
+                            "day": window["day"],
+                            "time": window["start_time"],
+                        }
                 session.add(ItineraryAlternativeModel(
                     request_id=row.request_id,
                     trip_id=row.trip_id,
@@ -573,6 +829,14 @@ class PlanningLifecycleService:
             row.status = "completed"
             row.completed_at = _now()
             session.flush()
+            if rank and trip is not None:
+                latest = latest_group_round(session, trip, row.data_version)
+                if latest is not None and latest.request_id == row.request_id:
+                    label = "lịch mới cho phần còn lại" if request_kind == "replan" else "lịch cho chuyến đi"
+                    post_plan_event(
+                        session, trip_id, f"Có {rank} phương án {label}. Mở Lịch nhóm để cùng xem và bình chọn.",
+                        f"plans-ready:{request_id}",
+                    )
             return request_public(session, row)
 
     def get_request(self, principal, request_id: UUID) -> dict:
@@ -584,6 +848,12 @@ class PlanningLifecycleService:
     def accept(self, principal, alternative_id: UUID, idempotency_key: str) -> dict:
         key = _require_key(idempotency_key)
         with session_scope(self.settings.database_url) as session:
+            alternative = owned_alternative(
+                session, principal.account_id, alternative_id
+            )
+            # Always acquire trip lock before alternative lock to match TripService.update
+            # and prevent AB-BA deadlocks.
+            trip = owned_trip(session, principal.account_id, alternative.trip_id, lock=True)
             alternative = owned_alternative(
                 session, principal.account_id, alternative_id, lock=True
             )
@@ -610,13 +880,15 @@ class PlanningLifecycleService:
                     "version": version_detail(version, active.version_id if active else None),
                     "transition": transition_public(replay),
                 }
-            trip = owned_trip(session, principal.account_id, alternative.trip_id, lock=True)
             if request.status != "completed" or alternative.selectability_state != "current":
                 raise IdentityError("ALTERNATIVE_STALE", "Phương án không còn có thể chọn.", 409)
             if trip.version != request.trip_version or request.data_version != self.settings.snapshot_name:
                 alternative.selectability_state = "invalidated"
                 trip.review_state = "needs_review"
                 raise IdentityError("ALTERNATIVE_STALE", "Dữ liệu chuyến đi đã thay đổi.", 409)
+            grouped = group_exists(session, trip.trip_id)
+            if grouped:
+                _check_group_acceptance(session, trip, request, self.settings.snapshot_name)
             families = alternative.gate_payload.get("families") or {}
             if (
                 not alternative.gate_payload.get("passed")
@@ -673,6 +945,7 @@ class PlanningLifecycleService:
             )
             session.add(acceptance)
             transition = ItineraryVersionTransitionModel(
+                transition_id=uuid4(),
                 account_id=principal.account_id,
                 trip_id=trip.trip_id,
                 from_version_id=active.version_id if active else None,
@@ -694,12 +967,27 @@ class PlanningLifecycleService:
                 active.revision += 1
                 active.updated_at = _now()
             alternative.selectability_state = "selected"
-            session.execute(update(ItineraryAlternativeModel).where(
-                ItineraryAlternativeModel.request_id == request.request_id,
+            supersede_filter = [
                 ItineraryAlternativeModel.alternative_id != alternative.alternative_id,
                 ItineraryAlternativeModel.selectability_state == "current",
-            ).values(selectability_state="superseded"))
+            ]
+            if grouped:
+                supersede_filter.append(ItineraryAlternativeModel.trip_id == trip.trip_id)
+            else:
+                supersede_filter.append(
+                    ItineraryAlternativeModel.request_id == request.request_id
+                )
+            session.execute(
+                update(ItineraryAlternativeModel)
+                .where(*supersede_filter)
+                .values(selectability_state="superseded")
+            )
             trip.review_state = "current"
+            if grouped:
+                post_plan_event(
+                    session, trip.trip_id, "Trưởng nhóm đã chốt lịch. Mở Lịch nhóm để xem.",
+                    f"plan-published:{version.version_id}",
+                )
             session.flush()
             return {
                 "acceptance": acceptance_public(acceptance),
@@ -762,12 +1050,26 @@ class PlanningLifecycleService:
             active = active_for_trip(session, trip.trip_id, lock=True)
             if active is None:
                 raise IdentityError("STATE_CONFLICT", "Chuyến đi chưa có lịch đang dùng.", 409)
+            grouped = group_exists(session, trip.trip_id)
+            if grouped:
+                recorded = version.request_payload or {}
+                if not recorded.get("group_collaboration") or not group_conditions_match_payload(
+                    recorded,
+                    group_planning_inputs(session, trip.trip_id),
+                    trip.traveler_count,
+                ):
+                    raise IdentityError(
+                        "GROUP_INPUTS_CHANGED",
+                        "Phiên bản này không còn khớp điều kiện hiện tại của nhóm.",
+                        409,
+                    )
             transition = ItineraryVersionTransitionModel(
                 account_id=principal.account_id,
                 trip_id=trip.trip_id,
                 from_version_id=active.version_id,
                 to_version_id=version.version_id,
                 reason="reactivate",
+                transition_id=uuid4(),
                 idempotency_key=key,
                 correlation_id=get_correlation_id(),
             )
@@ -776,6 +1078,19 @@ class PlanningLifecycleService:
             active.revision += 1
             active.updated_at = _now()
             trip.review_state = "current"
+            if grouped:
+                session.execute(
+                    update(ItineraryAlternativeModel)
+                    .where(
+                        ItineraryAlternativeModel.trip_id == trip.trip_id,
+                        ItineraryAlternativeModel.selectability_state == "current",
+                    )
+                    .values(selectability_state="superseded")
+                )
+                post_plan_event(
+                    session, trip.trip_id, "Trưởng nhóm đã dùng lại một lịch đã lưu.",
+                    f"plan-published:{transition.transition_id}",
+                )
             session.flush()
             return {"version": version_detail(version, version.version_id),
                     "transition": transition_public(transition)}
@@ -792,53 +1107,80 @@ class PlanningLifecycleService:
         What is done, skipped or unavailable is excluded, the budget is what is left
         after the expenses, the first day resumes where the traveller last finished a
         stop that day, and the window starts at `remaining_from` or now (`_window`).
+        What the done stops bought is not charged again (`_paid_by`): their tickets
+        on every day left, the cano of a stop done that day for the rest of that day.
         The constraints are those the source version was planned with, with
         `changed_constraints` on top (`_replan_overrides`).
         """
         source_id = UUID(str(payload.get("source_version_id")))
         with session_scope(self.settings.database_url) as session:
+            trip = owned_trip(session, principal.account_id, trip_id, lock=True)
             source = owned_version(session, principal.account_id, source_id)
             if source.trip_id != trip_id:
                 raise IdentityError("NOT_FOUND", "Không tìm thấy phiên bản lịch trình.", 404)
             active = active_for_trip(session, trip_id)
             if active is None or active.version_id != source.version_id:
                 raise IdentityError("SOURCE_VERSION_STALE", "Phiên bản nguồn không còn đang dùng.", 409)
-            activity_rows = list(session.execute(
-                select(
-                    TripActivityModel.activity_id,
-                    TripActivityModel.progress_state,
-                    TripActivityModel.poi_id,
-                    TripActivityModel.position,
-                    TripDayModel.local_date.label("day_date"),
-                )
-                .join(TripDayModel, TripDayModel.day_id == TripActivityModel.day_id)
-                .where(TripDayModel.trip_id == trip_id)
-            ))
+            grouped = group_exists(session, trip_id)
+            shared_stops = trip_stops(session, trip, source if grouped else None)
             known = {
-                str(item.activity_id): {
-                    "state": item.progress_state,
-                    "poi_id": item.poi_id,
-                    "date": item.day_date.isoformat(),
-                    # By date, not by the day's position: a trip moved to earlier
-                    # dates appends its new first day after the days it kept.
-                    "order": (item.day_date.isoformat(), item.position),
-                }
-                for item in activity_rows
+                item["id"]: {**item, "order": (
+                    stop_order(item) if grouped else (item["date"], item["position"])
+                )}
+                for item in shared_stops
             }
             changes = dict(payload.get("changed_constraints") or {})
             overrides = _replan_overrides(source.request_payload, changes)
-            completed = list(dict.fromkeys(payload.get("completed_activity_ids") or [
-                key for key, item in known.items() if item["state"] == "completed"
+            req_completed = list(dict.fromkeys(payload.get("completed_activity_ids") or []))
+            req_skipped = list(dict.fromkeys(payload.get("skipped_activity_ids") or []))
+            if any(item not in known for item in req_completed + req_skipped):
+                raise IdentityError("VALIDATION_ERROR", "Hoạt động không thuộc lịch của chuyến đi.", 422)
+            if set(req_completed) & set(req_skipped):
+                raise IdentityError(
+                    "VALIDATION_ERROR", "Mỗi điểm chỉ có thể đánh dấu đã đi hoặc bỏ qua.", 422,
+                )
+            # Explicit status updates may correct a previously retained status.
+            completed = list(dict.fromkeys([
+                *(key for key, item in known.items()
+                  if item["status"] == "completed" and key not in req_skipped),
+                *req_completed,
             ]))
-            skipped = list(dict.fromkeys(payload.get("skipped_activity_ids") or [
-                key for key, item in known.items() if item["state"] == "skipped"
+            skipped = list(dict.fromkeys([
+                *(key for key, item in known.items()
+                  if item["status"] == "skipped" and key not in req_completed),
+                *req_skipped,
             ]))
-            if any(item not in known for item in completed + skipped):
-                raise IdentityError("VALIDATION_ERROR", "Hoạt động replan không thuộc chuyến đi.", 422)
-            actual_spend = session.scalar(select(func.coalesce(func.sum(
-                ExpenseEntryModel.amount
-            ), Decimal("0"))).where(ExpenseEntryModel.trip_id == trip_id))
+            if grouped:
+                try:
+                    window_date = _window(
+                        trip_public(session, trip, include_days=False),
+                        payload.get("remaining_from"),
+                        self._clock(),
+                    )["date"]
+                except IdentityError:
+                    window_date = None
+                if window_date is not None:
+                    # Retain earlier-day group stops when replanning on a later day
+                    # so Day-1 stops do not vanish or lose avoid/paid_access protection.
+                    earlier = [
+                        key for key, item in known.items()
+                        if item["date"] < window_date
+                        and key not in completed
+                        and key not in skipped
+                    ]
+                    completed = list(dict.fromkeys([*completed, *earlier]))
             here = _current_stop(completed, known) or {}
+            current_poi = payload.get("current_poi_id")
+            include_current_stop = bool(payload.get("include_current_stop"))
+            if include_current_stop and not current_poi:
+                raise IdentityError(
+                    "VALIDATION_ERROR", "Hãy chọn địa điểm để thêm vào lịch.", 422,
+                )
+            if current_poi:
+                _require_routable_start(current_poi, self.settings.snapshot_dir)
+                current_date, _ = _moment(payload.get("remaining_from"))
+                here = {"poi_id": current_poi,
+                        "date": current_date.isoformat() if current_date else None}
             remaining = {
                 "completed_activity_ids": completed,
                 "skipped_activity_ids": skipped,
@@ -853,10 +1195,36 @@ class PlanningLifecycleService:
                 "remaining_from": payload.get("remaining_from"),
                 "unavailable_poi_ids": list(payload.get("unavailable_poi_ids") or []),
                 "changed_constraints": changes,
-                "actual_spend": float(actual_spend or 0),
+                "actual_spend": _actual_spend(session, trip_id, grouped=grouped),
                 "current_poi_id": here.get("poi_id"),
                 "current_poi_date": here.get("date"),
             }
+            if include_current_stop:
+                gone = (remaining["completed_poi_ids"] + remaining["skipped_poi_ids"]
+                        + remaining["unavailable_poi_ids"])
+                if current_poi in gone:
+                    raise IdentityError(
+                        "VALIDATION_ERROR",
+                        "Điểm này đã đi, đã bỏ qua hoặc đang đóng. Bạn vẫn có thể chọn làm điểm xuất phát.",
+                        422,
+                    )
+                remaining["include_current_stop"] = True
+            if grouped:
+                retained = [
+                    {key: value for key, value in known[item].items() if key != "order"}
+                    | {"status": status}
+                    for items, status in ((completed, "completed"), (skipped, "skipped"))
+                    for item in items
+                ]
+                remaining["group_retained_stops"] = sorted(retained, key=stop_order)
+            # On which day each stop was done: its ticket counts for the trip, its
+            # cano only for that day.
+            done = [{"poi_id": known[item]["poi_id"], "date": known[item]["date"]}
+                    for item in completed if known[item]["poi_id"]]
+            fix = _device_fix(payload.get("current_location"))
+            if fix:
+                # Only when sent: a replan without it keeps the fingerprint it had before.
+                remaining["current_location"] = fix
         return self.create_planning_request(
             principal,
             trip_id,
@@ -866,4 +1234,5 @@ class PlanningLifecycleService:
             request_kind="replan",
             source_version_id=source_id,
             remaining_context=remaining,
+            done_stops=done,
         )

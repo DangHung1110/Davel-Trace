@@ -27,7 +27,7 @@ def test_search_is_diacritic_insensitive_stable_and_verified_first():
     result, total = search_places(rows, "CAU rong", "landmark", 2, 0)
     assert total == 3
     assert [item["poi_id"] for item in result] == ["a", "z"]
-    assert normalize_text("Đà Nẵng") == "đa nang"  # Vietnamese đ is not a combining mark.
+    assert normalize_text("Đà Nẵng") == "da nang"  # Vietnamese đ folds to d for diacritic-free search.
 
 
 def test_snapshot_search_and_detail_include_version_and_unknown_evidence():

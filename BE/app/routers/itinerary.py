@@ -48,13 +48,14 @@ from BE.app.services import matrix as matrix_svc
 from BE.app.services import pool as pool_svc
 from BE.app.services import profile_filter
 from BE.app.services import gate as gate_svc
+from BE.app.services import gps_origin
 from BE.app.services import multiday
 from BE.app.services import rank as rank_svc
-from BE.common import effective_fee, merged_into
+from BE.common import PAID_ACCESS, merged_into, visit_fee
 from BE.app.services import ranker as ranker_svc
 from BE.app.services import retrieval as retrieval_svc
 from BE.app.services import templates
-from BE.app.services import trip_ctx
+from BE.app.services import trip_ctx, plan_pipeline
 from BE.app.services.optimizer import POOL_DEFAULT_BAND
 from BE.app.services.profiles import build_plan
 
@@ -100,8 +101,9 @@ class ItineraryIn(BaseModel):
 # are with those settings).
 PLAN_WORKERS = 1
 PLAN_DETERMINISTIC_TIME = 5.0
-# Only a last guard for an overloaded machine; it should never be what stops a solve.
-PLAN_WALL_LIMIT_S = 60.0
+# API wall guards; offline callers retain their own deterministic budgets.
+PLAN_WALL_LIMIT_S = float(os.environ.get("DAVEL_PLAN_WALL_S") or 30.0)
+POOL_ENUM_WALL_CAP_S = float(os.environ.get("DAVEL_POOL_ENUM_WALL_S") or 25.0)
 # The app needs actionable options while the user is waiting. It uses the same
 # objectives and hard gate with a smaller search allowance per solve.
 APP_PLAN_DETERMINISTIC_TIME = 0.85
@@ -109,21 +111,7 @@ APP_DISTINCT_DETERMINISTIC_TIME = 0.45
 APP_PLAN_WALL_LIMIT_S = 7.0
 
 
-def _origin_id(origin: dict | None, by_id: dict, cells) -> tuple[str | None, str | None]:
-    """`trip.origin` -> (the place each day starts from, why it was not usable).
-
-    Only a snapshot place with a matrix row can anchor a day (every leg comes from
-    the matrix); a bare lat/lon is not routed, so it keeps the open tour silently.
-    """
-    pid = (origin or {}).get("poi_id")
-    if not pid:
-        return None, None
-    if pid not in by_id:
-        return None, f"khong dung diem xuat phat '{pid}': khong co trong du lieu"
-    if not matrix_svc.has_row(cells, pid):
-        name = by_id[pid].get("name") or pid
-        return None, f"khong dung diem xuat phat '{name}': chua co ma tran di chuyen"
-    return pid, None
+from BE.app.services.plan_pipeline import _place_id, is_gps, _origin_id, _gps_report
 
 
 @router.post("/itinerary")
@@ -150,114 +138,12 @@ def plan_itinerary(body: ItineraryIn, diverse: bool = False, *, interactive: boo
         return error("SNAPSHOT_MISSING",
                      f"snapshot dir {settings.snapshot_dir} chua co (doi lane A T003b)", 503)
 
-    trip = body.trip.model_dump()
-    trip["meals"] = True  # a planned day eats: lunch and dinner when it covers them
-    profile = trip.get("profile") or {}
-    by_id = {p["poi_id"]: p for p in pois}
-
-    # Hard profile pre-filter (onboarding): allergy / must_avoid /
-    # accessibility drop POIs BEFORE retrieval and ranking. Every drop is
-    # reported as an assumption-style warning; missing tags never crash.
-    pois, profile_drops = profile_filter.hard_filter(pois, profile)
-    dropped_ids = {d["poi_id"] for d in profile_drops}
-    # The planner only ever sees what survived the hard filter; `by_id`
-    # (full snapshot) stays for drop reporting and must_visit name lookup.
-    allowed_by_id = {p["poi_id"]: p for p in pois}
-
-    # Day template V1: one of three hard archetypes, selected from the profile.
-    # Only an explicitly onboarded request gets one; a legacy client that never
-    # sent `profile` keeps the previous unconstrained behaviour.
-    profile_provided = "profile" in body.trip.model_fields_set
-    if not profile_provided:
-        # TripRequest fills a neutral default profile; an omitted profile is
-        # NOT onboarding, so it must not trigger the universal lunch/rest lock
-        # (or a template) downstream.
-        trip.pop("profile", None)
-    tpl_name = templates.select_template(profile) if profile_provided else ""
-
-    # must_visit rac tu parser (ten mon an thay vi dia diem) se lam optimizer vo
-    # nghiem. Chi giu muc khop poi_id hoac ten POI trong snapshot, khong bi
-    # hard-filter ho so va hop template; con lai xuong warnings.
-    name_to_id = {(p.get("name") or "").strip().lower(): pid
-                  for pid, p in by_id.items()}
-    kept_must, dropped_must = [], []
-    retired_warnings_merged: list[str] = []
-    for m in trip.get("must_visit", []):
-        key = (m or "").strip()
-        pid = key if key in by_id else name_to_id.get(key.lower())
-        target = merged_into(by_id.get(pid)) if pid else None
-        if target and target in by_id:
-            # a record folded into another one (decisions "gộp vào"): the kept one
-            retired_warnings_merged.append(
-                f"'{by_id[pid].get('name') or m}' da gop vao '{by_id[target].get('name')}'")
-            pid = target
-        if pid is None:
-            dropped_must.append((m, "khong co trong du lieu"))
-        elif pid in dropped_ids:
-            dropped_must.append((m, "bi loai boi ho so ca nhan"))
-        elif tpl_name and not templates.allows(by_id[pid], tpl_name):
-            dropped_must.append((m, f"khong hop template {tpl_name}"))
-        else:
-            kept_must.append(pid)
-    trip["must_visit"] = kept_must
-    retired_warnings = [
-        f"khong dua vao lich '{m}': {why}" for m, why in dropped_must] + retired_warnings_merged
-
-    cells = matrix_svc.load_cells(settings.snapshot_dir)
-    # A day that starts at the traveller's base (or where a replan resumes) charges
-    # its first drive; a base the matrix cannot route from keeps the open tour.
-    origin_id, origin_warning = _origin_id(trip.get("origin"), by_id, cells)
-    if origin_id:
-        trip["origin_id"] = origin_id
-    if origin_warning:
-        retired_warnings.append(origin_warning)
-    if trip.get("resume"):
-        # A replan in the middle of the first day: that day starts later, from where the
-        # traveller is (multiday applies it to the first day only). A place the matrix
-        # cannot route leaves that day an open tour, not the base they are not at.
-        resume = trip["resume"]
-        resume_id, resume_warning = (_origin_id(resume["origin"], by_id, cells)
-                                     if resume.get("origin") else (origin_id, None))
-        trip["resume"] = {"start_time": resume["start_time"], "origin_id": resume_id}
-        if resume_warning:
-            retired_warnings.append(resume_warning)
-    retrieval = retrieval_svc.retrieve(trip, pois, cells)
-    if trip.get("areas") and not any(p.get("zone") for p in pois):
-        # danang-v1 has no zones: say the choice did nothing instead of ignoring it.
-        retired_warnings.append("khong loc theo khu vuc: du lieu nay chua chia khu vuc")
-    # An unverified must_visit is reported under `needs_verification` (FR-013) and
-    # never planned: left in the list it is a stop the solver must make and cannot,
-    # and the traveller gets no plan at all.
-    unverified_must = [m for m in trip["must_visit"] if not by_id[m].get("verified")]
-    trip["must_visit"] = [m for m in trip["must_visit"] if m not in unverified_must]
-    retired_warnings += [f"khong dua vao lich '{by_id[m].get('name')}': diem chua xac minh"
-                         for m in unverified_must]
-    candidate_ids = [c["poi_id"] for c in retrieval["candidates"]]
-    # Trip context (dynamic state): live weather for the trip hours + the
-    # conditional meal rhythm + the hourly traveler state. It closes the
-    # rank rain_prob dead branch (rain per hour, max over the trip) and
-    # feeds the satiety/fatigue/heat/dip/evening rules. Built even without a
-    # profile (weather/time are universal) but only a profile turns on the
-    # state multipliers (dynamic_state), so legacy requests stay identical.
-    ctx = trip_ctx.build(trip, profile if profile_provided else {})
-    # C1 + onboarding: rank sees the real trip AND profile preferences
-    # (food_prefs/activities drive pref_match, fitness effort fit,
-    # outdoor_bias and spending_level the taste/price fit).
-    user = {"budget": trip["budget"]}
-    for key in ("fitness", "spending_level", "pace", "outdoor_bias",
-                "accessibility"):
-        if profile.get(key) is not None:
-            user[key] = profile[key]
-    for key in ("food_prefs", "activities"):
-        merged = _merge_lists(trip.get(key), profile.get(key))
-        if merged:
-            user[key] = merged
-    ranked = rank_svc.rank(
-        [by_id[poi_id] for poi_id in candidate_ids],
-        user,
-        {**ctx, "hour": trip["start_time"]},
-    )
-
+    prepared = plan_pipeline.prepare(body.trip.model_dump(), pois,
+        matrix_svc.load_cells(settings.snapshot_dir),
+        profile_provided="profile" in body.trip.model_fields_set, normalized=True)
+    trip, profile, by_id, pois, allowed_by_id, cells, profile_drops, tpl_name, retired_warnings, retrieval, ctx, ranked, gps_report = (
+        prepared[k] for k in ("trip", "profile", "by_id", "pois", "allowed_by_id", "cells",
+                             "profile_drops", "tpl_name", "retired_warnings", "retrieval", "ctx", "ranked", "gps_report"))
     drop_counts: dict[str, int] = {}
     verified_drops = [d for d in profile_drops
                       if (by_id.get(d["poi_id"]) or {}).get("verified")]
@@ -297,6 +183,12 @@ def plan_itinerary(body: ItineraryIn, diverse: bool = False, *, interactive: boo
         plan["profile_filter"] = {"dropped": len(verified_drops),
                                   "dropped_all": len(profile_drops),
                                   "rules": drop_counts}
+        if gps_report is not None:
+            plan["gps_origin"] = gps_report
+        if prepared["must_visit_conflicts"]:
+            plan["must_visit_conflicts"] = prepared["must_visit_conflicts"]
+        if trip.get("must_visit_override"):
+            plan["must_visit_override"] = trip["must_visit_override"]
         warnings = base_warnings + list(plan.get("warnings") or [])
         if warnings:
             plan["warnings"] = warnings
@@ -304,39 +196,17 @@ def plan_itinerary(body: ItineraryIn, diverse: bool = False, *, interactive: boo
             plan.pop("warnings", None)
         return plan
 
-    day_contexts = {(trip.get("date") or "", 0, trip.get("start_time")): ctx}
-
-    def day_ctx(day_trip: dict) -> dict:
-        """The context of one day of the trip: day 2 has the forecast of ITS date, or
-        of the day after the first when the trip has no date, and a first day that
-        resumes later (`resume`) the hours it has left (the fetch is memoized, so this
-        costs a dictionary and no network)."""
-        key = (day_trip.get("date") or "", int(day_trip.get("day_offset") or 0),
-               day_trip.get("start_time"))
-        if key not in day_contexts:
-            day_contexts[key] = trip_ctx.build(day_trip, profile if profile_provided else {})
-        return day_contexts[key]
-
     search_time = APP_PLAN_DETERMINISTIC_TIME if interactive else PLAN_DETERMINISTIC_TIME
     wall_limit_s = APP_PLAN_WALL_LIMIT_S if interactive else PLAN_WALL_LIMIT_S
 
     def build_one(profile_name: str, pool_size: int = 1,
                   deterministic_time: float = search_time, **extra) -> dict:
-        def solve(day_trip: dict, used: frozenset, diagnose: bool) -> dict:
-            # A solution pool is one day's alternatives: a longer trip plans argmax days.
-            several = day_trip is not trip
-            return dict(build_plan(
-                profile=profile_name, trip=day_trip,
-                ranked=[r for r in ranked if r.get("poi_id") not in used],
-                pois_by_id=allowed_by_id, cells=cells, template=tpl_name, ctx=day_ctx(day_trip),
-                pool_size=1 if several else pool_size,
-                timeout_s=wall_limit_s, workers=PLAN_WORKERS,
-                deterministic_time=deterministic_time,
-                diagnose=diagnose and not interactive, **extra))
-
-        plan = dict(multiday.build_trip(
-            solve, trip,
-            lambda itinerary, whole: gate_svc.report(itinerary, whole, allowed_by_id, cells)))
+        if interactive and "diagnose" not in extra:
+            extra["diagnose"] = False
+        plan = plan_pipeline.solve_prepared(prepared, profile_name, pool_size=pool_size,
+            workers=PLAN_WORKERS, timeout_s=wall_limit_s,
+            pool_wall_cap_s=POOL_ENUM_WALL_CAP_S,
+            deterministic_time=deterministic_time, builder=build_plan, **extra)
         plan["profile"] = profile_name
         return plan
 
@@ -368,6 +238,7 @@ def plan_itinerary(body: ItineraryIn, diverse: bool = False, *, interactive: boo
 
     guarantee = None
     pool_stats = None
+    request_first = bool(body.trip.activities or body.trip.must_visit)
     if diverse:
         # Diverse mode: the first profile's pool + every profile's argmax are
         # merged, then greedy MMR picks the top-3 pairwise-different plans.
@@ -388,6 +259,7 @@ def plan_itinerary(body: ItineraryIn, diverse: bool = False, *, interactive: boo
             for member, q in zip(members, qs):
                 member["_quality"] = q
                 merged.append(member)
+        merged = pool_svc.prefer_complete(merged)
         picked = pool_svc.mmr_select(
             merged, k=DIVERSE_K, qualities=[m["_quality"] for m in merged])
         # USER DECISION: the returned options must be genuinely different, in
@@ -395,7 +267,7 @@ def plan_itinerary(body: ItineraryIn, diverse: bool = False, *, interactive: boo
         # ceiling; replace the loser from the same merged pool.
         picked, guarantee = pool_svc.enforce_pairwise(
             picked, pool_svc.MAX_PAIRWISE_JACCARD,
-            refill=lambda _plan, _others: merged)
+            refill=lambda _plan, _others: merged, allow_fewer=request_first)
         first_stats = (raw[0].get("solution_pool") or {}) if raw else {}
         pool_stats = pool_svc.pool_report(
             {"found": len(merged), "in_band": len(merged),
@@ -428,9 +300,10 @@ def plan_itinerary(body: ItineraryIn, diverse: bool = False, *, interactive: boo
             previous.append(plan)
             plans.append(plan)
     else:
+        raw = pool_svc.prefer_complete(raw)
         if len(raw) > 1:
             raw, guarantee = pool_svc.enforce_pairwise(
-                raw, pool_svc.MAX_PAIRWISE_JACCARD, refill=refill)
+                raw, pool_svc.MAX_PAIRWISE_JACCARD, refill=refill, allow_fewer=request_first)
         else:
             _picked, guarantee = pool_svc.enforce_pairwise(raw)
         plans = [decorate(plan, plan.get("profile") or "balanced")
@@ -450,6 +323,12 @@ def plan_itinerary(body: ItineraryIn, diverse: bool = False, *, interactive: boo
                  "in_band": len(plans), "elapsed_s": 0.0},
                 report_items, len(plans))
             pool_stats.update(_guarantee_fields(guarantee))
+
+    if len(plans) < len(body.profiles) and any(pool_svc.request_complete(p) for p in plans):
+        for plan in plans:
+            plan.setdefault('warnings', []).append(
+                f'chi tra {len(plans)} phuong an dap ung du yeu cau; '
+                'khong chen phuong an thieu yeu cau de du so lua chon')
 
     # Make every returned itinerary immediately selectable. The store keeps
     # the full plan (incl. T061e `_context` for /replan); the public
@@ -527,7 +406,7 @@ def _shadow_reference(plans: list[dict], by_id: dict) -> list[dict]:
             pois.append({"poi_id": act.get("poi_id"),
                          "type": poi.get("type"),
                          "price_level": poi.get("price_level"),
-                         "fee": effective_fee(poi),
+                         "fee": visit_fee(poi),
                          "rating": poi.get("rating"),
                          "intensity": poi.get("intensity")})
         refs.append({

@@ -1,10 +1,11 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import '../../management/data/management_repository.dart';
-import '../../management/domain/models.dart';
+import '../../management/management.dart';
 import '../../planning/domain/models.dart';
+import '../../planning/domain/plan_days.dart';
 import 'map_screen.dart';
 import 'map_stop.dart';
 
@@ -19,6 +20,7 @@ class PlannedRouteMap extends StatefulWidget {
     this.resolvePlace,
     this.isDraft = false,
     this.isActive = true,
+    this.initialDay,
   });
 
   final PlanAlternative plan;
@@ -29,33 +31,68 @@ class PlannedRouteMap extends StatefulWidget {
   final Future<PoiItem?> Function(String)? resolvePlace;
   final bool isDraft;
   final bool isActive;
+  final int? initialDay;
 
   @override
   State<PlannedRouteMap> createState() => _PlannedRouteMapState();
 }
 
 class _PlannedRouteMapState extends State<PlannedRouteMap> {
-  late final _preview = _loadPreview();
+  late int _day = _availableDay(widget.initialDay);
+  late Future<(List<MapStop>, RoutePreviewData)> _preview = _loadPreview();
 
-  Future<PoiItem?> _place(String id) async {
+  int _availableDay(int? preferred) {
+    final days = widget.plan.daysInPlan;
+    return days.contains(preferred) ? preferred! : days.firstOrNull ?? 1;
+  }
+
+  @override
+  void didUpdateWidget(PlannedRouteMap oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.plan.id != widget.plan.id ||
+        oldWidget.tripId != widget.tripId ||
+        oldWidget.repository != widget.repository ||
+        oldWidget.initialDay != widget.initialDay ||
+        !mapEquals(oldWidget.plan.window, widget.plan.window) ||
+        !listEquals(oldWidget.plan.activities, widget.plan.activities)) {
+      _day = _availableDay(widget.initialDay ?? _day);
+      _preview = _loadPreview();
+    }
+  }
+
+  void _selectDay(int day) {
+    if (day == _day) return;
+    setState(() {
+      _day = day;
+      _preview = _loadPreview();
+    });
+  }
+
+  Future<PoiItem?> _place(
+    String id,
+    ManagementRepository repository,
+    Future<PoiItem?> Function(String)? resolve,
+  ) async {
     try {
-      final resolve = widget.resolvePlace;
       return await (resolve != null
           ? resolve(id)
-          : widget.repository.getPoiDetails(id));
+          : repository.getPoiDetails(id));
     } catch (_) {
       return null;
     }
   }
 
   Future<(List<MapStop>, RoutePreviewData)> _loadPreview() async {
-    final activities = widget.plan.activities;
+    final activities = widget.plan.activitiesForDay(_day);
+    final tripId = widget.tripId;
+    final repository = widget.repository;
+    final resolvePlace = widget.resolvePlace;
     final resolved = await Future.wait(
       activities.indexed.map((entry) async {
         final (index, activity) = entry;
         final id = activity['poi_id']?.toString();
         if (id == null || id.isEmpty) return null;
-        final place = await _place(id);
+        final place = await _place(id, repository, resolvePlace);
         if (place == null) return null;
         final start = (activity['start'] ?? activity['start_time'] ?? '')
             .toString();
@@ -65,7 +102,7 @@ class _PlannedRouteMapState extends State<PlannedRouteMap> {
           id: 'draft-$index',
           title: (activity['name'] ?? activity['title'] ?? place.name)
               .toString(),
-          subtitle: place.type,
+          subtitle: poiTypeLabel(category),
           time: start,
           durationMinutes: math.max(0, _minutes(end) - _minutes(start)),
           latitude: place.latitude,
@@ -79,12 +116,11 @@ class _PlannedRouteMapState extends State<PlannedRouteMap> {
     final places = resolved.whereType<(String, MapStop)>().toList();
     final stops = places.map((entry) => entry.$2).toList();
     final skipped = activities.length - stops.length;
-    final repository = widget.repository;
     RoutePreviewData? route;
     if (stops.length >= 2 && repository is DraftRouteRepository) {
       try {
         route = await (repository as DraftRouteRepository).previewDraftRoute(
-          widget.tripId,
+          tripId,
           places.map((entry) => entry.$1).toList(),
         );
       } catch (_) {
@@ -116,37 +152,89 @@ class _PlannedRouteMapState extends State<PlannedRouteMap> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(
-      child: FutureBuilder(
-        future: _preview,
-        builder: (context, snapshot) {
-          if (snapshot.data case final preview?) {
-            return MapScreen(
-              stops: preview.$1,
-              planRevision: 0,
-              tripTitle: widget.title,
-              routePreview: preview.$2,
-              isDraft: widget.isDraft,
-              isActive: widget.isActive,
-              onOpenItinerary: widget.onBack,
-            );
-          }
-          return Scaffold(
-            appBar: AppBar(
-              title: Text(widget.title),
-              leading: BackButton(onPressed: widget.onBack),
-            ),
-            body: Center(
-              child: snapshot.hasError
-                  ? const Text('Chưa tải được lộ trình.')
-                  : const CircularProgressIndicator(
-                      semanticsLabel: 'Đang tải lộ trình',
-                    ),
-            ),
-          );
-        },
+  Widget build(BuildContext context) {
+    final days = widget.plan.daysInPlan;
+    return Scaffold(
+      body: SafeArea(
+        child: Column(
+          children: [
+            if (days.length > 1)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final day in days)
+                      ChoiceChip(
+                        key: ValueKey('map-day-$day'),
+                        label: Text('Ngày $day'),
+                        selected: _day == day,
+                        onSelected: (_) => _selectDay(day),
+                      ),
+                  ],
+                ),
+              ),
+            Expanded(child: _buildPreview()),
+          ],
+        ),
       ),
-    ),
+    );
+  }
+
+  Widget _buildPreview() => FutureBuilder(
+    future: _preview,
+    builder: (context, snapshot) {
+      final ready = snapshot.connectionState == ConnectionState.done;
+      final preview = ready ? snapshot.data : null;
+      final hasStops = widget.plan.activitiesForDay(_day).isNotEmpty;
+      if (preview != null && (preview.$1.isNotEmpty || !hasStops)) {
+        return MapScreen(
+          key: ValueKey(_day),
+          stops: preview.$1,
+          planRevision: _day,
+          tripTitle: widget.title,
+          routePreview: preview.$2,
+          isDraft: widget.isDraft,
+          isActive: widget.isActive,
+          onOpenItinerary: widget.onBack,
+        );
+      }
+      return Scaffold(
+        appBar: AppBar(
+          title: Text(widget.title),
+          leading: BackButton(onPressed: widget.onBack),
+        ),
+        body: Center(
+          child: ready
+              ? SingleChildScrollView(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text(
+                        'Chưa tải được vị trí các điểm dừng.',
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton.icon(
+                        key: const Key('retry-plan-preview'),
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('Thử lại'),
+                        onPressed: () {
+                          final preview = _loadPreview();
+                          setState(() {
+                            _preview = preview;
+                          });
+                        },
+                      ),
+                    ],
+                  ),
+                )
+              : const CircularProgressIndicator(
+                  semanticsLabel: 'Đang tải lộ trình',
+                ),
+        ),
+      );
+    },
   );
 }
