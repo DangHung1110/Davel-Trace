@@ -707,6 +707,25 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
       in that mode, nor with `diagnose=False`, for a caller that will try again.
     """
     prof = profile if profile in PROFILE_REASONS else "balanced"
+    if os.environ.get("DAVEL_PAS_MODE", "").strip():
+        from BE.app.services import hint_phase1
+        if not hint_phase1.has_context():
+            with hint_phase1.context(
+                str(trip.get("trip_id") or ""),
+                trip,
+                ranked,
+                pois_by_id,
+                cells,
+                root_trip=trip,
+                profile=trip.get("profile") or {},
+            ):
+                return build_plan(
+                    profile, trip, ranked, pois_by_id, cells, workers=workers,
+                    template=template, ctx=ctx, pool_size=pool_size,
+                    timeout_s=timeout_s, deterministic_time=deterministic_time,
+                    distinct_from=distinct_from, max_rung=max_rung,
+                    diagnose=diagnose, pool_wall_cap_s=pool_wall_cap_s,
+                )
     # Everything below sees the POIs as they are on this date: that weekday's hours,
     # or closed. A must_visit closed that day leaves the plan with a warning, so the
     # rest of the day still gets planned.
