@@ -12,11 +12,13 @@ Env vars:
 """
 from __future__ import annotations
 
+from collections import deque
 from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import lru_cache
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path
 
@@ -25,7 +27,8 @@ DEFAULT_M = 28
 DEFAULT_DELTA = 1
 
 _scope: ContextVar[dict | None] = ContextVar("hint_phase1_scope", default=None)
-_events: list[dict] = []
+_events: deque[dict] = deque(maxlen=1000)  # bounded: the API process is long-lived
+_log = logging.getLogger(__name__)
 
 
 def has_context() -> bool:
@@ -147,7 +150,9 @@ def apply(model, visit, ids, must, pois) -> None:
         raise ValueError(f"Unsupported DAVEL_PAS_MODE: {mode}")
     scope = _scope.get()
     if scope is None:
-        raise ValueError("PaS requires explicit request context")
+        # A caller without request context (not every optimize() path sets one): plain solve.
+        _log.warning("PaS skipped: no request context")
+        return
 
     from BE.ml.pas.features import normalized_trip
 
@@ -155,7 +160,13 @@ def apply(model, visit, ids, must, pois) -> None:
     m = _parse_m()
     trip = normalized_trip(scope["trip"], scope["by_id"])
     protected = set(must) | set(trip.get("must_visit") or [])
-    ordered_all, _meta = _score_ordered(scope, trip, ids, protected=protected)
+    try:
+        ordered_all, _meta = _score_ordered(scope, trip, ids, protected=protected)
+    except Exception as exc:  # fail open: a broken/missing model must never break planning
+        _log.warning("PaS skipped, solving without trust region: %s", exc)
+        _events.append(dict(request_id=scope["request_id"], day=scope["day"], mode=mode,
+                            s0=[], s0_size=0, delta=delta, pool_n=len(ids), error=str(exc)))
+        return
     eligible = [pid for pid in ordered_all if pid not in protected]
     zeros = set(eligible[:m])
     selected = add_region(model, visit, ids, protected, zeros, delta)

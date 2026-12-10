@@ -127,3 +127,30 @@ def test_default_off_does_not_load_or_alter_model(monkeypatch):
     assert called == []
     assert P.events() == []
     assert before_proto == after_proto
+
+
+def test_broken_model_fails_open(monkeypatch, tmp_path):
+    by = {p["poi_id"]: p for p in POIS}
+    ids = list(by)[:6]
+    ranked = [[pid, 1.0 - 0.05 * i] for i, pid in enumerate(ids)]
+    P._load.cache_clear()
+    monkeypatch.setenv("DAVEL_PAS_MODE", "model")
+    monkeypatch.setenv("DAVEL_PAS_MODEL", str(tmp_path / "missing_model_dir"))
+    m = cp_model.CpModel()
+    v = {i: m.NewBoolVar(pid) for i, pid in enumerate(ids, 1)}
+    before = str(m.Proto())
+    P.reset()
+    with P.context("q", _trip(days=1), ranked, by, CELLS):
+        P.apply(m, v, ids, set(), [])
+    assert str(m.Proto()) == before
+    assert P.events()[-1]["s0_size"] == 0 and P.events()[-1]["error"]
+
+
+def test_missing_context_fails_open(monkeypatch):
+    monkeypatch.setenv("DAVEL_PAS_MODE", "model")
+    m = cp_model.CpModel()
+    ids = ["a", "b"]
+    v = {i: m.NewBoolVar(pid) for i, pid in enumerate(ids, 1)}
+    before = str(m.Proto())
+    P.apply(m, v, ids, set(), [])
+    assert str(m.Proto()) == before

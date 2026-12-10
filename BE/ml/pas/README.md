@@ -29,6 +29,15 @@ DAVEL_PAS_M=28
 DAVEL_PAS_DELTA=1
 ```
 
+Scope notes:
+
+- The numbers below were measured with the E4 objective weights and `deterministic_time=2.0` (or 1.5), against
+  a `det=5.0` reference. The HTTP API still plans with `PLAN_DETERMINISTIC_TIME = 5.0` and the v1 weights; this
+  PR does not change either. Lowering the API budget when PaS is on is a separate, later decision.
+- **Fail-open:** if the model cannot be loaded or scored (missing file, checksum mismatch, bad scores) or the
+  caller set no request context, PaS logs a warning and the day is solved without the trust region. It never
+  fails a plan.
+
 ## Holdout Evaluation Summary (200 Fresh Held-Out Requests, E4 / HYBRID / cap=40 / 1 worker)
 
 Sequential single-process clean latency vs `reference_det5` (`det=5.0`):
