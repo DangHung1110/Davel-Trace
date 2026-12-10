@@ -401,6 +401,7 @@ def _trip_request(snapshot: dict, remaining: dict, paid=(), paid_today=()) -> di
         budget=max(0, int(float(budget or 0) - actual)),
         transport=[snapshot.get("preferred_transport") or "mixed"],
         must_visit=must_visit,
+        must_visit_override=list(snapshot.get('must_visit_override') or []),
         avoid=avoid,
         activities=list(snapshot.get("activities") or []),
         food_prefs=list(snapshot.get("food_preferences") or []),
@@ -425,7 +426,10 @@ class PlanningLifecycleService:
     def _run_legacy_planner(self, trip_input: dict, target: int, kind: str) -> dict:
         # Preserve the measured source solver budget; the product timeout is a
         # final guard, not a tuning knob that silently changes feasible output.
-        timeout = 90
+        timeout = float(os.environ.get('DAVEL_PLANNING_TIMEOUT_S') or 90)
+        import math
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError('DAVEL_PLANNING_TIMEOUT_S must be finite and positive')
         executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="planner")
         future = executor.submit(
             legacy_itinerary,
@@ -501,7 +505,7 @@ class PlanningLifecycleService:
             for field in (
                 "indicative_budget", "preferred_transport", "day_start",
                 "day_end", "traveler_count", "preference_overrides",
-                "must_visit", "avoid", "activities", "food_preferences",
+                "must_visit", "must_visit_override", "avoid", "activities", "food_preferences",
                 "base_poi_id", "areas",
             ):
                 if field in overrides:
@@ -515,6 +519,8 @@ class PlanningLifecycleService:
                 "constraint_overrides": overrides,
                 "request_kind": request_kind,
             }
+            from BE.app.services.objective import active_metadata
+            input_payload['objective'] = active_metadata()
             fingerprint = canonical_fingerprint({
                 "trip_id": str(trip_id),
                 "trip_version": trip.version,
@@ -612,10 +618,14 @@ class PlanningLifecycleService:
         with session_scope(self.settings.database_url) as session:
             row = session.get(PlanningRequestModel, request_id, with_for_update=True)
             seen: set[str] = set()
+            if planned.get('objective'):
+                row.input_payload = {**row.input_payload, 'objective': planned['objective']}
             rank = 0
             for plan in plans:
                 poi_ids = {item.get("poi_id") for item in plan.get("activities") or []}
-                if (not set(planner_input.get("must_visit") or []).issubset(poi_ids)
+                required = (plan.get("resolved_constraints") or {}).get(
+                    "must_visit", planner_input.get("must_visit") or [])
+                if (not set(required).issubset(poi_ids)
                         or set(planner_input.get("avoid") or []).intersection(poi_ids)):
                     continue
                 gate = dict(plan.get("gate") or {})

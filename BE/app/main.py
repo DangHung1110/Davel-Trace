@@ -149,9 +149,11 @@ async def identity_error_handler(request: Request, exc: IdentityError):
 
 @app.get("/v1/health")
 def health() -> dict:
+    from BE.app.services.objective import active_metadata
     settings = get_settings()
     return {
         "status": "ok",
+        "objective": active_metadata(),
         "snapshot": settings.snapshot_name,
         "correlation_id": get_correlation_id(),
     }
@@ -159,10 +161,12 @@ def health() -> dict:
 
 @app.get("/v1/ready")
 def readiness():
+    from BE.app.services.objective import active_metadata
     payload = build_readiness(
         get_settings(),
         correlation_id=get_correlation_id(),
     )
+    payload['objective'] = active_metadata()
     if payload["status"] != "ready":
         return JSONResponse(payload, status_code=503)
     return payload

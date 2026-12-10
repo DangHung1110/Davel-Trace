@@ -32,6 +32,7 @@ preference = mean rating) + profile reason + T032s `scores`
 from __future__ import annotations
 
 import math
+import logging
 import os
 from collections import Counter
 from dataclasses import replace
@@ -770,9 +771,10 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
     banned: list[dict] = []
     if tpl_name:
         kept = []
+        insisted = profile_filter.resolved_must_overrides(trip, pois_by_id)
         for poi in candidates:
             wished = any(retrieval.poi_fits_wish(poi, a) for a in activities)
-            if templates.allows(poi, tpl_name) or (
+            if poi['poi_id'] in (named_now | insisted) or templates.allows(poi, tpl_name) or (
                     wished and templates.allows_wished(poi, tpl_name, profile_data)):
                 kept.append(poi)
             else:
@@ -1297,6 +1299,7 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
     # dropped (defensive: model constraints and gate should agree).
     if pool_size > 1 and out.get("pool"):
         built, dropped = [], 0
+        polish_attempts = polish_fallbacks = 0
         for item in out["pool"]:
             raw = item["activities"]
             order = ([(a["poi_id"], b["poi_id"]) for a, b in zip(raw, raw[1:])]
@@ -1305,8 +1308,12 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
                            (spec.w.get("polish_pool_plans") is True or
                             os.environ.get("DAVEL_OBJECTIVE_POLISH_POOL_PLANS") == "1"))
             shown = (_polished(raw, stubs_used, travel, trip, limits_used,
-                               polish_order + order, pois_by_id, cells, ctx,
+                               ([] if soft_order_weight is not None or order_fallback else order_prefs) + order,
+                               pois_by_id, cells, ctx,
                                j_of=_day_j) if pool_polish else raw)
+            if pool_polish and len(raw) >= 2:
+                polish_attempts += 1
+                polish_fallbacks += int(shown is raw)
             member_out = {**out, "itinerary": {"activities": raw},
                           "objective": item["objective"]}
             member = _assemble(shown, member_out, trip, pois_by_id,
@@ -1338,6 +1345,8 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
                              "score": 1.0}}
                     for item in (out["pool"][:1] if built else [])],
             len(built))
+        if pool_polish:
+            plan['solution_pool']['polish'] = {'attempted': polish_attempts, 'fallbacks': polish_fallbacks}
     return plan
 
 
@@ -1447,8 +1456,10 @@ def _polished(acts: list[dict], stubs: list, travel: dict, trip: dict, limits: d
         late_end_min=limits.get("late_end_min"), precedence=order_prefs, preferred=preferred,
         origin=trip.get("origin_id"), origin_transfer=_base_transfer(trip, pois_by_id))
     if better is None:
+        logging.getLogger(__name__).info('plan_polish_fallback reason=no_feasible_order')
         return acts
     if j_of is not None and j_of(better) < j_of(acts) - J_TOLERANCE:
+        logging.getLogger(__name__).info('plan_polish_fallback reason=objective_decreased')
         return acts
     pois_gate = {a["poi_id"]: _gate_view(pois_by_id[a["poi_id"]]) for a in better}
     origin = trip.get("origin_id")
@@ -1458,7 +1469,10 @@ def _polished(acts: list[dict], stubs: list, travel: dict, trip: dict, limits: d
     rest = _rest_proof(better, trip, pois_by_id, limits)
     if rest:
         checked["rest"] = rest
-    return better if validate(checked, trip, pois_gate, cells)["passed"] else acts
+    if validate(checked, trip, pois_gate, cells)["passed"]:
+        return better
+    logging.getLogger(__name__).info('plan_polish_fallback reason=gate_failed')
+    return acts
 
 
 def _assemble(acts: list[dict], out: dict, trip: dict, pois_by_id: dict,
