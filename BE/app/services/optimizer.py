@@ -737,7 +737,6 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
                     + sum(g["need"] for g in open_groups) + int(closer_left))
         best: tuple[tuple, int, int, int | None] | None = None
         closing_later: tuple[tuple, int, int, int | None] | None = None
-        pointer_items = []
         for i in range(1, len(pois) + 1):
             if i in placed:
                 continue
@@ -826,37 +825,8 @@ def _greedy_hint(pois: list[StubPOI], travel: dict[tuple[str, str], int],
                 # it left a dinner that closes at 19:30 no time to start).
                 closing_later = (key, i, start, slot)
                 continue
-            if os.environ.get("DAVEL_POINTER", "").strip():
-                prev_poi = pois[node_of[previous] - 1] if previous else None
-                pointer_items.append((key, i, start, slot, poi, {
-                    "clock": clock, "arrival": start, "end_min": trip.end_min,
-                    "leg": leg, "must": mandatory, "must_remaining": len(must_left),
-                    "same_zone": bool(prev_poi and prev_poi.zone == poi.zone),
-                    "category_count": used_cats.get(poi.category, 0),
-                    "progress": len(hint), "pool_position": i - 1,
-                    "budget_m": trip.budget_m, "travelers": trip.travelers,
-                    "pace": trip.pace, "outdoor_bias": trip.outdoor_bias,
-                    "visited": {pois[j - 1].poi_id for j in placed},
-                    "pool_ids": set(node_of),
-                    "precedence": precedence or []}))
             if best is None or key < best[0]:
                 best = (key, i, start, slot)
-        # Score all feasible actions together so model B's candidate-context
-        # summary uses the same candidate group seen during training.
-        if pointer_items:
-            try:
-                from BE.app.services import pointer_hint
-                learned_scores = pointer_hint.score_group(
-                    [(item[4], item[5]) for item in pointer_items])
-                if learned_scores is not None:
-                    best = None
-                    for item, learned in zip(pointer_items, learned_scores):
-                        key = (*item[0][:2], -learned, *item[0][2:])
-                        candidate = (key, item[1], item[2], item[3])
-                        if best is None or key < best[0]:
-                            best = candidate
-            except (OSError, ValueError, ImportError):
-                pass  # Optional artifacts never gate planning.
         best = best or closing_later
         if best is None:
             break
