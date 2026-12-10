@@ -10,6 +10,14 @@ Errors: `{ "error": "<code>", "message": "<vi>" }`.
 - Rule: `areas` đọc thẳng từ câu (không qua LLM): "trung tâm", "Hải Châu" → `trung_tam`; "Sơn Trà", "Mỹ Khê" → `son_tra_my_khe`; "Ngũ Hành Sơn", "Non Nước" → `ngu_hanh_son`; "Hội An", "phố cổ" → `hoi_an`; "Hải Vân", "Liên Chiểu" → `hai_van_lien_chieu`; "Bà Nà" → `ba_na_tay`. "Đà Nẵng" không phải khu vực; "trung tâm thương mại" không phải trung tâm; khu đứng sau "không", "tránh", "trừ"... trong cùng vế câu bị bỏ qua.
 
 ## POST /itinerary — TripRequest → plans
+- Additive metadata (2026-12-08): response và từng plan có `objective: {mode, weights_sha256}`,
+  SHA256 rút gọn 12 ký tự. `/health`, `/ready` cũng có trường này.
+- `trip.must_visit_override: string[]` mặc định `[]`: danh sách ID hoặc tên địa điểm
+  người dùng đã xác nhận vẫn muốn giữ sau cảnh báo hồ sơ/template. Pipeline resolve
+  tên/alias thành ID; chỉ POI được override rõ ràng mới miễn kiểm tra PROFILE_SAFE.
+  Không đổi cách nhận diện allergy. Các POI khác vẫn chịu bộ lọc/gate như trước.
+- Mỗi plan có `resolved_constraints.must_visit` là danh sách bắt buộc thực sự còn
+  sau pruning; lifecycle kiểm tra danh sách này, vẫn giữ warnings về các điểm bị bỏ.
 - In: `{ "trip": {TripRequest}, "profiles": ["savings", "balanced", "experience"] }`
 - Out: `{ "plans": [{Itinerary + scores + explanations + activity_match}], "selected": null, "retrieval": {...} }`
 - Rule: every plan passed feasibility gate; ≥2 plans when feasible.
@@ -49,6 +57,11 @@ accepted-plan evidence. Xem `specs/003-stable-planning-roadmap/contracts/api.md`
 - Rule (FR-020): plan nhiều ngày chỉ xếp lại một ngày: `day`, mặc định là ngày đầu tiên còn điểm chưa đi. Các ngày khác trả về nguyên vẹn. Ngày không có trong plan → 404 `UNKNOWN_DAY`.
 
 ## POST /trips/{trip_id}/replans — app lập lại phần còn lại (cần đăng nhập)
+- `constraint_overrides.must_visit_override` trong planning request và
+  `changed_constraints.must_visit_override` trong replan được chấp nhận, mặc định `[]`,
+  tối đa 20 chuỗi; các khóa không biết vẫn bị từ chối (`extra="forbid"`).
+  Override là theo request và đi qua snapshot → planner trip, không sửa hồ sơ đã lưu.
+  Planning-request response thêm `objective` lưu tại thời điểm lập lịch (request cũ: null).
 - In: `{ "source_version_id": "...", "remaining_from": "2026-11-24T14:05:00+07:00", "current_location": {"lat": 16.0744, "lon": 108.245, "accuracy_m": 12}, "completed_activity_ids": [...], "skipped_activity_ids": [...], "unavailable_poi_ids": [...], "changed_constraints": {...}, "target_count": 5 }`, header `Idempotency-Key` (mới cho mỗi lần bấm). Chỉ `source_version_id` là bắt buộc.
 - Rule: `current_location` là một lần đọc GPS của máy lúc bấm (không phải luồng GPS). Ngày đang đi bắt đầu từ đó, thay cho điểm vừa đi xong; vị trí không dùng được thì quay về điểm vừa đi xong, rồi khách sạn. Chỉ dùng cho ngày của `remaining_from`; phần còn lại bắt đầu từ ngày sau thì ngày đó vẫn từ khách sạn. Server làm tròn 4 chữ số thập phân (~11 m) và lưu trong `remaining_context.current_location`. Chi tiết: `specs/024-gps-origin/spec.md`.
 - Out: planning request như `POST /trips/{id}/planning-requests`, `request_kind: "replan"`, có thêm `remaining_context.window = {day, date, days, start_time}` và `plan.window` trong từng phương án.
@@ -77,3 +90,13 @@ accepted-plan evidence. Xem `specs/003-stable-planning-roadmap/contracts/api.md`
 ## Env: LLM_PROVIDER (local|api)
 - `local` (mặc định, demo day): parser/judge/explanation qua Ollama `http://localhost:11434` (Qwen3-14B).
 - `api` (test env, BE deploy): qua GPT-4o-mini/Gemini Flash, temp 0.1. Key qua `.env`, không commit.
+
+## Plan request completeness
+
+Plans from `POST /v1/itinerary` and lifecycle alternatives include
+`request_complete: boolean`: true only when the plan passes and covers every
+reported activity and original mandatory place (canonical aliases accepted).
+A mandatory place dropped by profile/template, verification or availability
+retains its warning and makes this flag false. This field does not change HCS,
+the score gate or acceptance rules; `resolved_constraints.must_visit` lists only
+the mandatory IDs retained for the solver, excluding unreachable drops.

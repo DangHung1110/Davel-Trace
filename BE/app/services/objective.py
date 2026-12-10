@@ -95,6 +95,18 @@ def mode() -> str:
     return (os.environ.get("DAVEL_OBJECTIVE") or DEFAULT).strip()
 
 
+def active_metadata() -> dict:
+    """Operator-visible mode and the short SHA256 of its weights file; no paths."""
+    import hashlib
+    from pathlib import Path
+    selected = mode()
+    name = "v1" if selected.lower() == LEGACY else selected
+    path = Path(name) if name.endswith('.json') else Path(WEIGHTS_DIR) / f'{name}.json'
+    raw = path.read_bytes()
+    return {'mode': json.loads(raw).get('version', path.stem) if name.endswith('.json') else selected,
+            'weights_sha256': hashlib.sha256(raw).hexdigest()[:12]}
+
+
 def active() -> bool:
     return mode().lower() != LEGACY
 

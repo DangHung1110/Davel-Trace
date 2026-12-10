@@ -1,7 +1,8 @@
 """Canonical planner inputs shared by HTTP, evaluation and offline generation."""
+import contextlib
 from copy import deepcopy
 import os
-from BE.app.services import gate as gate_svc, gps_origin, multiday, profiles, profile_filter, templates, trip_ctx
+from BE.app.services import gate as gate_svc, gps_origin, multiday, pool, profiles, profile_filter, templates, trip_ctx
 from BE.app.services import matrix as matrix_svc, rank as rank_svc, retrieval as retrieval_svc
 from BE.common import PAID_ACCESS, merged_into
 
@@ -138,8 +139,8 @@ def prepare(trip, pois, cells, *, profile_provided=True, fetch_weather=True, nor
     requested_must, unresolved_must = [], []
     retired_warnings_merged: list[str] = []
     insisted_warnings: list[str] = []
-    override = {(o or "").strip() for o in trip.get("must_visit_override") or []}
-    override |= {name_to_id[o.lower()] for o in list(override) if o.lower() in name_to_id}
+    override = profile_filter.resolved_must_overrides(trip, by_id)
+    trip['must_visit_override'] = sorted(override)
     drop_detail = {d["poi_id"]: d for d in profile_drops}
     for m in trip.get("must_visit", []):
         key = (m or "").strip()
@@ -254,11 +255,13 @@ def prepare(trip, pois, cells, *, profile_provided=True, fetch_weather=True, nor
                 # dropped by the profile/template, unknown or unverified ones are
                 # warnings, not a failed plan (user decision 05/12/2026).
                 requested_must_visit=list(trip["must_visit"]), unresolved_must_visit=[],
+                # Coverage retains original intent without changing the warning-only gate policy.
+                original_must_visit=[*requested_must, *unresolved_must],
                 profile_provided=profile_provided, fetch_weather=fetch_weather)
 
 
 def requested_trip(prepared):
-    """Canonical original intent for final auditing, before safety/availability pruning."""
+    """Gate-audited must-visits under the current warning-only drop policy."""
     trip = prepared['trip']
     return {**trip, 'must_visit': [
         *prepared.get('requested_must_visit', trip.get('must_visit') or []),
@@ -278,43 +281,40 @@ def solve_prepared(prepared, profile="balanced", *, workers=1, timeout_s=60,
                                            fetch_weather=prepared["fetch_weather"])
         several = day_trip is not trip
         day_ranked = [r for r in prepared["ranked"] if r.get("poi_id") not in used]
+        scope = contextlib.nullcontext()
         if os.environ.get("DAVEL_PAS_MODE", "").strip():
             from BE.app.services import hint_phase1
             if not hint_phase1.has_context():
-                with hint_phase1.context(
-                    str(trip.get("trip_id") or ""),
-                    day_trip,
-                    day_ranked,
-                    prepared["allowed_by_id"],
-                    prepared["cells"],
-                    root_trip=trip,
-                    profile=prepared.get("profile") or trip.get("profile") or {},
-                ):
-                    return dict(builder(profile=profile, trip=day_trip,
-                        ranked=day_ranked,
-                        pois_by_id=prepared["allowed_by_id"], cells=prepared["cells"],
-                        template=prepared["tpl_name"], ctx=contexts[key],
-                        pool_size=1 if several else pool_size, workers=workers, timeout_s=timeout_s,
-                        deterministic_time=deterministic_time,
-                        **({"diagnose": diagnose} if several and "diagnose" not in extra else {}), **extra))
-        return dict(builder(profile=profile, trip=day_trip,
-            ranked=day_ranked,
-            pois_by_id=prepared["allowed_by_id"], cells=prepared["cells"],
-            template=prepared["tpl_name"], ctx=contexts[key],
-            pool_size=1 if several else pool_size, workers=workers, timeout_s=timeout_s,
-            deterministic_time=deterministic_time,
-            **({"diagnose": diagnose} if several and "diagnose" not in extra else {}), **extra))
+                scope = hint_phase1.context(
+                    str(trip.get("trip_id") or ""), day_trip, day_ranked,
+                    prepared["allowed_by_id"], prepared["cells"], root_trip=trip,
+                    profile=prepared.get("profile") or trip.get("profile") or {})
+        with scope:
+            return dict(builder(profile=profile, trip=day_trip,
+                ranked=day_ranked,
+                pois_by_id=prepared["allowed_by_id"], cells=prepared["cells"],
+                template=prepared["tpl_name"], ctx=contexts[key],
+                pool_size=1 if several else pool_size, workers=workers, timeout_s=timeout_s,
+                deterministic_time=deterministic_time,
+                **({"diagnose": diagnose} if several and "diagnose" not in extra else {}), **extra))
     plan = dict(multiday.build_trip(solve, trip,
         lambda itinerary, whole: gate_svc.report(itinerary, whole, prepared["allowed_by_id"], prepared["cells"])))
-    required = requested_trip(prepared)['must_visit']
+    requested = requested_trip(prepared)['must_visit']
 
     def audit_mandatory(item):
+        dropped = set(item.get('_dropped_must', plan.get('_dropped_must') or []))
+        required = [pid for pid in requested if pid not in dropped]
+        kept = [pid for pid in trip['must_visit'] if pid not in dropped]
+        item['resolved_constraints'] = {'must_visit': kept}
         # Audit the WHOLE trip, not each day: a later day can fulfill a named place.
         visited = {a.get('poi_id') for a in item.get('activities') or []}
         missing = [pid for pid in required if pid not in visited]
+        original = prepared.get('original_must_visit', requested)
+        item['request_complete'] = (not missing and set(original).issubset(visited)
+                                    and pool.request_complete(item))
         context = item.get('_context') or {}
         if 'trip' in context:
-            # A later repair must retain the original intent, not the pruned list.
+            # Keep repairs consistent with the mandatory gate audit.
             context['trip'] = {**context['trip'], 'must_visit': list(required)}
         if not missing:
             return

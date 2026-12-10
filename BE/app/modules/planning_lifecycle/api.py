@@ -26,6 +26,7 @@ class ConstraintOverrides(BaseModel):
     day_start: str | None = None
     day_end: str | None = None
     must_visit: list[str] = Field(default_factory=list, max_length=20)
+    must_visit_override: list[str] = Field(default_factory=list, max_length=20)
     avoid: list[str] = Field(default_factory=list, max_length=50)
     activities: list[str] = Field(default_factory=list, max_length=20)
     food_preferences: list[str] = Field(default_factory=list, max_length=20)
