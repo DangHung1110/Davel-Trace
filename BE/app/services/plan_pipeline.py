@@ -1,5 +1,7 @@
 """Canonical planner inputs shared by HTTP, evaluation and offline generation."""
+import contextlib
 from copy import deepcopy
+import os
 from BE.app.services import gate as gate_svc, gps_origin, multiday, pool, profiles, profile_filter, templates, trip_ctx
 from BE.app.services import matrix as matrix_svc, rank as rank_svc, retrieval as retrieval_svc
 from BE.common import PAID_ACCESS, merged_into
@@ -278,13 +280,23 @@ def solve_prepared(prepared, profile="balanced", *, workers=1, timeout_s=60,
             contexts[key] = trip_ctx.build(day_trip, prepared["profile"] if prepared["profile_provided"] else {},
                                            fetch_weather=prepared["fetch_weather"])
         several = day_trip is not trip
-        return dict(builder(profile=profile, trip=day_trip,
-            ranked=[r for r in prepared["ranked"] if r.get("poi_id") not in used],
-            pois_by_id=prepared["allowed_by_id"], cells=prepared["cells"],
-            template=prepared["tpl_name"], ctx=contexts[key],
-            pool_size=1 if several else pool_size, workers=workers, timeout_s=timeout_s,
-            deterministic_time=deterministic_time,
-            **({"diagnose": diagnose} if several and "diagnose" not in extra else {}), **extra))
+        day_ranked = [r for r in prepared["ranked"] if r.get("poi_id") not in used]
+        scope = contextlib.nullcontext()
+        if os.environ.get("DAVEL_PAS_MODE", "").strip():
+            from BE.app.services import hint_phase1
+            if not hint_phase1.has_context():
+                scope = hint_phase1.context(
+                    str(trip.get("trip_id") or ""), day_trip, day_ranked,
+                    prepared["allowed_by_id"], prepared["cells"], root_trip=trip,
+                    profile=prepared.get("profile") or trip.get("profile") or {})
+        with scope:
+            return dict(builder(profile=profile, trip=day_trip,
+                ranked=day_ranked,
+                pois_by_id=prepared["allowed_by_id"], cells=prepared["cells"],
+                template=prepared["tpl_name"], ctx=contexts[key],
+                pool_size=1 if several else pool_size, workers=workers, timeout_s=timeout_s,
+                deterministic_time=deterministic_time,
+                **({"diagnose": diagnose} if several and "diagnose" not in extra else {}), **extra))
     plan = dict(multiday.build_trip(solve, trip,
         lambda itinerary, whole: gate_svc.report(itinerary, whole, prepared["allowed_by_id"], prepared["cells"])))
     requested = requested_trip(prepared)['must_visit']
