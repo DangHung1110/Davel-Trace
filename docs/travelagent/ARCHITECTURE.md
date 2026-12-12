@@ -105,8 +105,7 @@ Vòng offline tạo ba file mà đường request đọc: trọng số w, model 
 | File tạo ra | Dùng ở bước | Chọn qua |
 |---|---|---|
 | `objective_weights/vN.json` | 8 (CP-SAT) | `DAVEL_OBJECTIVE` |
-| `models/filter_vN/` (model.txt, meta.json) | 6 (bộ lọc) | `DAVEL_LEARNED_FILTER` |
-| `models/pointer_vN/` | 7 (pointer) | cờ pointer mới |
+| `models/filter_vN/`, `models/pointer_vN/` | 6, 7 | Đã gỡ khỏi runtime (2026-12): thay bằng PaS (`BE/ml/pas/`, cờ `DAVEL_PAS_MODE`). Code thí nghiệm còn ở các nhánh `exp/*`. |
 
 Data và model sinh ra để ở `davel_distill_data/`, không để trong repo.
 
