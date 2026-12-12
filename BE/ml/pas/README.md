@@ -1,4 +1,4 @@
-# Predict-and-Search (PaS v2) — Opt-in CP-SAT Trust Region
+# Predict-and-Search (PaS) — Opt-in CP-SAT Trust Region
 
 ## What PaS Is
 
@@ -16,10 +16,10 @@ where `S0` is the set of `m` lowest-probability non-protected (`not in must_visi
 
 | Variable | Default | Description |
 |---|---|---|
-| `DAVEL_PAS_MODE` | `""` (off) | Set to `model` to enable PaS v2. |
+| `DAVEL_PAS_MODE` | `""` (off) | Set to `model` to enable PaS. |
 | `DAVEL_PAS_M` | `28` | Number of lowest-probability eligible POIs placed in `S0`. |
 | `DAVEL_PAS_DELTA` | `1` | Trust-region budget (`sum(S0) <= delta`). |
-| `DAVEL_PAS_MODEL` | `BE/ml/pas/models/v2_lgbm` | Path to a schema-2 LightGBM model directory (`model.txt` + `meta.json`). |
+| `DAVEL_PAS_MODEL` | `BE/ml/pas/models/v3_lgbm` | Path to a schema-2 LightGBM model directory (`model.txt` + `meta.json`). |
 
 ## Recommended Configuration
 
@@ -38,20 +38,29 @@ Scope notes:
   caller set no request context, PaS logs a warning and the day is solved without the trust region. It never
   fails a plan.
 
-## Holdout Evaluation Summary (200 Fresh Held-Out Requests, E4 / HYBRID / cap=40 / 1 worker)
+## Shipped Model: PaS v3 (`BE/ml/pas/models/v3_lgbm`)
 
-Sequential single-process clean latency vs `reference_det5` (`det=5.0`):
+Same schema-2 feature set and runtime as v2 (no code change); retrained with LightGBM `xentropy` on **soft labels**
+(fraction of near-optimal visit sets, within 1% of the best J, across CP-SAT seeds 0/101/202) and context sample
+weights (must/wish POIs, near-certain POIs, rare categories). The v2 model was removed.
 
-| Configuration | `det` | `J >= 99% vs ref` | `request_complete` | `hard gate` | Clean wall `p50 / p95` (s) |
-|---|---:|---:|---:|---:|---:|
-| `control_det2p5` (baseline, PaS off) | 2.5 | 68.8% (137/199) | 146/200 | 199/200 | 14.10 / 47.63 |
-| `pm_v2_m28` (`m=28, delta=1`) | 1.5 | **79.9%** (159/199) | **149/200** | 199/200 | **7.81 / 21.49** |
-| `pm_v2_m28_det2` (`m=28, delta=1`) | 2.0 | **81.4%** (162/199) | 149/200 | 199/200 | 7.39 / 22.66 |
+Interleaved A/B (each request runs v2 and v3 back to back, order alternating), E4 / HYBRID / cap=40 / 1 worker,
+m=28, delta=1, det=2.0, against a det=5.0 reference. 200 holdout + 200 eval200 requests (398 with a valid J):
 
-At `det=1.5`, `pm_v2_m28` beats `control_det2p5` by **+11.1 pp** while running **~1.8× faster at p50** and **~2.2× faster at p95** (`~21–23 s` vs `~43–48 s`).
+| Model | `J >= 99% vs ref` | p50 / p95 wall (s) |
+|---|---:|---:|
+| v2 (removed) | 81.4% (324/398) | 10.66 / 33.06 |
+| **v3 (shipped)** | **84.4% (336/398)** | 10.66 / 32.29 |
 
-## Replacing the Model for PaS v3
+- Better on both splits (holdout 84.9% vs 81.4%, eval200 83.9% vs 81.4%); discordant pairs 27 v3-only / 15 v2-only,
+  exact sign test p = 0.088, so the gain is consistent but not significant at 0.05.
+- Paired latency ratio v3/v2: median 0.993, 90% CI [0.983, 1.002] (no latency cost). Scoring adds ~15 ms per request.
+- On the holdout, misses caused by the model dropping 2+ needed POIs fell from 25 to 15.
+- Reference without PaS on the same holdout: `control_det2p5` 68.8% J>=99%, p50/p95 14.1 / 42.7 s (clean, sequential).
+- Absolute seconds above were measured while the machine was under other load; compare arms, not to other tables.
+
+## Replacing the Model
 
 1. Train a new schema-2 LightGBM model using the exact `FEATURES_V2` feature order in `BE/ml/pas/features_v2.py` (or bump the schema version and update `hint_phase1.py`).
-2. Save `model.txt` and `meta.json` (with `schema: 2`, `model_kind: "lgbm_binary"`, `features`, `vocab`, and `model_sha256 = sha256(model.txt)`) into `BE/ml/pas/models/v2_lgbm/` (or point `DAVEL_PAS_MODEL` at a new directory).
+2. Save `model.txt` and `meta.json` (with `schema: 2`, `model_kind: "lgbm_binary"`, `features`, `vocab`, and `model_sha256 = sha256(model.txt)`) into `BE/ml/pas/models/v3_lgbm/` (or point `DAVEL_PAS_MODEL` at a new directory).
 3. Run `python -m pytest BE/tests/unit/test_pas_v2_runtime.py` to verify checksum and runtime parity.

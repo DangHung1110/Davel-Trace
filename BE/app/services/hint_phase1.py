@@ -4,7 +4,7 @@ Disabled by default. Enable with ``DAVEL_PAS_MODE=model``.
 Env vars:
 - ``DAVEL_PAS_MODE``: ``"model"`` to enable, unset/empty to disable (default off).
 - ``DAVEL_PAS_MODEL``: path to schema-2 LightGBM model directory (default:
-  ``BE/ml/pas/models/v2_lgbm``).
+  ``BE/ml/pas/models/v3_lgbm``).
 - ``DAVEL_PAS_M``: number of lowest-probability eligible POIs placed in ``S0``
   (default ``28``).
 - ``DAVEL_PAS_DELTA``: trust-region relaxation ``sum(visit[i] for i in S0) <= delta``
@@ -22,7 +22,7 @@ import logging
 import os
 from pathlib import Path
 
-DEFAULT_MODEL_DIR = Path(__file__).resolve().parents[2] / "ml" / "pas" / "models" / "v2_lgbm"
+DEFAULT_MODEL_DIR = Path(__file__).resolve().parents[2] / "ml" / "pas" / "models" / "v3_lgbm"
 DEFAULT_M = 28
 DEFAULT_DELTA = 1
 
