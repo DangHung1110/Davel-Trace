@@ -26,932 +26,296 @@
     refresh: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>`,
   };
 
-  // Forest-inspired 3D Isometric Da Nang Map SVG (reacts to Light/Dark CSS tokens)
-  function daNang3DMapSVG(compact = false) {
-    return `
-      <svg viewBox="0 0 420 520" preserveAspectRatio="xMidYMid slice" style="width:100%;height:100%;display:block;">
-        <rect width="420" height="520" fill="var(--map-ground)"/>
-        <!-- Han River & My Khe Coast -->
-        <path d="M165 -10 C158 110, 182 220, 174 340 C168 420, 152 470, 148 530 L218 530 C222 470, 232 420, 236 340 C244 220, 224 110, 232 -10 Z" fill="var(--map-water)"/>
-        <path d="M365 -10 C355 150, 372 320, 360 530 L430 530 L430 -10 Z" fill="var(--map-water)"/>
-        <!-- Green coastal parks -->
-        <path d="M320 60 L358 60 L354 205 L322 198 Z" fill="var(--map-park)" rx="8"/>
-        <path d="M24 310 L118 320 L110 385 L22 375 Z" fill="var(--map-park)"/>
-        <!-- Road Grid -->
-        <g stroke="var(--map-road)" stroke-width="9" stroke-linecap="round" fill="none">
-          <path d="M-10 140 L430 150"/>
-          <path d="M-10 265 L430 258"/>
-          <path d="M-10 390 L430 402"/>
-          <path d="M90 -10 L105 530"/>
-          <path d="M295 -10 L310 530"/>
-        </g>
-        <!-- Dragon Bridge & Han River Bridge -->
-        <path d="M150 262 L252 260" stroke="var(--map-road-major)" stroke-width="14" stroke-linecap="round"/>
-        <path d="M155 144 L245 146" stroke="var(--map-road-major)" stroke-width="11" stroke-linecap="round"/>
-        <!-- 3D Extruded Sandstone Buildings (Forest Daylight Aesthetic) -->
-        <g>
-          <!-- West bank buildings -->
-          <polygon points="28,72 80,66 80,114 28,120" fill="var(--map-building)" stroke="var(--map-building-side)" stroke-width="1.2"/>
-          <polygon points="28,120 80,114 80,126 28,132" fill="var(--map-building-side)"/>
-          <polygon points="108,58 148,54 148,118 108,122" fill="var(--map-building)" stroke="var(--map-building-side)" stroke-width="1.2"/>
-          <polygon points="108,122 148,118 148,131 108,135" fill="var(--map-building-side)"/>
-          <polygon points="36,174 82,170 82,228 36,232" fill="var(--map-building)" stroke="var(--map-building-side)" stroke-width="1.2"/>
-          <polygon points="36,232 82,228 82,242 36,246" fill="var(--map-building-side)"/>
-          <polygon points="106,184 146,180 146,236 106,240" fill="var(--map-building)" stroke="var(--map-building-side)" stroke-width="1.2"/>
-          <polygon points="106,240 146,236 146,249 106,253" fill="var(--map-building-side)"/>
-          <!-- East bank buildings -->
-          <polygon points="246,78 288,74 288,124 246,128" fill="var(--map-building)" stroke="var(--map-building-side)" stroke-width="1.2"/>
-          <polygon points="246,128 288,124 288,136 246,140" fill="var(--map-building-side)"/>
-          <polygon points="248,176 288,172 288,226 248,230" fill="var(--map-building)" stroke="var(--map-building-side)" stroke-width="1.2"/>
-          <polygon points="248,230 288,226 288,240 248,244" fill="var(--map-building-side)"/>
-          <polygon points="246,294 294,290 294,352 246,356" fill="var(--map-building)" stroke="var(--map-building-side)" stroke-width="1.2"/>
-          <polygon points="246,356 294,352 294,366 246,370" fill="var(--map-building-side)"/>
-          <polygon points="318,284 352,280 352,344 318,348" fill="var(--map-building)" stroke="var(--map-building-side)" stroke-width="1.2"/>
-          <polygon points="318,348 352,344 352,356 318,360" fill="var(--map-building-side)"/>
-        </g>
-        <!-- Crisp Emerald Route Polyline -->
-        <path d="M332 152 L298 152 L298 260 L196 261 L130 261 L126 334" fill="none" stroke="var(--surface)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="M332 152 L298 152 L298 260 L196 261 L130 261 L126 334" fill="none" stroke="var(--primary)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-        <!-- Map Labels -->
-        <g font-family="Plus Jakarta Sans, Be Vietnam Pro, sans-serif" font-weight="700" font-size="11">
-          <text x="196" y="196" text-anchor="middle" fill="var(--ink-subtle)" opacity="0.85">Sông Hàn</text>
-          <text x="200" y="246" text-anchor="middle" fill="var(--poi-checkin)">Cầu Rồng</text>
-          <text x="326" y="134" text-anchor="end" fill="var(--poi-beach)">Mỹ Khê</text>
-          ${compact ? "" : `<text x="122" y="362" text-anchor="middle" fill="var(--poi-culture)">Bảo tàng Chăm</text>`}
-        </g>
-        <!-- Numbered Route Pins -->
-        <g font-family="JetBrains Mono, monospace" font-weight="700" font-size="11" text-anchor="middle">
-          <circle cx="332" cy="152" r="12" fill="var(--poi-beach)" stroke="var(--border-tactile)" stroke-width="2"/>
-          <text x="332" y="156" fill="#fff">1</text>
-          <circle cx="298" cy="212" r="12" fill="var(--poi-food)" stroke="var(--border-tactile)" stroke-width="2"/>
-          <text x="298" y="216" fill="#fff">2</text>
-          <circle cx="204" cy="261" r="12" fill="var(--poi-checkin)" stroke="var(--border-tactile)" stroke-width="2"/>
-          <text x="204" y="265" fill="#fff">3</text>
-          <circle cx="126" cy="334" r="12" fill="var(--poi-culture)" stroke="var(--border-tactile)" stroke-width="2"/>
-          <text x="126" y="338" fill="#fff">4</text>
-        </g>
-        <!-- Live Vehicle Dot -->
-        <circle cx="256" cy="260" r="8" fill="var(--primary)" stroke="#fff" stroke-width="3"/>
-      </svg>
-    `;
+
+  const paths = {
+    grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+    kit:'m12 2 10 5-10 5L2 7z M2 12l10 5 10-5 M2 17l10 5 10-5',
+    sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0 M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1',
+    moon:'M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z',
+    phone:'M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2M11 19h2',
+    desktop:'M2 4h20v13H2z M12 17v4M8 21h8', minus:'M5 12h14',
+    expand:'M14 4h6v6m0-6-7 7m-9 3v6h6m-6 0 7-7',
+    left:'m15 6-6 6 6 6',right:'m9 6 6 6-6 6',close:'m5 5 14 14M5 19 19 5',
+    pin:'M20 10q0 5-8 12Q4 15 4 10a8 8 0 1 1 16 0M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+    sliders:'M3 7h4m4 0h10M3 17h10m4 0h4M7 5h4v4H7zM13 15h4v4h-4z',
+    food:'M4 3v6q3 5 6 0V3M7 3v18M19 21V3q-5 1-5 11h5',
+    bed:'M3 20V5M3 17h18v3-7q0-3-3-3h-6v7M3 14h9M9 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+    car:'M4 10l2-6h12l2 6M3 18v-8h18v8zM5 18v2m14-2v2M6 14h2m8 0h2',
+    clock:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2',
+    heart:'M12 21 3 12C-2 5 7 0 12 7c5-7 14-2 9 5z',
+    arrow:'M3 12h17m-7-7 7 7-7 7', pause:'M8 5v14M16 5v14',
+    bag:'M4 7h16v14H4zM9 7V3h6v4m-6 4v6m6-6v6',
+    cloud:'M6 19a5 5 0 0 1-1-10A7 7 0 0 1 19 11a4 4 0 0 1 0 8z',
+    chat:'M21 11a9 9 0 0 1-12 9l-6 1 1-6a9 9 0 1 1 17-4Z',
+    link:'M10 13a5 5 0 0 1 0-7l3-3a5 5 0 0 1 7 7l-2 2M14 11a5 5 0 0 1 0 7l-3 3a5 5 0 0 1-7-7l2-2',
+  };
+  const icon = key => IC[key] || `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[key]}"/></svg>`;
+  const $ = selector => document.querySelector(selector);
+  const features = ['Bản đồ','Lịch trình','Lập lịch AI','Chi tiêu','Nhóm','Hồ sơ'];
+  const symbols = ['map','calendar','sparkle','wallet','users','user'];
+
+  // Illustrative street blocks, with separate walls, roofs and tree shadows.
+  function city(){
+    let seed=23;
+    const random=()=> (seed=seed*16807%2147483647)/2147483647;
+    let blocks='';
+    for(let y=0;y<142;y+=71) for(let x=0;x<174;x+=87){
+      blocks+=`<rect x="${x+3}" y="${y+3}" width="80" height="64" rx="5" fill="var(--land)"/>`;
+      for(let j=0;j<3;j++) for(let i=0;i<4;i++){
+        const u=x+i*19+7,v=y+9+j*19,h=2+Math.floor(random()*8),w=10+Math.floor(random()*8);
+        blocks+=random()<.22?`<circle cx="${u+6}" cy="${v+5}" r="7" fill="var(--park)"/>`:
+          `<g transform="translate(${u} ${v-h})"><rect width="${w}" height="${12+h}" fill="var(--wall)" rx="1"/><rect width="${w}" height="12" fill="var(--roof)" rx="1"/></g>`;
+      }
+    }
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute"><defs>
+      <pattern id="blocks" width="174" height="142" patternUnits="userSpaceOnUse"><rect width="174" height="142" fill="var(--road)"/>${blocks}</pattern>
+    </defs></svg>`;
+  }
+  document.body.insertAdjacentHTML('afterbegin',city());
+  function map(){
+    const road='M-36 346H83Q95 346 95 334V283Q95 275 105 275H319Q328 275 328 265V148';
+    return `<svg class="city" viewBox="0 0 390 500" preserveAspectRatio="xMidYMid slice">
+      <g transform="rotate(-17 195 250)">
+        <rect x="-400" y="-400" width="1250" height="1300" fill="url(#blocks)"/>
+        <path d="M174-400C80 100 308 184 112 900" stroke="var(--road)" fill="none" stroke-width="125"/>
+        <path d="M174-400C80 100 308 184 112 900" stroke="var(--water)" fill="none" stroke-width="108"/>
+        <path d="M430-400Q360 140 435 900H900V-400" fill="var(--water)" stroke="var(--park)" stroke-width="21"/>
+        <path d="M136 206v65H98v-65zM270 280h46v85h-46zM20 115h75v58H20z" fill="var(--park)"/>
+        <path d="M-300 275H400M-300 64H400M-300 492H400M95-200V900M328-200V900" fill="none" stroke="var(--road)" stroke-width="14"/>
+        <path d="${road}" stroke="white" fill="none" stroke-width="11"/><path d="${road}" stroke="#087962" fill="none" stroke-width="6"/>
+        <text x="203" y="194" fill="var(--river)" font-size="12" font-style="italic" transform="rotate(84 203 194)">Sông Hàn</text>
+        ${[[42,346],[95,275],[328,148]].map(([x,y],i)=>`<g transform="translate(${x} ${y}) rotate(17)"><circle r="15" fill="${i===2?'#C85832':'#115e50'}" stroke="white" stroke-width="3"/><text y="5" fill="white" text-anchor="middle" font-size="14" font-weight="700">${i+1}</text></g>`).join('')}
+        <g transform="translate(209 275)"><circle r="31" fill="#198aaa" opacity=".18"/><circle r="20" fill="#287cc5" stroke="white" stroke-width="3"/><path d="M11 0-8-9-4 0-8 9Z" fill="white"/></g>
+      </g>
+      <g font-size="12" font-weight="700" fill="var(--ink)" stroke="var(--paper)" stroke-width="4" paint-order="stroke">
+        <text x="27" y="251">Bảo tàng Chăm</text><text x="186" y="316">Cầu Rồng</text><text x="218" y="125">Mỹ Khê</text><text x="40" y="426">Chợ Hàn</text>
+      </g></svg>`;
   }
 
-  function forestBottomNav(activeKey) {
-    const items = [
-      { key: "map", icon: IC.map, label: "Bản đồ" },
-      { key: "trips", icon: IC.calendar, label: "Lịch trình" },
-      { key: "plan", fab: true, icon: IC.sparkle, label: "Lập lịch AI" },
-      { key: "expenses", icon: IC.wallet, label: "Chi tiêu" },
-      { key: "account", icon: IC.user, label: "Tài khoản" },
-    ];
-    return `
-      <nav class="forest-nav" aria-label="Điều hướng chính">
-        ${items
-          .map((it) =>
-            it.fab
-              ? `<span class="forest-fab" title="${it.label}">${it.icon}</span>`
-              : `<span class="forest-nav-item ${it.key === activeKey ? "is-active" : ""}" title="${it.label}">${it.icon}</span>`
-          )
-          .join("")}
-      </nav>
-    `;
-  }
+  // A miniature coastal print for the planning page.
+  const coast = `<svg class="coast" viewBox="0 0 360 144" preserveAspectRatio="xMidYMid slice">
+    <rect width="360" height="144" fill="#cce9e7"/><circle cx="258" cy="45" r="28" fill="#ffb579"/>
+    <path fill="#f7fcf2" d="M35 38q9-10 17-7 15-23 33 1 16-2 23 6M286 53q11-10 17-6 13-22 31 0l12 6"/>
+    <path fill="#85b8a9" d="M0 74 58 47 127 79 194 55 226 79 309 63 360 79v27H0"/>
+    <path fill="#41897e" d="M0 79q40-32 90-8t80 14q43-24 87-7l103 12v11H0"/>
+    <path fill="#65bdb9" d="M0 89h360v55H0z"/><path fill="#ffdfac" d="M360 91Q123 104 113 144h247"/>
+    <path d="M360 91Q123 104 113 144M139 103h42m-123 12h61m-40 8h11m132-25h26" fill="none" stroke="#fff9de" stroke-width="3"/>
+    <path fill="#14564f" d="M0 51q49 9 74 41l47 5-121 36M360 104q-69 4-97 40h97"/>
+    <path fill="#fff9ea" d="M173 76v17h-12zm2-5v22h12z"/><path fill="#9e472c" d="M158 95h32l-7 4h-19"/>
+    <g fill="none" stroke="#164d45" stroke-width="2"><path d="M151 34q6-1 9 4 1-6 8-7m12-7q4 0 6 3 2-5 6-5"/></g>
+    ${[0,1].map(i=>`<g transform="translate(${i?335:32} ${i?142:117}) scale(${i?-.82:1} .92)" fill="#164f46"><path d="M-7 0Q9-53 2-72Q15-48 0 0"/><path d="M4-66q-28-27-49 6 30-13 49-6-34-2-33 34 13-24 33-34 32-5 44 21 4-35-44-21 19-23 40-18-26-16-40 18-3-31-35-25 24 5 35 25"/></g>`).join('')}
+  </svg>`;
 
-  function phoneShell(content, activeNav = "map", transparentStatus = false) {
-    return `
-      <div class="phone-frame">
-        <div class="phone-statusbar" style="${transparentStatus ? "position:absolute;top:0;left:0;right:0;" : "background:var(--surface);"}">
-          <span>09:41</span>
-          <span>5G · 100%</span>
-        </div>
-        <div class="phone-body">
-          ${content}
-          ${activeNav ? forestBottomNav(activeNav) : ""}
-        </div>
-        <div class="home-indicator"></div>
-      </div>
-    `;
-  }
 
-  // =========================================================================
-  // ALL 6 FEAT ARTBOARDS (View 1)
-  // =========================================================================
-  const ARTBOARDS = [
-    // F1 MOBILE — 3D Map & Route
-    {
-      id: "f1-mobile",
-      feat: "f1",
-      device: "mobile",
-      badge: "F1",
-      title: "Bản đồ 3D & Lộ trình",
-      dim: "Mobile 390×844",
-      html: phoneShell(
-        `
-        <div style="position:relative;flex:1;overflow:hidden;">
-          ${daNang3DMapSVG(false)}
-
-          <!-- Top Search & Category Chips -->
-          <div style="position:absolute;top:36px;left:12px;right:12px;display:flex;flex-direction:column;gap:8px;">
-            <div class="t-search">
-              ${IC.search}
-              <span style="flex:1;">Tìm điểm Đà Nẵng (Mỹ Khê, Cầu Rồng…)</span>
-              <span class="mono" style="font-size:10.5px;padding:2px 6px;border-radius:99px;background:var(--primary-soft);color:var(--primary);font-weight:700;">GPS</span>
-            </div>
-            <div class="t-chips">
-              <span class="t-chip is-active">Tất cả</span>
-              <span class="t-chip"><i class="poi-dot" style="background:var(--poi-beach)"></i>Biển</span>
-              <span class="t-chip"><i class="poi-dot" style="background:var(--poi-food)"></i>Ẩm thực</span>
-              <span class="t-chip"><i class="poi-dot" style="background:var(--poi-checkin)"></i>Check-in</span>
-            </div>
-          </div>
-
-          <!-- Forest Stacked Pill Controls on Right -->
-          <div style="position:absolute;right:12px;bottom:212px;display:flex;flex-direction:column;gap:8px;">
-            <div class="map-pill-group">
-              <span class="map-pill-btn">${IC.info}</span>
-              <span class="map-pill-btn">3D</span>
-            </div>
-            <div class="map-pill-group">
-              <span class="map-pill-btn">${IC.refresh}</span>
-              <span class="map-pill-btn" style="color:var(--primary)">${IC.locate}</span>
-            </div>
-          </div>
-
-          <!-- Compact Playback Pill & Peek Sheet -->
-          <div style="position:absolute;left:12px;right:12px;bottom:84px;display:flex;flex-direction:column;gap:8px;">
-            <div class="hud-pill">
-              <span class="hud-play">${IC.play} Phát tuyến</span>
-              <div style="flex:1;min-width:0;">
-                <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:600;margin-bottom:3px;">
-                  <span>Mỹ Khê → Cầu Rồng</span>
-                  <span class="mono" style="color:var(--ink-subtle);">42%</span>
-                </div>
-                <div class="progress-track"><div style="width:42%;background:var(--primary);"></div></div>
-              </div>
-              <span class="mono" style="font-size:11px;font-weight:700;padding:0 4px;">1x</span>
-            </div>
-            <div class="trip-card" style="padding:10px 14px;display:flex;align-items:center;justify-content:space-between;">
-              <div>
-                <div style="font-family:var(--font-display);font-weight:800;font-size:13px;">Ngày 1 · Biển Mỹ Khê &amp; Sông Hàn</div>
-                <div class="mono" style="font-size:11px;color:var(--ink-subtle);margin-top:2px;">5 điểm dừng · 11,4 km · 530k</div>
-              </div>
-              <span style="font-size:11.5px;font-weight:700;color:var(--primary);">Mở danh sách</span>
-            </div>
-          </div>
-        </div>
-      `,
-        "map",
-        true
-      ),
-    },
-
-    // F1 DESKTOP — Map-First Split/Floating
-    {
-      id: "f1-desktop",
-      feat: "f1",
-      device: "desktop",
-      badge: "F1",
-      title: "Bản đồ 3D & Lịch trình (Desktop)",
-      dim: "Desktop 1280×800",
-      html: `
-        <div class="desktop-frame">
-          <div class="browser-chrome">
-            <div class="chrome-dots"><i></i><i></i><i></i></div>
-            <span class="chrome-url">davel-trace.app / danang / map</span>
-          </div>
-          <div style="flex:1;display:grid;grid-template-columns:300px 1fr;min-height:0;">
-            <!-- Left Panel -->
-            <div style="background:var(--surface);border-right:1.5px solid var(--border);display:flex;flex-direction:column;overflow:hidden;">
-              <div style="padding:14px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;">
-                <strong style="font-family:var(--font-display);font-size:15px;font-weight:800;">Davel-Trace</strong>
-                <span class="t-chip" style="height:26px;font-size:11px;">Tinh chỉnh</span>
-              </div>
-              <div style="padding:12px 16px;background:var(--surface-muted);border-bottom:1px solid var(--border);">
-                <div style="font-family:var(--font-display);font-weight:800;font-size:14px;">Đà Nẵng 3 ngày: Biển &amp; Sông Hàn</div>
-                <div class="mono" style="display:flex;gap:12px;margin-top:6px;font-size:11.5px;color:var(--ink-muted);">
-                  <span>14 điểm</span><span>1,70 tr</span><span>28,4 km</span>
-                </div>
-              </div>
-              <div style="display:flex;gap:14px;padding:8px 16px;border-bottom:1px solid var(--border);font-size:12px;font-weight:700;">
-                <span style="color:var(--primary);border-bottom:2px solid var(--primary);padding-bottom:4px;">Ngày 1</span>
-                <span style="color:var(--ink-subtle);">Ngày 2</span>
-                <span style="color:var(--ink-subtle);">Ngày 3</span>
-              </div>
-              <div style="flex:1;overflow:hidden;">
-                <div class="stop-row is-active" style="padding:10px 14px;">
-                  <span class="stop-num">1</span>
-                  <div style="flex:1;"><div class="stop-title" style="font-size:12.5px;">Bãi biển Mỹ Khê</div><div class="stop-meta"><span class="mono">08:00</span><span>Biển · Miễn phí</span></div></div>
-                </div>
-                <div class="stop-row" style="padding:10px 14px;">
-                  <span class="stop-num">2</span>
-                  <div style="flex:1;"><div class="stop-title" style="font-size:12.5px;">Hải sản Năm Đảnh</div><div class="stop-meta"><span class="mono">12:30</span><span>Ẩm thực · 320k</span></div></div>
-                </div>
-                <div class="stop-row" style="padding:10px 14px;">
-                  <span class="stop-num">3</span>
-                  <div style="flex:1;"><div class="stop-title" style="font-size:12.5px;">Cầu Rồng · Bạch Đằng</div><div class="stop-meta"><span class="mono">19:30</span><span>Check-in · 150k</span></div></div>
-                </div>
-                <div class="stop-row" style="padding:10px 14px;">
-                  <span class="stop-num">4</span>
-                  <div style="flex:1;"><div class="stop-title" style="font-size:12.5px;">Bảo tàng Điêu khắc Chăm</div><div class="stop-meta"><span class="mono">15:30</span><span>Văn hóa · 60k</span></div></div>
-                </div>
-              </div>
-            </div>
-            <!-- Right 3D Map -->
-            <div style="position:relative;overflow:hidden;">
-              ${daNang3DMapSVG(false)}
-              <div style="position:absolute;top:14px;left:14px;right:64px;display:flex;align-items:center;gap:8px;">
-                <div class="t-search" style="flex:1;max-width:290px;height:36px;">${IC.search}<span>Tìm địa điểm Đà Nẵng…</span></div>
-                <span class="t-chip is-active">Tất cả</span>
-                <span class="t-chip"><i class="poi-dot" style="background:var(--poi-beach)"></i>Biển</span>
-                <span class="t-chip"><i class="poi-dot" style="background:var(--poi-food)"></i>Ẩm thực</span>
-              </div>
-              <div style="position:absolute;top:14px;right:14px;display:flex;flex-direction:column;gap:8px;">
-                <div class="map-pill-group">
-                  <span class="map-pill-btn">3D</span>
-                  <span class="map-pill-btn" style="color:var(--primary)">${IC.locate}</span>
-                </div>
-              </div>
-              <div style="position:absolute;bottom:16px;left:50%;transform:translateX(-50%);width:340px;">
-                <div class="hud-pill">
-                  <span class="hud-play">${IC.play} Phát tuyến</span>
-                  <div style="flex:1;">
-                    <div style="display:flex;justify-content:space-between;font-size:10.5px;font-weight:600;margin-bottom:3px;"><span>Mỹ Khê → Cầu Rồng</span><span class="mono">42%</span></div>
-                    <div class="progress-track"><div style="width:42%;background:var(--primary);"></div></div>
-                  </div>
-                  <span class="mono" style="font-size:11px;font-weight:700;">1x</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      `,
-    },
-
-    // F2 MOBILE — Trips & Daily Itinerary
-    {
-      id: "f2-mobile",
-      feat: "f2",
-      device: "mobile",
-      badge: "F2",
-      title: "Chuyến đi & Lịch trình ngày",
-      dim: "Mobile 390×844",
-      html: phoneShell(
-        `
-        <div class="screen-header">
-          <div>
-            <h1 class="screen-h1">Đà Nẵng 3 ngày</h1>
-            <div class="screen-sub">12–14/06 · 2 người · Xe máy</div>
-          </div>
-          <span class="t-btn t-btn-outline" style="height:32px;padding:0 11px;font-size:12px;">Đổi chuyến</span>
-        </div>
-        <div class="screen-scroll">
-          <!-- Hotel / Origin Anchor -->
-          <div style="padding:12px 18px;background:var(--surface-muted);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px;">
-            <div>
-              <div style="font-size:11px;color:var(--ink-subtle);font-weight:600;">Điểm xuất phát (Khách sạn)</div>
-              <div style="font-size:13px;font-weight:700;margin-top:1px;">Sala Danang Beach Hotel · Mỹ Khê</div>
-            </div>
-            <span style="font-size:11.5px;font-weight:700;color:var(--primary);">Đổi</span>
-          </div>
-
-          <!-- Day Tabs -->
-          <div style="display:flex;gap:18px;padding:10px 18px 0;background:var(--surface);border-bottom:1px solid var(--border);font-size:13px;font-weight:700;">
-            <span style="color:var(--primary);border-bottom:2.5px solid var(--primary);padding-bottom:8px;">Ngày 1</span>
-            <span style="color:var(--ink-subtle);padding-bottom:8px;">Ngày 2</span>
-            <span style="color:var(--ink-subtle);padding-bottom:8px;">Ngày 3</span>
-          </div>
-
-          <div class="section-bar">
-            <span>BUỔI SÁNG &amp; TRƯA</span>
-            <span class="mono">3 điểm · 8,6 km</span>
-          </div>
-
-          <div class="stop-row is-active">
-            <span class="stop-num">1</span>
-            <div style="flex:1;">
-              <div style="display:flex;justify-content:space-between;"><h3 class="stop-title">Bãi biển Mỹ Khê</h3><span class="mono" style="font-size:11.5px;font-weight:600;">Miễn phí</span></div>
-              <div class="stop-meta"><span class="mono">08:00 – 09:45</span><span><i class="poi-dot" style="background:var(--poi-beach)"></i> Biển</span></div>
-              <p class="stop-desc">Tắm biển sớm, cà phê dọc bờ cát Võ Nguyên Giáp.</p>
-            </div>
-          </div>
-
-          <div class="stop-row">
-            <span class="stop-num">2</span>
-            <div style="flex:1;">
-              <div style="display:flex;justify-content:space-between;"><h3 class="stop-title">Chùa Linh Ứng · Sơn Trà</h3><span class="mono" style="font-size:11.5px;font-weight:600;">Miễn phí</span></div>
-              <div class="stop-meta"><span class="mono">10:15 – 11:45</span><span><i class="poi-dot" style="background:var(--poi-culture)"></i> Văn hóa</span></div>
-              <p class="stop-desc">Ngắm toàn cảnh vịnh Đà Nẵng từ bán đảo Sơn Trà.</p>
-            </div>
-          </div>
-
-          <div class="stop-row">
-            <span class="stop-num">3</span>
-            <div style="flex:1;">
-              <div style="display:flex;justify-content:space-between;"><h3 class="stop-title">Hải sản Năm Đảnh</h3><span class="mono" style="font-size:11.5px;font-weight:600;">320k</span></div>
-              <div class="stop-meta"><span class="mono">12:30 – 14:00</span><span><i class="poi-dot" style="background:var(--poi-food)"></i> Ẩm thực</span></div>
-              <p class="stop-desc">Ốc hương, hàu nướng mỡ hành và lẩu hải sản.</p>
-            </div>
-          </div>
-
-          <!-- Replan Remaining Action -->
-          <div style="padding:14px 18px;display:flex;gap:8px;">
-            <span class="t-btn t-btn-outline" style="flex:1;height:36px;font-size:12px;">${IC.refresh} Tối ưu lại phần còn lại</span>
-            <span class="t-btn t-btn-primary" style="height:36px;padding:0 12px;font-size:12px;">${IC.plus} Thêm</span>
-          </div>
-        </div>
-      `,
-        "trips"
-      ),
-    },
-
-    // F3 MOBILE — Smart AI Planning & Plan Comparison
-    {
-      id: "f3-mobile",
-      feat: "f3",
-      device: "mobile",
-      badge: "F3",
-      title: "Lập lịch AI & So sánh phương án",
-      dim: "Mobile 390×844",
-      html: phoneShell(
-        `
-        <div class="screen-header">
-          <div>
-            <h1 class="screen-h1">Lập lịch thông minh</h1>
-            <div class="screen-sub">Xem trước lộ trình trước khi chấp nhận</div>
-          </div>
-        </div>
-        <div class="screen-scroll" style="padding:14px 16px 88px;display:flex;flex-direction:column;gap:14px;">
-          <!-- Natural Vietnamese Prompt Box -->
-          <div class="trip-card" style="display:flex;flex-direction:column;gap:10px;">
-            <div style="font-size:11.5px;font-weight:700;color:var(--ink-subtle);">MONG MUỐN CỦA BẠN</div>
-            <div style="font-size:13px;line-height:1.45;">“Đi Đà Nẵng 3 ngày bằng xe máy, thích tắm biển sáng, ăn hải sản ngon và ngắm cầu Rồng tối. Ngân sách khoảng 4 triệu.”</div>
-            <div style="display:flex;flex-wrap:wrap;gap:6px;">
-              <span class="t-chip is-active" style="height:24px;font-size:11px;">3 ngày</span>
-              <span class="t-chip" style="height:24px;font-size:11px;">4,00 tr</span>
-              <span class="t-chip" style="height:24px;font-size:11px;">Xe máy</span>
-              <span class="t-chip" style="height:24px;font-size:11px;">Biển · Ẩm thực</span>
-            </div>
-          </div>
-
-          <div style="font-size:11.5px;font-weight:700;color:var(--ink-subtle);padding:0 2px;">SO SÁNH 2 PHƯƠNG ÁN ĐỀ XUẤT</div>
-
-          <!-- Alternative A (Selected) -->
-          <div class="trip-card" style="border-color:var(--primary);background:var(--primary-soft);">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <strong style="font-family:var(--font-display);font-size:14px;">Phương án A · Nhịp thư thả</strong>
-              <span class="mono" style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;background:var(--primary);color:var(--primary-ink);">Khuyên dùng</span>
-            </div>
-            <div class="mono" style="display:flex;gap:12px;margin:8px 0;font-size:12px;font-weight:600;">
-              <span>12 điểm</span><span>·</span><span>24,2 km</span><span>·</span><span>3,45 tr</span>
-            </div>
-            <p style="margin:0 0 12px;font-size:12px;color:var(--ink-muted);">Gom cụm Mỹ Khê – Sơn Trà ngày 1, ít quay đầu, có khoảng nghỉ trưa 90 phút.</p>
-            <div style="display:flex;gap:8px;">
-              <span class="t-btn t-btn-outline" style="flex:1;height:34px;font-size:12px;">Xem bản đồ</span>
-              <span class="t-btn t-btn-primary" style="flex:1;height:34px;font-size:12px;">${IC.check} Chấp nhận</span>
-            </div>
-          </div>
-
-          <!-- Alternative B -->
-          <div class="vote-card">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <strong style="font-family:var(--font-display);font-size:14px;">Phương án B · Khám phá sâu</strong>
-              <span class="mono" style="font-size:11px;color:var(--ink-subtle);">16 điểm</span>
-            </div>
-            <div class="mono" style="display:flex;gap:12px;font-size:12px;color:var(--ink-muted);">
-              <span>38,5 km</span><span>·</span><span>3,90 tr</span>
-            </div>
-            <p style="margin:0;font-size:12px;color:var(--ink-muted);">Thêm Ngũ Hành Sơn và chùa Quan Âm, di chuyển dày hơn.</p>
-          </div>
-        </div>
-      `,
-        "plan"
-      ),
-    },
-
-    // F4 MOBILE — Expenses Management
-    {
-      id: "f4-mobile",
-      feat: "f4",
-      device: "mobile",
-      badge: "F4",
-      title: "Quản lý chi tiêu chuyến đi",
-      dim: "Mobile 390×844",
-      html: phoneShell(
-        `
-        <div class="screen-header">
-          <div>
-            <h1 class="screen-h1">Chi tiêu · Đà Nẵng</h1>
-            <div class="screen-sub">Đã đồng bộ với chuyến đi hiện tại</div>
-          </div>
-          <span class="t-btn t-btn-primary" style="height:32px;padding:0 12px;font-size:12px;">${IC.plus} Ghi chi</span>
-        </div>
-        <div class="screen-scroll">
-          <!-- Budget Summary -->
-          <div style="padding:16px 18px;background:var(--surface);border-bottom:1px solid var(--border);">
-            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px;">
-              <div>
-                <div style="font-size:11px;color:var(--ink-subtle);">Ngân sách</div>
-                <div class="mono" style="font-size:15px;font-weight:700;">4,00 tr</div>
-              </div>
-              <div>
-                <div style="font-size:11px;color:var(--ink-subtle);">Đã chi</div>
-                <div class="mono" style="font-size:15px;font-weight:700;color:var(--poi-food);">1,70 tr</div>
-              </div>
-              <div>
-                <div style="font-size:11px;color:var(--ink-subtle);">Còn lại</div>
-                <div class="mono" style="font-size:15px;font-weight:700;color:var(--primary);">2,30 tr</div>
-              </div>
-            </div>
-            <!-- Segmented Bar -->
-            <div class="progress-track" style="height:8px;gap:2px;">
-              <div style="width:24%;background:var(--poi-food);"></div>
-              <div style="width:11%;background:var(--poi-checkin);"></div>
-              <div style="width:8%;background:var(--poi-culture);"></div>
-            </div>
-            <div style="display:flex;gap:12px;margin-top:8px;font-size:11px;color:var(--ink-muted);">
-              <span><i class="poi-dot" style="background:var(--poi-food)"></i> Ẩm thực 960k</span>
-              <span><i class="poi-dot" style="background:var(--poi-checkin)"></i> Di chuyển 440k</span>
-              <span><i class="poi-dot" style="background:var(--poi-culture)"></i> Vé 300k</span>
-            </div>
-          </div>
-
-          <div class="section-bar"><span>NGÀY 1 · 12/06</span><span class="mono">530.000đ</span></div>
-
-          <div class="stop-row" style="align-items:center;">
-            <span class="poi-dot" style="width:10px;height:10px;background:var(--poi-food);margin-top:2px;"></span>
-            <div style="flex:1;">
-              <div class="stop-title">Hải sản Năm Đảnh</div>
-              <div class="stop-meta"><span>Ẩm thực</span><span>·</span><span class="mono">13:40</span></div>
-            </div>
-            <span class="mono" style="font-weight:700;font-size:13px;">320.000đ</span>
-            <span style="color:var(--ink-subtle);">${IC.more}</span>
-          </div>
-
-          <div class="stop-row" style="align-items:center;">
-            <span class="poi-dot" style="width:10px;height:10px;background:var(--poi-checkin);margin-top:2px;"></span>
-            <div style="flex:1;">
-              <div class="stop-title">Thuê xe máy 2 ngày + xăng</div>
-              <div class="stop-meta"><span>Di chuyển</span><span>·</span><span class="mono">07:50</span></div>
-            </div>
-            <span class="mono" style="font-weight:700;font-size:13px;">150.000đ</span>
-            <span style="color:var(--ink-subtle);">${IC.more}</span>
-          </div>
-
-          <div class="stop-row" style="align-items:center;">
-            <span class="poi-dot" style="width:10px;height:10px;background:var(--poi-culture);margin-top:2px;"></span>
-            <div style="flex:1;">
-              <div class="stop-title">Vé Bảo tàng Điêu khắc Chăm</div>
-              <div class="stop-meta"><span>Tham quan</span><span>·</span><span class="mono">15:35</span></div>
-            </div>
-            <span class="mono" style="font-weight:700;font-size:13px;">60.000đ</span>
-            <span style="color:var(--ink-subtle);">${IC.more}</span>
-          </div>
-        </div>
-      `,
-        "expenses"
-      ),
-    },
-
-    // F5 MOBILE — Group Travel (Vote, Fund Split, Chat)
-    {
-      id: "f5-mobile",
-      feat: "f5",
-      device: "mobile",
-      badge: "F5",
-      title: "Du lịch nhóm & Bình chọn",
-      dim: "Mobile 390×844",
-      html: phoneShell(
-        `
-        <div class="screen-header">
-          <div>
-            <h1 class="screen-h1">Team Đà Nẵng</h1>
-            <div class="screen-sub">4 thành viên · Quỹ chung 3,40 tr</div>
-          </div>
-          <div class="avatar-stack">
-            <span class="avatar-dot">AN</span>
-            <span class="avatar-dot">MI</span>
-            <span class="avatar-dot">KH</span>
-            <span class="avatar-dot">VY</span>
-          </div>
-        </div>
-        <div style="display:flex;gap:16px;padding:10px 18px 0;background:var(--surface);border-bottom:1px solid var(--border);font-size:12.5px;font-weight:700;">
-          <span style="color:var(--primary);border-bottom:2.5px solid var(--primary);padding-bottom:8px;">Gợi ý &amp; Vote</span>
-          <span style="color:var(--ink-subtle);padding-bottom:8px;">Quỹ nhóm</span>
-          <span style="color:var(--ink-subtle);padding-bottom:8px;">Chat (3)</span>
-        </div>
-        <div class="screen-scroll" style="padding:14px 16px 88px;display:flex;flex-direction:column;gap:12px;">
-          <!-- Vote Card 1 -->
-          <div class="vote-card" style="border-color:var(--border-tactile);">
-            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
-              <div>
-                <strong style="font-family:var(--font-display);font-size:14px;">Hải sản Năm Đảnh · Sơn Trà</strong>
-                <div style="font-size:11.5px;color:var(--ink-subtle);margin-top:2px;">Minh đề xuất cho trưa Ngày 1 · ~160k/người</div>
-              </div>
-              <span class="mono" style="font-size:11.5px;font-weight:700;color:var(--primary);">3/4</span>
-            </div>
-            <div class="progress-track"><div style="width:75%;background:var(--primary);"></div></div>
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <span style="font-size:11.5px;color:var(--ink-muted);">An, Minh, Vy đã đồng ý</span>
-              <span class="t-btn t-btn-primary" style="height:28px;padding:0 11px;font-size:11.5px;">${IC.check} Đã vote</span>
-            </div>
-          </div>
-
-          <!-- Vote Card 2 -->
-          <div class="vote-card">
-            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
-              <div>
-                <strong style="font-family:var(--font-display);font-size:14px;">Chèo SUP bình minh Mân Thái</strong>
-                <div style="font-size:11.5px;color:var(--ink-subtle);margin-top:2px;">Khánh đề xuất cho 05:30 Ngày 2 · ~200k/người</div>
-              </div>
-              <span class="mono" style="font-size:11.5px;font-weight:700;color:var(--ink-muted);">2/4</span>
-            </div>
-            <div class="progress-track"><div style="width:50%;background:var(--poi-checkin);"></div></div>
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <span style="font-size:11.5px;color:var(--ink-muted);">Cần thêm 1 phiếu để chốt</span>
-              <span class="t-btn t-btn-outline" style="height:28px;padding:0 11px;font-size:11.5px;">Bình chọn</span>
-            </div>
-          </div>
-
-          <!-- Group Fund Quick Strip -->
-          <div class="trip-card" style="background:var(--surface-muted);display:flex;justify-content:space-between;align-items:center;">
-            <div>
-              <div style="font-size:11px;color:var(--ink-subtle);font-weight:600;">CHIA ĐỀU TẠM TÍNH</div>
-              <div class="mono" style="font-size:15px;font-weight:800;margin-top:2px;">850.000đ / người</div>
-            </div>
-            <span style="font-size:12px;font-weight:700;color:var(--primary);">Xem quyết toán</span>
-          </div>
-        </div>
-      `,
-        "trips"
-      ),
-    },
-
-    // F6 MOBILE — Account, Security & Travel Profile (Clearly Separated!)
-    {
-      id: "f6-mobile",
-      feat: "f6",
-      device: "mobile",
-      badge: "F6",
-      title: "Tài khoản & Hồ sơ gu du lịch",
-      dim: "Mobile 390×844",
-      html: phoneShell(
-        `
-        <div class="screen-header">
-          <div>
-            <h1 class="screen-h1">Tài khoản</h1>
-            <div class="screen-sub">Đăng nhập tách riêng với gu du lịch</div>
-          </div>
-        </div>
-        <div class="screen-scroll" style="padding:14px 16px 88px;display:flex;flex-direction:column;gap:14px;">
-          <!-- Block 1: Authentication Identity -->
-          <div class="trip-card" style="display:flex;flex-direction:column;gap:12px;">
-            <div style="display:flex;align-items:center;gap:12px;">
-              <span class="avatar-dot" style="width:42px;height:42px;font-size:14px;border:1.5px solid var(--border-tactile);">AN</span>
-              <div style="flex:1;min-width:0;">
-                <strong style="font-family:var(--font-display);font-size:14.5px;display:block;">an.nguyen@gmail.com</strong>
-                <span style="font-size:11.5px;color:var(--primary);font-weight:600;">Đã xác thực · Liên kết Google</span>
-              </div>
-            </div>
-            <div style="display:flex;justify-content:space-between;padding-top:10px;border-top:1px solid var(--border);font-size:12.5px;">
-              <span>Thiết bị &amp; Bảo mật (2 phiên)</span>
-              <span style="color:var(--ink-subtle);">Quản lý</span>
-            </div>
-            <button type="button" class="t-btn t-btn-danger" style="width:100%;height:36px;font-size:12.5px;">
-              ${IC.logout} Đăng xuất khỏi thiết bị này
-            </button>
-          </div>
-
-          <!-- Block 2: Travel Profile Defaults (Clearly Labeled) -->
-          <div style="font-size:11.5px;font-weight:700;color:var(--ink-subtle);padding:0 2px;">HỒ SƠ GU DU LỊCH MẶC ĐỊNH</div>
-          <div class="vote-card">
-            <div style="display:flex;justify-content:space-between;font-size:12.5px;">
-              <span style="color:var(--ink-muted);">Nhịp độ di chuyển</span>
-              <strong>Vừa phải (4–5 điểm/ngày)</strong>
-            </div>
-            <div style="display:flex;justify-content:space-between;font-size:12.5px;padding-top:8px;border-top:1px solid var(--border);">
-              <span style="color:var(--ink-muted);">Phương tiện ưu tiên</span>
-              <strong>Xe máy tự lái</strong>
-            </div>
-            <div style="display:flex;flex-wrap:wrap;gap:6px;padding-top:8px;border-top:1px solid var(--border);">
-              <span class="t-chip is-active" style="height:24px;font-size:11px;">Biển</span>
-              <span class="t-chip is-active" style="height:24px;font-size:11px;">Ẩm thực địa phương</span>
-              <span class="t-chip" style="height:24px;font-size:11px;">Văn hóa</span>
-            </div>
-          </div>
-
-          <div style="display:flex;justify-content:space-between;padding:4px 4px;font-size:12px;color:var(--ink-subtle);">
-            <span>Xuất dữ liệu cá nhân</span>
-            <span style="color:var(--danger);">Xóa tài khoản</span>
-          </div>
-        </div>
-      `,
-        "account"
-      ),
-    },
+  const action=(text,key='arrow')=>`<div class="action">${text} ${icon(key)}</div>`;
+  const chips=(items,selected=[0])=>`<div class="chips">${items.split('|').map((s,i)=>`<span class="${selected.includes(i)?'chosen':''}">${s}</span>`).join('')}</div>`;
+  const heading=(title,right='')=>`<h3>${title}<small>${right}</small></h3>`;
+  const badge=(key,i=0)=>`<i class="tone t${i%4}">${icon(key)}</i>`;
+  const row=(key,title,sub='',right=icon('right'),tone=0)=>`<div class="row">${badge(key,tone)}<div><b>${title}</b><small>${sub}</small></div><strong>${right}</strong></div>`;
+  const search=(s='Tìm địa điểm ở Đà Nẵng')=>`<div class="search">${icon('search')}${s}<i>${icon('sliders')}</i></div>`;
+  const faces=`<div class="faces">${['An','Vy','Đạt','Mi'].map((s,i)=>`<i class="tone t${i}">${s}</i>`).join('')}</div>`;
+  const trip=`<div class="trip"><div>${faces}<b>Đà Nẵng</b><span>14 – 16 thg 3, 2027 · 3 ngày 2 đêm</span></div></div>`;
+  const stops=[
+    ['07:30','Chợ Hàn','Ăn sáng · 45 phút','food'],
+    ['08:30','Bảo tàng Chăm','Tham quan · 1 giờ','bag'],
+    ['10:00','Biển Mỹ Khê','Tắm biển · 1 giờ 30','sun'],
+    ['12:00','Mì Quảng Bà Mua','Ăn trưa · 1 giờ','food']
   ];
+  const stop=i=>`<div class="stop"><time>${stops[i][0]}</time><em></em>${badge(stops[i][3],[1,3,2,0][i])}<div><b>${stops[i][1]}</b><small>${stops[i][2]}</small></div>${icon('more')}</div>`;
+  const schedule=chips('14/3 · Ngày 1|15/3 · Ngày 2|16/3 · Ngày 3')+heading('Buổi sáng','3 điểm dừng')+[0,1,2].map(stop).join('')+heading('Buổi trưa')+stop(3);
+  const hud=`<div class="hud"><i>${icon('pause')}</i><div><b>1,8 km <small>/ 4,6 km</small></b><div class="track"><span></span></div></div><b>1×</b></div>`;
+  const route=`<div class="route"><div class="handle"></div><small>Điểm tiếp theo · 3/3</small>
+    <h2>Biển Mỹ Khê ${badge('locate')}</h2><p>${icon('car')} 2,8 km <span>·</span> 12 phút <span>·</span> Đến lúc 10:00</p>${hud}</div>`;
+  const wish=`<div class="wish">Mình muốn đi biển buổi sáng, ăn đặc sản địa phương và ghé vài quán cà phê ven sông.</div>`;
+  const dates=row('calendar','14 – 16 tháng 3','3 ngày 2 đêm')+row('users','4 người lớn','Đi cùng bạn bè',icon('right'),2)+row('wallet','6.000.000 đ','Ngân sách cả nhóm',icon('right'),1);
+  const categories=['Ăn uống','Lưu trú','Di chuyển','Vé tham quan'];
+  const budget=`<div class="budget"><small>Đã chi trong chuyến đi</small><h2>3.000.000 đ</h2><div class="track"><span></span></div><div>Còn 3.000.000 đ <b>50%</b></div></div>`;
+  const chart=`<div class="chart"><div class="ring"><b>50%</b><small>đã chi</small></div><div>${categories.map((c,i)=>`<p><i class="c${i}"></i>${c}<b>${[40,30,18,12][i]}%</b></p>`).join('')}</div></div>`;
+  const expenses=row('food','Mì Quảng Bà Mua','12:00 · An trả','240.000 đ',1)+row('car','Xe đến Mỹ Khê','09:48 · Vy trả','85.000 đ',2)+row('bed','Khách sạn ven biển','07:00 · Đạt trả','900.000 đ');
+  const vote=`<div class="vote"><small>Bình chọn đến 17:00</small><h3>Tối nay đi đâu?</h3>${['Cầu Rồng','Chợ đêm Sơn Trà','Biển Mỹ Khê'].map((s,i)=>`<div class="option" style="--votes:${[75,25,0][i]}%">${s} ${i?'':icon('check')}<b>${[3,1,0][i]}</b></div>`).join('')}<small>4/4 thành viên đã chọn</small></div>`;
+  const members=['Minh An','Thảo Vy','Quốc Đạt','Hà Mi'].map((s,i)=>row('user',s,i?'Thành viên':'Trưởng nhóm',icon('more'),i)).join('');
+  const profile=`<div class="person"><i>MA</i><h2>Minh An</h2><small>an@example.com</small></div>`;
+  const tastes=heading('Sở thích')+chips('Ẩm thực|Biển|Văn hóa|Mua sắm',[0,1])+heading('Nhịp độ')+chips('Thư thả|Vừa phải|Năng động',[1]);
+  const field=(title,value)=>heading(title)+`<div class="field">${value}</div>`;
+  const summary=heading('Đà Nẵng',faces)+dates;
+  const plans=heading('Gợi ý cho nhóm')+row('sun','Biển và phố','4 điểm · 4,6 km · 1.200.000 đ',icon('check'))+row('bag','Văn hóa ven sông','5 điểm · 7,2 km · 1.450.000 đ',icon('right'),1);
+  const accounts=row('user','Chỉnh sửa hồ sơ')+row('phone','Thiết bị đăng nhập')+row('bag','Xuất dữ liệu')+row('logout','Đăng xuất')+row('alert','Xóa tài khoản','','',1);
+  const screens=[];
+  function add(f,title,body,cta,side,caption=title){
+    screens.push({f,title,body,cta,side,caption});
+  }
+  add(0,'Bản đồ 3D',route,'',schedule,'Theo dõi lộ trình');
+  add(1,'Lịch trình',trip+schedule,'',map());
+  add(2,'Lập lịch AI',coast+heading('Bạn muốn đi đâu?')+wish+dates+chips('Thư thả|Vừa phải|Năng động',[1]),'Gợi ý lịch trình',trip+tastes);
+  add(3,'Chi tiêu',budget+heading('Theo danh mục')+chart+heading('Hôm nay','14 tháng 3')+expenses,'Thêm khoản chi',trip+heading('Ngân sách')+dates);
+  add(4,'Du lịch nhóm',heading('Đà Nẵng',faces)+coast+vote+row('chat','Trò chuyện','Vy vừa gửi điểm hẹn')+row('users','4 thành viên'),'Mời bạn bè',members+row('wallet','Quỹ chung'));
+  add(5,'Hồ sơ',profile+tastes+row('users','Nhóm của tôi')+row('heart','Địa điểm đã lưu')+row('user','Cài đặt tài khoản'),'Chỉnh sửa hồ sơ',accounts);
+  add(0,'Tìm đường',search('Chợ Hàn')+search('Biển Mỹ Khê')+chips('Ô tô|Xe máy|Đi bộ')+heading('Qua Cầu Rồng')+row('car','4,6 km · 18 phút','Qua Bảo tàng Chăm')+row('locate','Vị trí hiện tại','GPS đang bật'),'Xem lộ trình',map());
+  add(1,'Chuyến đi của tôi',chips('Sắp tới|Đã đi|Đã lưu')+trip+heading('Lịch đã lưu')+row('calendar','Biển và phố','14 tháng 3 · 4 điểm')+row('calendar','Một vòng Sơn Trà','15 tháng 3 · 3 điểm'),'Tạo chuyến đi',schedule);
+  add(2,'So sánh lịch',plans+heading('Biển và phố','Ngày 1')+[0,1,2,3].map(stop).join(''),'Xem tuyến trước khi chọn',map());
+  add(3,'Thêm khoản chi',field('Số tiền','240.000 đ')+field('Nội dung','Mì Quảng Bà Mua')+heading('Danh mục')+chips('Ăn uống|Lưu trú|Di chuyển')+row('user','Minh An','Người trả')+row('users','Chia đều cho 4 người','60.000 đ mỗi người',faces),'Lưu khoản chi',budget+expenses);
+  add(4,'Thành viên',members+heading('Mời vào nhóm')+row('link','Sao chép liên kết','Có thể thu hồi bất cứ lúc nào')+row('plus','Thêm khách','Không cần tài khoản'),'Quản lý lời mời',trip+vote);
+  add(5,'Đăng nhập',coast+field('Email','an@example.com')+field('Mật khẩu','••••••••')+heading('Quên mật khẩu?')+row('user','Tiếp tục với Google')+row('plus','Tạo tài khoản')+row('map','Xem chuyến đi mẫu'),'Đăng nhập',trip+schedule);
+  add(0,'Chi tiết địa điểm',coast+heading('Biển Mỹ Khê',icon('heart'))+row('pin','Võ Nguyên Giáp','Sơn Trà, Đà Nẵng')+row('clock','Dự kiến 10:00 – 11:30','1 giờ 30 phút')+row('wallet','Miễn phí')+row('locate','Chỉ đường','2,8 km từ vị trí hiện tại'),'Thêm vào lịch',map());
+  add(1,'Tạo chuyến đi',field('Tên chuyến đi','Ba ngày bên biển')+field('Khu vực','Đà Nẵng')+dates+chips('Cá nhân|Đi nhóm',[1]),'Tạo chuyến đi',coast+summary);
+  add(2,'Kiểm tra yêu cầu',wish+heading('Ưu tiên của bạn')+chips('Biển|Ẩm thực|Cà phê',[0,1,2])+row('clock','Đi biển buổi sáng','Yêu cầu bắt buộc')+row('car','Di chuyển bằng ô tô')+row('pin','Điểm đầu · Chợ Hàn')+row('plus','Thêm điểm phải ghé'),'Tìm lịch phù hợp',summary);
+  add(3,'Quỹ chung',budget+heading('Đóng góp')+members+row('wallet','Đối soát sau chuyến đi'),'Ghi nhận đóng góp',expenses+chart);
+  add(4,'Trò chuyện',heading('Đà Nẵng',faces)+`<div class="chat">Vy · 09:35<p>Hẹn nhau ở lối xuống biển nhé!</p>${row('pin','Biển Mỹ Khê','10:00 · Xem bản đồ')}<p>Mình tới trong 12 phút nữa.</p>Đạt · 09:40<p>Mình đang ở bên kia cầu.</p></div>`+field('Tin nhắn','Nhập tin nhắn…'),'Gửi điểm hẹn',map());
+  add(5,'Cài đặt tài khoản',profile+accounts,'',tastes);
+  add(0,'Xem trước tuyến',heading('Thứ tự điểm dừng')+`<p>Chưa có đường đi thực tế. Các điểm dưới đây được xếp theo giờ dự kiến.</p>`+[0,1,2,3].map(stop).join(''),'Dùng lịch này',trip+summary);
+  add(1,'Sửa điểm dừng',field('Điểm đến','Biển Mỹ Khê')+row('clock','10:00 – 11:30','Thời gian dự kiến')+row('calendar','Chuyển sang ngày khác')+row('check','Đánh dấu đã ghé')+row('minus','Bỏ khỏi lịch'),'Lưu thay đổi',schedule);
+  add(2,'Lập lại lịch',heading('Giữ nguyên các điểm đã đi')+stop(0)+stop(1)+field('Bắt đầu lại từ','Bảo tàng Chăm')+field('Giờ xuất phát','10:15')+row('wallet','3.000.000 đ','Ngân sách còn lại'),'Sắp xếp lại phần còn lại',map());
+  add(3,'Đối soát',heading('Cần hoàn trả')+row('user','Vy trả An','Chưa thanh toán','60.000 đ')+row('user','Mi trả Đạt','Chưa thanh toán','225.000 đ',2)+heading('Đã hoàn trả')+row('check','Đạt đã trả An','14 tháng 3','60.000 đ'),'Ghi nhận hoàn trả',budget+chart);
+  add(4,'Chốt lịch nhóm',plans+heading('Phiếu cho Biển và phố',faces)+row('check','3/4 thành viên đồng ý')+row('chat','Xem thảo luận')+row('map','Xem tuyến chung')+row('plus','Đề xuất địa điểm'),'Chốt lịch với vai trò trưởng nhóm',schedule);
+  add(5,'Tạo tài khoản',field('Tên hiển thị','Minh An')+field('Email','an@example.com')+field('Mật khẩu','••••••••••')+`<p>Bạn sẽ nhận mã xác minh qua email.</p>`,'Gửi mã xác minh',coast+tastes);
+  add(5,'Khôi phục mật khẩu',field('Email','an@example.com')+field('Mã xác minh','–  –  –  –  –  –')+field('Mật khẩu mới','••••••••••')+heading('Gửi lại mã'),'Đặt lại mật khẩu',coast);
 
-  // =========================================================================
-  // RENDER VIEW 1 — ALL SCREENS CANVAS
-  // =========================================================================
-  function renderScreens() {
-    const grid = document.getElementById("artboard-grid");
-    grid.innerHTML = "";
 
-    ARTBOARDS.forEach((ab) => {
-      const card = document.createElement("article");
-      card.className = "artboard-card";
-      card.dataset.feat = ab.feat;
-      card.dataset.device = ab.device;
-      card.innerHTML = `
-        <div class="artboard-label">
-          <div class="artboard-label-left">
-            <span class="feat-tag">${ab.badge}</span>
-            <span class="artboard-title">${ab.title}</span>
-          </div>
-          <span class="artboard-dim">${ab.dim}</span>
-        </div>
-        ${ab.html}
-      `;
-      card.addEventListener("click", () => openLightbox(ab));
-      grid.appendChild(card);
-    });
+  const status=`<div class="status">9:41<svg viewBox="0 0 68 16" fill="currentColor"><path d="M0 13V9h3v4zm5 0V7h3v6zm5 0V4h3v9zm5 0V1h3v12zM22 5q9-8 18 0l-2 2q-7-6-14 0zm3 3q6-5 12 0l-2 2q-4-3-8 0zm3 3q3-3 6 0l-3 3z"/><rect x="44" y="2" width="21" height="11" rx="3" stroke="currentColor" fill="none"/><rect x="46" y="4" width="17" height="7" rx="1"/><path d="M67 6v4h1V6z"/></svg></div>`;
+  function frame(s,desktop){
+    const navigation=features.map((title,i)=>`<div class="${i===s.f?'active':''}">${icon(symbols[i])}${title}</div>`).join('');
+    const main=s===screens[0]?`<div class="map">${map()}${search()}<div class="layers">${badge('kit')}${badge('locate')}</div></div>${route}`:
+      `<div class="page-title">${icon('left')}${s.title}${icon('more')}</div><div class="content">${s.body}</div>${s.cta?action(s.cta,[3,4].includes(s.f)?'plus':s.f===2?'sparkle':'arrow'):''}`;
+    if(!desktop) return `<div class="phone">${status}${main}<footer>${navigation}</footer></div>`;
+    const isMap=s.side.startsWith('<svg class="city');
+    return `<div class="desktop"><aside><strong class="brand">${$('.brand').innerHTML}</strong>${navigation}</aside>
+      <section>${main}</section><article class="${isMap?'pan':''}">${s.side}</article></div>`;
   }
 
-  // =========================================================================
-  // RENDER VIEW 2 — COMPONENT KIT & SYSTEM STATES
-  // =========================================================================
-  function renderComponentKit() {
-    const kit = document.getElementById("kit-container");
-    kit.innerHTML = `
-      <!-- 1. Palette & Typography -->
-      <section class="kit-section">
-        <div class="kit-head">
-          <h2>1. Bảng màu &amp; Typography (Forest Tactile Daylight)</h2>
-          <span>Plus Jakarta Sans · Be Vietnam Pro · JetBrains Mono</span>
-        </div>
-        <div class="swatch-grid">
-          <div class="swatch"><div class="swatch-color" style="background:var(--primary)"></div><div class="swatch-info"><strong>Sơn Trà Emerald</strong><span>#009966 / #10B981</span></div></div>
-          <div class="swatch"><div class="swatch-color" style="background:var(--bg)"></div><div class="swatch-info"><strong>Warm Paper BG</strong><span>#F6F5F0 / #0F1412</span></div></div>
-          <div class="swatch"><div class="swatch-color" style="background:var(--surface)"></div><div class="swatch-info"><strong>Surface Pure</strong><span>#FFFFFF / #171E1B</span></div></div>
-          <div class="swatch"><div class="swatch-color" style="background:var(--border-tactile)"></div><div class="swatch-info"><strong>Tactile Ink Line</strong><span>#18181B / #455950</span></div></div>
-          <div class="swatch"><div class="swatch-color" style="background:var(--map-building)"></div><div class="swatch-info"><strong>3D Building Sand</strong><span>#F7F3EA / #24302B</span></div></div>
-          <div class="swatch"><div class="swatch-color" style="background:var(--poi-food)"></div><div class="swatch-info"><strong>POI Ẩm thực</strong><span>#D97706 / #F59E0B</span></div></div>
-          <div class="swatch"><div class="swatch-color" style="background:var(--poi-checkin)"></div><div class="swatch-info"><strong>POI Check-in</strong><span>#2563EB / #60A5FA</span></div></div>
-          <div class="swatch"><div class="swatch-color" style="background:var(--poi-culture)"></div><div class="swatch-info"><strong>POI Văn hóa</strong><span>#BE185D / #F472B6</span></div></div>
-        </div>
-      </section>
-
-      <!-- 2. Buttons & Tactile Controls -->
-      <section class="kit-section">
-        <div class="kit-head">
-          <h2>2. Buttons &amp; Forest Tactile Map Controls</h2>
-          <span>Viền 1.5px sắc nét · Bóng bấm tactile 2px · Không glow</span>
-        </div>
-        <div class="kit-row">
-          <button type="button" class="t-btn t-btn-primary">${IC.play} Phát lộ trình</button>
-          <button type="button" class="t-btn t-btn-outline">${IC.refresh} Tối ưu lại</button>
-          <button type="button" class="t-btn t-btn-ghost">Hủy thay đổi</button>
-          <button type="button" class="t-btn t-btn-danger">${IC.logout} Đăng xuất</button>
-          <button type="button" class="t-btn t-btn-primary" disabled>Chưa có GPS</button>
-          <span class="forest-fab" style="margin-top:0;" title="Centered FAB">${IC.sparkle}</span>
-          <div class="map-pill-group">
-            <span class="map-pill-btn">3D</span>
-            <span class="map-pill-btn" style="color:var(--primary)">${IC.locate}</span>
-          </div>
-        </div>
-      </section>
-
-      <!-- 3. Search & Filter Chips -->
-      <section class="kit-section">
-        <div class="kit-head">
-          <h2>3. Search Bar &amp; Category Filter Chips</h2>
-          <span>Dùng chung trên Map 3D và danh sách điểm dừng</span>
-        </div>
-        <div style="max-width:440px;display:flex;flex-direction:column;gap:10px;">
-          <div class="t-search">${IC.search}<span>Tìm địa điểm Đà Nẵng (Cầu Rồng, Mỹ Khê, Mì Quảng…)</span></div>
-          <div class="t-chips" style="flex-wrap:wrap;">
-            <span class="t-chip is-active">Tất cả</span>
-            <span class="t-chip"><i class="poi-dot" style="background:var(--poi-beach)"></i>Biển</span>
-            <span class="t-chip"><i class="poi-dot" style="background:var(--poi-food)"></i>Ẩm thực</span>
-            <span class="t-chip"><i class="poi-dot" style="background:var(--poi-checkin)"></i>Check-in</span>
-            <span class="t-chip"><i class="poi-dot" style="background:var(--poi-culture)"></i>Văn hóa</span>
-          </div>
-        </div>
-      </section>
-
-      <!-- 4. Trip Card & Stop Row -->
-      <section class="kit-section">
-        <div class="kit-head">
-          <h2>4. Trip Card &amp; Itinerary Stop Row</h2>
-          <span>Không lồng card trong card · Phân tách bằng hairline 1px</span>
-        </div>
-        <div class="kit-grid-2">
-          <div class="trip-card">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <strong style="font-family:var(--font-display);font-size:15px;">Đà Nẵng 3 ngày: Biển &amp; Sông Hàn</strong>
-              <span class="t-chip is-active" style="height:24px;font-size:11px;">Đang mở</span>
-            </div>
-            <div class="mono" style="display:flex;gap:14px;margin-top:8px;font-size:12px;color:var(--ink-muted);">
-              <span>12–14/06</span><span>14 điểm</span><span>1,70 tr</span><span>28,4 km</span>
-            </div>
-          </div>
-          <div style="border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden;">
-            <div class="stop-row is-active">
-              <span class="stop-num">1</span>
-              <div style="flex:1;">
-                <div style="display:flex;justify-content:space-between;"><h3 class="stop-title">Bãi biển Mỹ Khê</h3><span class="mono" style="font-size:12px;font-weight:600;">Miễn phí</span></div>
-                <div class="stop-meta"><span class="mono">08:00</span><span><i class="poi-dot" style="background:var(--poi-beach)"></i> Biển</span></div>
-              </div>
-            </div>
-            <div class="stop-row" style="border-bottom:none;">
-              <span class="stop-num">2</span>
-              <div style="flex:1;">
-                <div style="display:flex;justify-content:space-between;"><h3 class="stop-title">Hải sản Năm Đảnh</h3><span class="mono" style="font-size:12px;font-weight:600;">320k</span></div>
-                <div class="stop-meta"><span class="mono">12:30</span><span><i class="poi-dot" style="background:var(--poi-food)"></i> Ẩm thực</span></div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 5. Route Playback HUD & Expense Bar & Group Vote Card -->
-      <section class="kit-section">
-        <div class="kit-head">
-          <h2>5. Route Playback HUD, Expense Bar &amp; Group Vote Card</h2>
-          <span>Các component lõi của F1, F4 và F5</span>
-        </div>
-        <div class="kit-grid-2">
-          <div style="display:flex;flex-direction:column;gap:14px;">
-            <div class="hud-pill">
-              <span class="hud-play">${IC.play} Phát tuyến</span>
-              <div style="flex:1;">
-                <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:600;margin-bottom:4px;"><span>Mỹ Khê → Chùa Linh Ứng</span><span class="mono">42%</span></div>
-                <div class="progress-track"><div style="width:42%;background:var(--primary);"></div></div>
-              </div>
-              <span class="mono" style="font-size:11.5px;font-weight:700;">1x</span>
-              <span class="mono" style="font-size:11.5px;font-weight:700;padding:2px 6px;border-radius:6px;background:var(--surface-muted);">3D</span>
-            </div>
-
-            <div class="vote-card">
-              <div style="display:flex;justify-content:space-between;font-size:12.5px;font-weight:700;">
-                <span>Ngân sách chuyến đi</span>
-                <span class="mono" style="color:var(--primary);">Còn 2,30 tr / 4,00 tr</span>
-              </div>
-              <div class="progress-track" style="height:8px;gap:2px;">
-                <div style="width:24%;background:var(--poi-food);"></div>
-                <div style="width:11%;background:var(--poi-checkin);"></div>
-                <div style="width:8%;background:var(--poi-culture);"></div>
-              </div>
-            </div>
-          </div>
-
-          <div class="vote-card" style="border-color:var(--border-tactile);">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <strong style="font-family:var(--font-display);font-size:14px;">Hải sản Năm Đảnh · Sơn Trà</strong>
-              <span class="mono" style="font-size:12px;font-weight:700;color:var(--primary);">3/4 đồng ý</span>
-            </div>
-            <div class="progress-track"><div style="width:75%;background:var(--primary);"></div></div>
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <div class="avatar-stack">
-                <span class="avatar-dot">AN</span><span class="avatar-dot">MI</span><span class="avatar-dot">VY</span>
-              </div>
-              <span class="t-btn t-btn-primary" style="height:30px;padding:0 12px;font-size:12px;">${IC.check} Đã bình chọn</span>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 6. System States: Hover / Empty / Loading / Error -->
-      <section class="kit-section">
-        <div class="kit-head">
-          <h2>6. Trạng thái hệ thống (Hover · Empty · Loading · Error)</h2>
-          <span>Ngôn ngữ hướng hành động, trung thực, không viết chung chung</span>
-        </div>
-        <div class="kit-grid-4">
-          <div class="state-box">
-            <span class="state-label">HOVER / SELECTED</span>
-            <div class="stop-row is-active" style="padding:10px 12px;border-radius:8px;border:1.5px solid var(--primary);">
-              <span class="stop-num">1</span>
-              <div><div class="stop-title" style="font-size:13px;">Cầu Rồng Đà Nẵng</div><div class="stop-meta">Đang chọn trên bản đồ 3D</div></div>
-            </div>
-          </div>
-
-          <div class="state-box">
-            <span class="state-label">EMPTY STATE</span>
-            <div style="font-size:12.5px;color:var(--ink-muted);">Chưa có điểm dừng nào trong chuyến đi này.</div>
-            <button type="button" class="t-btn t-btn-outline" style="height:32px;font-size:12px;align-self:flex-start;">Mở Chuyến đi để thêm điểm</button>
-          </div>
-
-          <div class="state-box">
-            <span class="state-label">LOADING (SKELETON)</span>
-            <div class="skeleton-line" style="width:70%;"></div>
-            <div class="skeleton-line" style="width:92%;"></div>
-            <div class="skeleton-line" style="width:54%;"></div>
-          </div>
-
-          <div class="state-box" style="border-color:var(--danger);background:var(--danger-soft);">
-            <span class="state-label" style="color:var(--danger);">ERROR STATE</span>
-            <div style="display:flex;align-items:flex-start;gap:7px;font-size:12.5px;color:var(--danger);">
-              ${IC.alert}
-              <span>Không thể tải tuyến đường từ máy chủ định tuyến.</span>
-            </div>
-            <button type="button" class="t-btn t-btn-outline" style="height:30px;font-size:11.5px;align-self:flex-start;">Thử lại</button>
-          </div>
-        </div>
-      </section>
-    `;
+  const kit=[
+    ['Buttons',action('Tạo chuyến đi','plus')+`<div class="outline">Xem lộ trình</div>`,'Chọn ngày để tiếp tục','Đang tạo chuyến đi','Chưa tạo được chuyến đi'],
+    ['Search & Chips',search()+chips('Tất cả|Ăn uống|Bãi biển'),'Không tìm thấy địa điểm','Đang tìm quanh đây','Không thể tìm địa điểm'],
+    ['Trip Card',trip,'Chưa có chuyến đi','Đang tải chuyến đi','Không tải được chuyến đi'],
+    ['Stop Row',stop(2),'Chưa có điểm dừng','Đang tải điểm dừng','Không tải được điểm dừng'],
+    ['Route Playback HUD',hud,'Chọn tuyến để phát','Đang tìm đường','Chưa có đường đi thực tế'],
+    ['Expense Bar',budget,'Chưa ghi khoản chi nào','Đang tính tổng','Chưa đồng bộ chi tiêu'],
+    ['Group Vote Card',vote,'Chưa có cuộc bình chọn','Đang kiểm phiếu','Chưa gửi được phiếu'],
+  ];
+  const states=['Default','Hover','Empty','Loading','Error'];
+  function kitSample(i,mode,normal,message){
+    if(mode<2)return normal;
+    const mark=icon(['','','plus','refresh','alert'][mode]);
+    const retry=mode===4?'<b>Thử lại</b>':'';
+    const note=`<div class="message">${mark}${message}${retry}</div>`;
+    return [
+      `<div class="action">${mark}${message}</div>${retry}`,
+      search('Mỹ Khê')+note,
+      `<div class="trip blank">${note}</div>`,
+      `<div class="stop"><time>– – : – –</time><em></em>${note}</div>`,
+      `<div class="hud"><i>${mark}</i><div>${message}<div class="track"></div></div>${retry}</div>`,
+      `<div class="budget"><small>Đã chi</small><h2>${mode===2?'0':'—'} đ</h2><div class="track"></div>${note}</div>`,
+      heading('Bình chọn nhóm')+(mode===3?'<div class="option"></div><div class="option"></div>':'')+note
+    ][i];
+  }
+  const query=new URLSearchParams(location.search);
+  const valid=(k,choices)=>choices.includes(query.get(k))?query.get(k):choices[0];
+  const state={
+    view:valid('view',['screens','components']),theme:valid('theme',['light','dark']),
+    device:valid('device',['both','mobile','desktop']),filter:valid('filter',['all',...features.map((_,i)=>String(i))]),
+    mode:valid('mode',states),zoom:100,
+  };
+  const btn=(key,value,label,title='')=>`<button data-key="${key}" data-value="${value}" ${title?`aria-label="${title}" title="${title}"`:''} ${key in state?`aria-pressed="${state[key]===String(value)}"`:''}>${label}</button>`;
+  const numbered=(f)=>`<i class="tag">F${f+1}</i>`;
+  let boards=[],current,trigger;
+  const dialog=$('dialog');
+  function draw(){
+    for(const k in state) if(k!=='zoom') query.set(k,state[k]);
+    history.replaceState(null,'','?'+query);
+    document.documentElement.dataset.theme=state.theme;
+    const library=state.view==='components';
+    $('#views').innerHTML=btn('view','screens',icon('grid')+'All Screens')+btn('view','components',icon('kit')+'Component Kit');
+    $('#theme').innerHTML=btn('theme','light',icon('sun'),'Light')+btn('theme','dark',icon('moon'),'Dark');
+    $('#devices').hidden=$('#zoom').hidden=library;
+    $('#filters').innerHTML=library?states.map(s=>btn('mode',s,s)).join(''):
+      btn('filter','all','Tất cả')+features.map((t,i)=>btn('filter',i,icon(symbols[i])+t)).join('');
+    $('#devices').innerHTML=btn('device','both',icon('grid'),'Cả hai')+btn('device','mobile',icon('phone'),'Mobile 390 × 844')+btn('device','desktop',icon('desktop'),'Desktop 1280 × 844');
+    $('#zoom').innerHTML=btn('step',-1,icon('minus'),'Thu nhỏ')+btn('step',0,state.zoom+'%','Đặt lại tỷ lệ')+btn('step',1,icon('plus'),'Phóng to');
+    const main=$('main');
+    if(library){
+      main.innerHTML=`<div class="samples">${kit.map(([name,normal,...messages],i)=>{
+        const mode=states.indexOf(state.mode);
+        const sample=kitSample(i,mode,normal,messages[mode-2]);
+        return `<section><h3><small>0${i+1}</small>${name}</h3><div class="sample ${state.mode}"><div>${sample}</div></div></section>`;
+      }).join('')}<section><h3>Bảng màu · Be Vietnam Pro</h3><div class="swatches">${['accent','soft','ink','paper','water','error'].map(k=>`<span><i style="background:var(--${k})"></i>${getComputedStyle(document.documentElement).getPropertyValue('--'+k)}</span>`).join('')}</div></section></div>`;
+      return;
+    }
+    boards=[];
+    main.innerHTML=['mobile','desktop'].filter(d=>state.device==='both'||d===state.device).map(d=>{
+      const wide=d==='desktop';
+      return `<div class="group">${icon(wide?'desktop':'phone')}${wide?'Desktop':'Mobile'} <span>${wide?1280:390} × 844</span></div><div class="grid ${d}">${screens.filter(s=>state.filter==='all'||s.f===Number(state.filter)).map(s=>{
+        const id=boards.push([s,wide])-1;
+        return `<div class="board"><div class="label">${numbered(s.f)}${s.title}${icon('expand')}</div>
+          <div class="frame" inert>${frame(s,wide)}</div>${btn('open',id,'','Phóng to '+s.title+' '+d)}</div>`;
+      }).join('')}</div>`;
+    }).join('');
+    size();
   }
 
-  // =========================================================================
-  // INTERACTIONS (View Tabs, Feat Filter, Device Filter, Theme, Zoom, Lightbox)
-  // =========================================================================
-  let activeFeat = "all";
-  let activeDevice = "both";
-
-  function applyFilters() {
-    document.querySelectorAll(".artboard-card").forEach((card) => {
-      const matchFeat = activeFeat === "all" || card.dataset.feat === activeFeat;
-      const matchDev = activeDevice === "both" || card.dataset.device === activeDevice;
-      card.hidden = !(matchFeat && matchDev);
+  function size(){
+    document.querySelectorAll('.grid').forEach(g=>{
+      const wide=g.classList.contains('desktop'),w=g.clientWidth,gap=w<650?20:32;
+      const cols=Math.max(1,Math.round((w+gap)/((wide?620:316)*state.zoom/100+gap)));
+      const scale=Math.min((w-1-(cols-1)*gap)/cols/(wide?1280:390),state.zoom/100);
+      g.style.gridTemplateColumns=`repeat(${cols},var(--w))`;
+      g.style.setProperty('--scale',scale);
+      g.style.setProperty('--w',(wide?1280:390)*scale+'px');
+      g.style.setProperty('--gap',gap+'px');
     });
+    if(dialog.open){
+      const w=boards[current][1]?1280:390;
+      const ratio=fullSize?1:Math.min(1,($('#stage').clientWidth-25)/w);
+      $('#stage').style.setProperty('--scale',ratio);
+      $('#stage').style.setProperty('--w',ratio*w+'px');
+    }
   }
-
-  function openLightbox(ab) {
-    const lb = document.getElementById("lightbox");
-    document.getElementById("lb-badge").textContent = ab.badge;
-    document.getElementById("lb-title").textContent = ab.title;
-    document.getElementById("lb-meta").textContent = ab.dim;
-    document.getElementById("lb-body").innerHTML = ab.html;
-    lb.hidden = false;
+  let fullSize=false,noteKey;
+  const notes=new Map();
+  $('#note').oninput=e=>notes.set(noteKey,e.target.value);
+  function review(id){
+    fullSize=false;
+    current=(id+boards.length)%boards.length;
+    const [s,wide]=boards[current];
+    $('#name').innerHTML=numbered(s.f)+s.caption+' · '+(wide?'Desktop':'Mobile');
+    noteKey='F'+(s.f+1)+' · '+s.title+' · '+(wide?'Desktop':'Mobile')+' · '+state.theme;
+    $('#note').value=notes.get(noteKey)||'';
+    $('#notes button').textContent='Sao chép';
+    $('#review').innerHTML=btn('actual',1,icon('expand'),'Kích thước gốc / Vừa khung')+btn('next',-1,icon('left'),'Trước')+(current+1)+' / '+boards.length+btn('next',1,icon('right'),'Sau')+btn('close',0,icon('close'),'Đóng');
+    $('#stage').innerHTML=`<div class="frame">${frame(s,wide)}</div>`;
+    if(!dialog.open) dialog.showModal();
+    size();
+    $('#stage').scrollTop=0;
   }
-
-  function closeLightbox() {
-    document.getElementById("lightbox").hidden = true;
-  }
-
-  function wireStudio() {
-    // View 1 / View 2 tabs
-    document.querySelectorAll("[data-set-view]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const view = btn.dataset.setView;
-        document.documentElement.dataset.view = view;
-        document.getElementById("view-screens").hidden = view !== "screens";
-        document.getElementById("view-components").hidden = view !== "components";
-        document.querySelectorAll("[data-set-view]").forEach((b) => {
-          const active = b.dataset.setView === view;
-          b.classList.toggle("is-active", active);
-          b.setAttribute("aria-selected", String(active));
-        });
-      });
-    });
-
-    // Feat filter pills
-    document.querySelectorAll("[data-feat-filter]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        activeFeat = btn.dataset.featFilter;
-        document.querySelectorAll("[data-feat-filter]").forEach((b) => {
-          b.classList.toggle("is-active", b.dataset.featFilter === activeFeat);
-        });
-        applyFilters();
-      });
-    });
-
-    // Device filter
-    document.querySelectorAll("[data-set-device]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        activeDevice = btn.dataset.setDevice;
-        document.querySelectorAll("[data-set-device]").forEach((b) => {
-          b.classList.toggle("is-active", b.dataset.setDevice === activeDevice);
-        });
-        applyFilters();
-      });
-    });
-
-    // Zoom toggle
-    document.getElementById("zoom-toggle").addEventListener("click", () => {
-      const next = document.documentElement.dataset.zoom === "100" ? "75" : "100";
-      document.documentElement.dataset.zoom = next;
-      document.getElementById("zoom-label").textContent = `${next}%`;
-    });
-
-    // Global Light/Dark toggle
-    document.getElementById("theme-toggle").addEventListener("click", () => {
-      const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
-      document.documentElement.dataset.theme = next;
-      document.getElementById("theme-label").textContent = next === "light" ? "Light" : "Dark";
-    });
-
-    // Lightbox close
-    document.querySelectorAll("[data-close-lightbox]").forEach((el) => {
-      el.addEventListener("click", closeLightbox);
-    });
-    window.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") closeLightbox();
-    });
-  }
-
-  renderScreens();
-  renderComponentKit();
-  wireStudio();
-  applyFilters();
+  document.addEventListener('click',async e=>{
+    if(e.target===dialog)return dialog.close();
+    const button=e.target.closest('button');
+    if(!button) return;
+    const {key,value}=button.dataset;
+    if(key==='copy'){
+      const text=noteKey+' — '+$('#note').value;
+      try{
+        await navigator.clipboard.writeText(text);
+        button.textContent='Đã chép';
+      }catch{
+        $('#note').select();
+        button.textContent='Ctrl + C';
+      }
+      return;
+    }
+    if(key==='open'){trigger=button;return review(+value);}
+    if(key==='close')return dialog.close();
+    if(key==='actual'){fullSize=!fullSize;size();return;}
+    if(key==='next')return review(current+Number(value));
+    if(key==='step') state.zoom=value==='0'?100:Math.min(180,Math.max(60,state.zoom+20*value));
+    else state[key]=value;
+    draw();
+    document.querySelector(`[data-key="${key}"][data-value="${value}"]`)?.focus({preventScroll:true});
+    window.scrollTo(0,0);
+  });
+  dialog.addEventListener('close',()=>trigger?.focus({preventScroll:true}));
+  dialog.addEventListener('keydown',e=>{
+    if(e.target===$('#note'))return;
+    if(['ArrowLeft','ArrowRight'].includes(e.key))review(current+(e.key==='ArrowLeft'?-1:1));
+  });
+  window.addEventListener('resize',size);
+  draw();
 })();
