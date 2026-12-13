@@ -20,11 +20,13 @@ class ItineraryScreen extends StatelessWidget {
     super.key,
     required this.state,
     required this.onOpenMap,
+    this.groupApi,
     this.onOpenManualMap,
     this.onBack,
   });
 
   final AppState state;
+  final ApiClient? groupApi;
   final VoidCallback? onBack;
 
   Future<void> openTripEditor(BuildContext context, {Trip? trip}) =>
@@ -181,8 +183,10 @@ class ItineraryScreen extends StatelessWidget {
                     child: ListView(
                       padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
                       children: [
-                        HeroBannerCard(
+                        SurfaceCard(
                           radius: 20,
+                          color: AppColors.surface,
+                          borderColor: AppColors.outline,
                           padding: const EdgeInsets.fromLTRB(16, 14, 10, 16),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -199,8 +203,7 @@ class ItineraryScreen extends StatelessWidget {
                                             .textTheme
                                             .titleLarge
                                             ?.copyWith(
-                                              color: Colors.white,
-                                              fontSize: 20,
+                                              fontSize: 22,
                                               height: 1.25,
                                             ),
                                       ),
@@ -211,10 +214,8 @@ class ItineraryScreen extends StatelessWidget {
                                     tooltip: 'Mở bản đồ lịch đã lưu',
                                     onPressed: onOpenMap,
                                     style: IconButton.styleFrom(
-                                      backgroundColor: Colors.white.withValues(
-                                        alpha: 0.18,
-                                      ),
-                                      foregroundColor: Colors.white,
+                                      backgroundColor: AppColors.sand,
+                                      foregroundColor: AppColors.primary,
                                     ),
                                     icon: const Icon(
                                       Icons.map_rounded,
@@ -225,7 +226,7 @@ class ItineraryScreen extends StatelessWidget {
                                     enabled:
                                         !state.isMutating && !state.isPlanning,
                                     tooltip: 'Tùy chọn chuyến đi',
-                                    iconColor: Colors.white,
+                                    iconColor: AppColors.muted,
                                     onSelected: (value) {
                                       if (value == 'edit') {
                                         _tripEditor(context, trip: trip);
@@ -267,10 +268,10 @@ class ItineraryScreen extends StatelessWidget {
                               const SizedBox(height: 10),
                               Row(
                                 children: [
-                                  Icon(
+                                  const Icon(
                                     Icons.calendar_today_rounded,
                                     size: 14,
-                                    color: Colors.white.withValues(alpha: 0.85),
+                                    color: AppColors.primary,
                                   ),
                                   const SizedBox(width: 6),
                                   Expanded(
@@ -279,9 +280,6 @@ class ItineraryScreen extends StatelessWidget {
                                       style: AppTheme.numeric(
                                         Theme.of(context).textTheme.bodyMedium
                                             ?.copyWith(
-                                              color: Colors.white.withValues(
-                                                alpha: 0.94,
-                                              ),
                                               fontWeight: FontWeight.w500,
                                             ),
                                       ),
@@ -298,26 +296,20 @@ class ItineraryScreen extends StatelessWidget {
                                     icon: Icons.schedule_rounded,
                                     label:
                                         '${trip.dayStart.substring(0, 5)}–${trip.dayEnd.substring(0, 5)}',
-                                    background: Colors.white.withValues(
-                                      alpha: 0.16,
-                                    ),
-                                    foreground: Colors.white,
+                                    background: AppColors.surfaceLow,
+                                    foreground: AppColors.muted,
                                   ),
                                   StatusPill(
                                     icon: Icons.people_outline_rounded,
                                     label: '${trip.travelers} người',
-                                    background: Colors.white.withValues(
-                                      alpha: 0.16,
-                                    ),
-                                    foreground: Colors.white,
+                                    background: AppColors.surfaceLow,
+                                    foreground: AppColors.muted,
                                   ),
                                   StatusPill(
                                     icon: Icons.payments_outlined,
                                     label: moneyVnd(trip.budgetVnd),
-                                    background: Colors.white.withValues(
-                                      alpha: 0.16,
-                                    ),
-                                    foreground: Colors.white,
+                                    background: AppColors.sand,
+                                    foreground: AppColors.primaryDark,
                                   ),
                                 ],
                               ),
@@ -338,14 +330,13 @@ class ItineraryScreen extends StatelessWidget {
                                   ? null
                                   : () => Navigator.of(context).push(
                                       MaterialPageRoute<void>(
-                                        builder: (_) =>
-                                            PlanningScreen(state: state),
+                                        builder: (_) => PlanningScreen(
+                                          state: state,
+                                          groupApi: groupApi,
+                                        ),
                                       ),
                                     ),
-                              icon: const Icon(
-                                Icons.auto_awesome_mosaic_rounded,
-                                size: 18,
-                              ),
+                              icon: const Icon(Icons.route_outlined, size: 18),
                               label: Text(
                                 compactRow
                                     ? 'Lập lịch'
@@ -364,12 +355,13 @@ class ItineraryScreen extends StatelessWidget {
                                       MaterialPageRoute(
                                         builder: (_) => PlanningScreen(
                                           state: state,
+                                          groupApi: groupApi,
                                           startWithPrompt: true,
                                         ),
                                       ),
                                     ),
                               icon: const Icon(
-                                Icons.auto_awesome_outlined,
+                                Icons.chat_bubble_outline,
                                 size: 18,
                                 color: AppColors.primary,
                               ),
@@ -597,68 +589,96 @@ class PlanningScreen extends StatelessWidget {
     ),
     body: AnimatedBuilder(
       animation: state,
-      builder: (context, _) => ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-        children: [
-          Text(
-            state.activeTrip?.title ?? 'Chuyến đi',
-            style: Theme.of(context).textTheme.headlineMedium,
-          ),
-          const SizedBox(height: 4),
-          Text(
-            groupApi == null
-                ? 'Lịch trình chỉ thay đổi khi bạn xác nhận một phương án.'
-                : 'Cả nhóm sẽ nhận được phương án để xem và bình chọn. Bạn chốt lịch khi đã sẵn sàng.',
-          ),
-          if (groupApi != null)
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton.icon(
-                onPressed: state.isPlanning
-                    ? null
-                    : () => Navigator.of(context).maybePop(),
-                icon: const Icon(Icons.arrow_back),
-                label: const Text('Quay lại Lịch nhóm'),
+      builder: (context, _) {
+        final trip = state.activeTrip;
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+          children: [
+            SurfaceCard(
+              color: AppColors.sand,
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    trip?.title ?? 'Chuyến đi',
+                    style: Theme.of(context).textTheme.headlineMedium,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    groupApi == null
+                        ? 'Xem các phương án và chọn lịch bạn muốn lưu.'
+                        : 'Cả nhóm có thể xem và bình chọn. Trưởng nhóm chốt lịch sau khi thảo luận.',
+                  ),
+                  if (trip != null) ...[
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        StatusPill(
+                          icon: Icons.calendar_today_outlined,
+                          label: '${state.tripDates.length} ngày',
+                          background: AppColors.surface,
+                          foreground: AppColors.primaryDark,
+                        ),
+                        StatusPill(
+                          icon: Icons.people_outline,
+                          label: '${trip.travelers} người',
+                          background: AppColors.surface,
+                          foreground: AppColors.primaryDark,
+                        ),
+                        StatusPill(
+                          icon: Icons.payments_outlined,
+                          label: moneyVnd(trip.budgetVnd),
+                          background: AppColors.surface,
+                          foreground: AppColors.primaryDark,
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
               ),
             ),
-          const SizedBox(height: 12),
-          if (groupApi == null)
-            SurfaceCard(
-              padding: EdgeInsets.zero,
-              child: GroupedActionRow(
-                key: const Key('planning-preferences-button'),
-                icon: Icons.tune_rounded,
-                iconBackground: AppColors.sand,
-                iconColor: AppColors.primary,
-                title: 'Sở thích du lịch',
-                onTap: state.isPlanning
-                    ? null
-                    : () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => Scaffold(
-                            appBar: AppBar(
-                              title: const Text('Sở thích du lịch'),
-                            ),
-                            body: AnimatedBuilder(
-                              animation: state,
-                              builder: (_, _) => ProfileScreen(
-                                state: state,
-                                showHeader: false,
+            const SizedBox(height: 12),
+            if (groupApi == null)
+              SurfaceCard(
+                padding: EdgeInsets.zero,
+                child: GroupedActionRow(
+                  key: const Key('planning-preferences-button'),
+                  icon: Icons.tune_rounded,
+                  iconBackground: AppColors.sand,
+                  iconColor: AppColors.primary,
+                  title: 'Sở thích du lịch',
+                  onTap: state.isPlanning
+                      ? null
+                      : () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => Scaffold(
+                              appBar: AppBar(
+                                title: const Text('Sở thích du lịch'),
+                              ),
+                              body: AnimatedBuilder(
+                                animation: state,
+                                builder: (_, _) => ProfileScreen(
+                                  state: state,
+                                  showHeader: false,
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
+                ),
               ),
+            const SizedBox(height: 8),
+            _PlanningPanel(
+              state: state,
+              groupApi: groupApi,
+              startWithPrompt: startWithPrompt,
             ),
-          const SizedBox(height: 8),
-          _PlanningPanel(
-            state: state,
-            groupApi: groupApi,
-            startWithPrompt: startWithPrompt,
-          ),
-        ],
-      ),
+          ],
+        );
+      },
     ),
   );
 }
@@ -863,6 +883,33 @@ class _PlanningPanelState extends State<_PlanningPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (!state.isDemoManagement) ...[
+          FilledButton(
+            key: const Key('request-plan-button'),
+            onPressed: busy
+                ? null
+                : () => state.requestPlan(group: widget.groupApi != null),
+            child: Text(
+              state.isPlanning
+                  ? 'Đang lập phương án…'
+                  : widget.groupApi == null
+                  ? 'Lập từ thông tin đã lưu'
+                  : 'Tạo phương án để nhóm xem',
+            ),
+          ),
+          const SizedBox(height: 6),
+          OutlinedButton.icon(
+            key: const Key('request-ai-interpretation'),
+            onPressed: busy ? null : () => _interpret(context),
+            icon: const Icon(Icons.chat_bubble_outline),
+            label: Text(
+              state.isInterpreting
+                  ? 'AI đang đọc yêu cầu…'
+                  : 'Nhập mong muốn với AI',
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         if (!state.isDemoManagement && state.activeTrip != null) ...[
           SurfaceCard(
             padding: EdgeInsets.zero,
@@ -1037,32 +1084,6 @@ class _PlanningPanelState extends State<_PlanningPanel> {
               style: const TextStyle(color: AppColors.error),
             ),
           ),
-        if (!state.isDemoManagement)
-          FilledButton(
-            key: const Key('request-plan-button'),
-            onPressed: busy
-                ? null
-                : () => state.requestPlan(group: widget.groupApi != null),
-            child: Text(
-              state.isPlanning
-                  ? 'Đang lập phương án…'
-                  : widget.groupApi == null
-                  ? 'Lập từ thông tin đã lưu'
-                  : 'Tạo phương án để nhóm xem',
-            ),
-          ),
-        if (!state.isDemoManagement) const SizedBox(height: 4),
-        if (!state.isDemoManagement)
-          OutlinedButton.icon(
-            key: const Key('request-ai-interpretation'),
-            onPressed: busy ? null : () => _interpret(context),
-            icon: const Icon(Icons.chat_bubble_outline),
-            label: Text(
-              state.isInterpreting
-                  ? 'AI đang diễn giải…'
-                  : 'Nhập mong muốn với AI',
-            ),
-          ),
         if (state.aiMessage != null) ...[
           const SizedBox(height: 6),
           Text(
@@ -1235,7 +1256,7 @@ class _PlanningPanelState extends State<_PlanningPanel> {
                 style: OutlinedButton.styleFrom(
                   backgroundColor: AppColors.sand,
                   foregroundColor: AppColors.primaryDark,
-                  side: const BorderSide(color: Color(0xFFBAE6FD)),
+                  side: const BorderSide(color: AppColors.primary),
                 ),
                 onPressed:
                     busy || !state.itineraryVersions.any((item) => item.active)
@@ -1321,6 +1342,12 @@ class _AlternativeCard extends StatelessWidget {
       'family' => 'Phù hợp gia đình',
       _ => 'Phương án lịch trình',
     };
+    final profileIcon = switch (profileTitle) {
+      'Tiết kiệm' => Icons.savings_outlined,
+      'Trải nghiệm' => Icons.explore_outlined,
+      'Phù hợp gia đình' => Icons.groups_outlined,
+      _ => Icons.route_outlined,
+    };
     return SurfaceCard(
       key: Key('alternative-${plan.id}'),
       elevated: true,
@@ -1336,6 +1363,14 @@ class _AlternativeCard extends StatelessWidget {
         children: [
           Row(
             children: [
+              IconBadge(
+                icon: profileIcon,
+                background: AppColors.sand,
+                foreground: AppColors.primary,
+                size: 36,
+                iconSize: 18,
+              ),
+              const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   profileTitle,
@@ -1379,8 +1414,8 @@ class _AlternativeCard extends StatelessWidget {
               StatusPill(
                 icon: Icons.payments_outlined,
                 label: 'Dự kiến ${moneyVnd(plan.totalCost)}',
-                background: AppColors.surfaceLow,
-                foreground: AppColors.ink,
+                background: AppColors.sand,
+                foreground: AppColors.primaryDark,
               ),
             ],
           ),
@@ -1645,7 +1680,7 @@ class _DaySelector extends StatelessWidget {
               return ChoiceChip(
                 selected: selected,
                 showCheckmark: false,
-                selectedColor: AppColors.primary,
+                selectedColor: AppColors.sand,
                 backgroundColor: AppColors.surface,
                 side: BorderSide(
                   color: selected ? AppColors.primary : AppColors.outlineStrong,
@@ -1655,7 +1690,7 @@ class _DaySelector extends StatelessWidget {
                     fontFamily: 'Be Vietnam Pro',
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
-                    color: selected ? Colors.white : AppColors.ink,
+                    color: selected ? AppColors.primaryDark : AppColors.ink,
                   ),
                 ),
                 label: Text('Ngày ${index + 1} · ${_shortDate(date)}'),
@@ -1754,13 +1789,6 @@ class _PlannedStopTimelineRow extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: badgeFg,
                     shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: badgeFg.withValues(alpha: 0.24),
-                        blurRadius: 6,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
                   ),
                   alignment: Alignment.center,
                   child: Text(

@@ -23,6 +23,27 @@ Future<void> tapKey(WidgetTester tester, String key) async {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  testWidgets('the planner shortcut returns to the selected tab', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      DavelTraceApp(repository: FakeManagementRepository(seeded: true)),
+    );
+    await tester.pumpAndSettle();
+
+    await tapKey(tester, 'expenses-tab');
+    await tapKey(tester, 'planner-tab');
+    expect(find.text('Lập lịch chuyến đi'), findsOneWidget);
+    expect(find.byKey(const Key('source-status-banner')), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+      3,
+    );
+  });
+
   testWidgets('opens account before preferences and creates a travel profile', (
     tester,
   ) async {

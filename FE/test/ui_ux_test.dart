@@ -75,6 +75,26 @@ void main() {
         .load();
   });
 
+  testWidgets('planner offers existing trips when none is selected', (
+    tester,
+  ) async {
+    _viewport(tester, const Size(390, 844));
+    final repository = _LiveManagement()..activeTripId = null;
+    await tester.pumpWidget(DavelTraceApp(repository: repository));
+    await tester.pumpAndSettle();
+    await _tap(tester, 'map-tab');
+    expect(find.text('Chọn chuyến đi'), findsOneWidget);
+    await _tap(tester, 'planner-tab');
+    await _tap(tester, 'plan-trip-trip-1');
+    expect(repository.activeTripId, 'trip-1');
+    expect(repository.trips, hasLength(1));
+    expect(find.text('Lập lịch chuyến đi'), findsOneWidget);
+    expect(
+      find.byKey(const Key('request-ai-interpretation')).hitTestable(),
+      findsOneWidget,
+    );
+  });
+
   testWidgets(
     'account uses login identity and visibly signs out without a travel profile',
     (tester) async {

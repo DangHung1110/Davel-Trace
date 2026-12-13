@@ -69,7 +69,7 @@ class SurfaceCard extends StatelessWidget {
   }
 }
 
-/// Deep coastal ocean summary card used for financial and trip hero overviews.
+/// Forest-green summary card for screens that need a strong focal point.
 class HeroBannerCard extends StatelessWidget {
   const HeroBannerCard({
     super.key,
@@ -94,7 +94,7 @@ class HeroBannerCard extends StatelessWidget {
         ),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x1C0C4A6E),
+            color: Color(0x1C15543F),
             blurRadius: 16,
             offset: Offset(0, 6),
           ),

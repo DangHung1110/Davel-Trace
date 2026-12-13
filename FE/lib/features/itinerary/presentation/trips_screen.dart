@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../app_state.dart';
+import '../../../core/networking/api_client.dart';
 import '../../../shared/widgets/app_header.dart';
 import '../../../shared/widgets/surface_card.dart';
 import '../../../theme/app_theme.dart';
@@ -15,6 +16,7 @@ class TripsScreen extends StatefulWidget {
     required this.onOpenMap,
     this.onOpenGroups,
     this.groupTripIds = const {},
+    this.groupApi,
     this.onOpenManualMap,
     this.detailRequest = 0,
     this.collectionRequest = 0,
@@ -23,6 +25,7 @@ class TripsScreen extends StatefulWidget {
   final VoidCallback onOpenMap;
   final VoidCallback? onOpenGroups;
   final Set<String> groupTripIds;
+  final ApiClient? groupApi;
   final VoidCallback? onOpenManualMap;
   final int detailRequest;
   final int collectionRequest;
@@ -107,6 +110,9 @@ class _TripsScreenState extends State<TripsScreen> {
         },
         child: ItineraryScreen(
           state: state,
+          groupApi: widget.groupTripIds.contains(state.activeTrip!.id)
+              ? widget.groupApi
+              : null,
           onOpenMap: widget.onOpenMap,
           onOpenManualMap: widget.onOpenManualMap,
           onBack: () => setState(() => _detail = false),

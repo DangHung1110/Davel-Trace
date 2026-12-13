@@ -10,6 +10,7 @@ import '../../auth/auth.dart';
 import '../../expenses/expenses.dart';
 import '../../groups/groups.dart';
 import '../../itinerary/itinerary.dart';
+import '../../management/domain/models.dart';
 import '../../map/map.dart';
 
 class MainShell extends StatefulWidget {
@@ -23,11 +24,14 @@ class MainShell extends StatefulWidget {
 }
 
 class _MainShellState extends State<MainShell> {
+  static const _tabDestinations = [1, 0, 3, 4];
+
   int _selectedIndex = 0;
   int _tripDetailRequest = 0;
   int _tripCollectionRequest = 0;
   final Set<int> _visited = {0};
   bool _showManualRoute = false;
+  bool _openingPlanner = false;
   Set<String> _groupTripIds = const {};
 
   @override
@@ -76,8 +80,87 @@ class _MainShellState extends State<MainShell> {
   }
 
   void _openItineraryFromMap() {
-    _tripDetailRequest++;
+    if (widget.state.activeTrip == null) {
+      _tripCollectionRequest++;
+    } else {
+      _tripDetailRequest++;
+    }
     _select(0);
+  }
+
+  Future<Trip?> _choosePlanningTrip(AppState state) async {
+    if (state.trips.isEmpty) return TripsScreen.createTrip(context, state);
+    final selected = await showModalBottomSheet<Trip>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: Text(
+                'Chọn chuyến để lập lịch',
+                style: Theme.of(sheetContext).textTheme.titleLarge,
+              ),
+            ),
+            for (final trip in state.trips)
+              ListTile(
+                key: ValueKey('plan-trip-${trip.id}'),
+                leading: Icon(
+                  _groupTripIds.contains(trip.id)
+                      ? Icons.groups_outlined
+                      : Icons.luggage_outlined,
+                ),
+                title: Text(trip.title),
+                subtitle: Text(
+                  '${trip.startDate.day}/${trip.startDate.month}/${trip.startDate.year} · ${trip.travelers} người',
+                ),
+                onTap: () => Navigator.pop(sheetContext, trip),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || !identical(state, widget.state) || selected == null) {
+      return null;
+    }
+    await state.selectTrip(selected);
+    return state.activeTrip;
+  }
+
+  Future<void> _openPlanner() async {
+    final state = widget.state;
+    if (_openingPlanner || state.isMutating) return;
+    _openingPlanner = true;
+    try {
+      final trip = state.activeTrip ?? await _choosePlanningTrip(state);
+      if (!mounted || !identical(state, widget.state) || trip == null) return;
+      final group = _groupTripIds.contains(trip.id);
+      if (group && !state.trips.any((owned) => owned.id == trip.id)) {
+        await _openGroups();
+        return;
+      }
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) =>
+              PlanningScreen(state: state, groupApi: group ? widget.api : null),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            state.errorMessage ?? 'Không thể mở phần lập lịch. Hãy thử lại.',
+          ),
+        ),
+      );
+    } finally {
+      _openingPlanner = false;
+    }
   }
 
   Future<void> _openGroups({bool expenses = false}) async {
@@ -213,6 +296,7 @@ class _MainShellState extends State<MainShell> {
                     state: state,
                     onOpenGroups: widget.auth == null ? null : _openGroups,
                     groupTripIds: _groupTripIds,
+                    groupApi: widget.api,
                     onOpenMap: () => _select(1),
                     onOpenManualMap: () => _select(1, manualRoute: true),
                     detailRequest: _tripDetailRequest,
@@ -243,6 +327,7 @@ class _MainShellState extends State<MainShell> {
                       planRevision: state.itinerary?.version ?? 0,
                       tripTitle: state.activeTrip?.title,
                       routePreview: state.routePreview,
+                      searchPlaces: state.repository.searchPois,
                       onOpenItinerary: _openItineraryFromMap,
                     )
                   else
@@ -267,13 +352,24 @@ class _MainShellState extends State<MainShell> {
                 border: Border(top: BorderSide(color: AppColors.outline)),
               ),
               child: NavigationBar(
-                selectedIndex: _selectedIndex,
+                selectedIndex: _tabDestinations[_selectedIndex],
                 onDestinationSelected: (index) {
                   HapticFeedback.selectionClick();
-                  if (index == 0) _tripCollectionRequest++;
-                  _select(index);
+                  if (index == 2) {
+                    unawaited(_openPlanner());
+                    return;
+                  }
+                  final tab = _tabDestinations.indexOf(index);
+                  if (tab == 0) _tripCollectionRequest++;
+                  _select(tab);
                 },
                 destinations: const [
+                  NavigationDestination(
+                    key: Key('map-tab'),
+                    icon: Icon(Icons.map_outlined, size: 22),
+                    selectedIcon: Icon(Icons.map_rounded, size: 22),
+                    label: 'Bản đồ',
+                  ),
                   NavigationDestination(
                     key: Key('itinerary-tab'),
                     icon: Icon(Icons.explore_outlined, size: 22),
@@ -281,10 +377,31 @@ class _MainShellState extends State<MainShell> {
                     label: 'Chuyến đi',
                   ),
                   NavigationDestination(
-                    key: Key('map-tab'),
-                    icon: Icon(Icons.map_outlined, size: 22),
-                    selectedIcon: Icon(Icons.map_rounded, size: 22),
-                    label: 'Bản đồ',
+                    key: Key('planner-tab'),
+                    icon: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: AppColors.primary,
+                        shape: BoxShape.circle,
+                        border: Border.fromBorderSide(
+                          BorderSide(color: AppColors.primaryDark, width: 1.5),
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.primaryDark,
+                            offset: Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: SizedBox.square(
+                        dimension: 38,
+                        child: Icon(
+                          Icons.route_rounded,
+                          color: Colors.white,
+                          size: 22,
+                        ),
+                      ),
+                    ),
+                    label: 'Lập lịch',
                   ),
                   NavigationDestination(
                     key: Key('expenses-tab'),

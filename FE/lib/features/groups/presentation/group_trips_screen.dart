@@ -592,64 +592,26 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
                         if (_group.failure case String failure)
                           GroupProblem(message: failure, onRetry: _refresh),
                         if (detail != null) ...[
-                          HeroBannerCard(
-                            radius: 20,
-                            padding: const EdgeInsets.all(18),
+                          _GroupOverview(
+                            detail: detail,
+                            members: _group.members,
+                          ),
+                          const SizedBox(height: 14),
+                          SurfaceCard(
+                            padding: const EdgeInsets.all(16),
+                            borderColor: AppColors.outlineStrong,
                             child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                Text(
-                                  textField(detail, 'title'),
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .headlineMedium
-                                      ?.copyWith(
-                                        color: Colors.white,
-                                        fontSize: 22,
-                                        height: 1.25,
-                                      ),
-                                ),
-                                const SizedBox(height: 10),
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 6,
-                                  children: [
-                                    StatusPill(
-                                      icon: Icons.calendar_today_rounded,
-                                      label: groupDateRange(detail),
-                                      background: Colors.white.withValues(
-                                        alpha: 0.16,
-                                      ),
-                                      foreground: Colors.white,
-                                    ),
-                                    StatusPill(
-                                      icon: Icons.people_outline_rounded,
-                                      label:
-                                          '${_partySize(detail)} người đi · ${groupRole(detail)}',
-                                      background: Colors.white.withValues(
-                                        alpha: 0.16,
-                                      ),
-                                      foreground: Colors.white,
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 16),
-                                Container(
-                                  height: 1,
-                                  color: Colors.white.withValues(alpha: 0.16),
-                                ),
-                                const SizedBox(height: 14),
                                 Text(
                                   options > 0
                                       ? 'Có phương án để góp ý'
                                       : active.isNotEmpty
                                       ? 'Lịch chung đã chốt'
                                       : 'Cùng chuẩn bị lịch',
-                                  style: Theme.of(context).textTheme.titleMedium
-                                      ?.copyWith(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w700,
-                                      ),
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .titleMedium,
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
@@ -660,32 +622,20 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
                                       : _group.isLeader
                                       ? 'Mời mọi người góp ý rồi tạo lịch cho cả chuyến.'
                                       : 'Gửi điểm bạn muốn ghé để nhóm trưởng đưa vào lịch.',
-                                  style: Theme.of(context).textTheme.bodySmall
-                                      ?.copyWith(
-                                        color: Colors.white.withValues(
-                                          alpha: 0.88,
-                                        ),
-                                      ),
+                                  style: Theme.of(context).textTheme.bodySmall,
                                 ),
                                 const SizedBox(height: 14),
-                                SizedBox(
-                                  width: double.infinity,
-                                  child: FilledButton.icon(
-                                    key: const Key('open-group-plans'),
-                                    style: FilledButton.styleFrom(
-                                      backgroundColor: Colors.white,
-                                      foregroundColor: AppColors.primaryDark,
-                                    ),
-                                    onPressed: () => _open(_plansScreen()),
-                                    icon: const Icon(
-                                      Icons.event_note_rounded,
-                                      size: 18,
-                                    ),
-                                    label: Text(
-                                      active.isNotEmpty || options > 0
-                                          ? 'Xem lịch và phương án'
-                                          : 'Mở lịch chung',
-                                    ),
+                                FilledButton.icon(
+                                  key: const Key('open-group-plans'),
+                                  onPressed: () => _open(_plansScreen()),
+                                  icon: const Icon(
+                                    Icons.event_note_rounded,
+                                    size: 19,
+                                  ),
+                                  label: Text(
+                                    active.isNotEmpty || options > 0
+                                        ? 'Xem lịch và phương án'
+                                        : 'Mở lịch chung',
                                   ),
                                 ),
                               ],
@@ -708,6 +658,16 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
                                 ),
                               ),
                               GroupedActionRow(
+                                key: const ValueKey('open-group-expenses'),
+                                icon: Icons.account_balance_wallet_rounded,
+                                iconBackground: AppColors.successSoft,
+                                iconColor: AppColors.success,
+                                title: 'Quỹ và chi tiêu nhóm',
+                                subtitle: 'Góp quỹ, ghi khoản chi và xem tiền ứng trước',
+                                onTap: () =>
+                                    _open(GroupExpensesScreen(group: _group)),
+                              ),
+                              GroupedActionRow(
                                 key: const ValueKey('open-group-chat'),
                                 icon: Icons.chat_bubble_rounded,
                                 iconBackground: AppColors.sand,
@@ -721,16 +681,6 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
                                     onOpenPlans: _openPlansFromChat,
                                   ),
                                 ),
-                              ),
-                              GroupedActionRow(
-                                key: const ValueKey('open-group-expenses'),
-                                icon: Icons.account_balance_wallet_rounded,
-                                iconBackground: AppColors.successSoft,
-                                iconColor: AppColors.success,
-                                title: 'Quỹ và chi tiêu nhóm',
-                                subtitle: 'Góp quỹ, ghi khoản chi và xem tiền ứng trước',
-                                onTap: () =>
-                                    _open(GroupExpensesScreen(group: _group)),
                               ),
                               if (_group.isLeader &&
                                   _group.canEdit &&
@@ -747,8 +697,8 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
                               GroupedActionRow(
                                 key: const ValueKey('open-group-members'),
                                 icon: Icons.groups_rounded,
-                                iconBackground: const Color(0xFFF3E8FF),
-                                iconColor: const Color(0xFF7E22CE),
+                                iconBackground: AppColors.sand,
+                                iconColor: AppColors.primaryDark,
                                 title: 'Thành viên',
                                 subtitle:
                                     '${_group.members.length} đã tham gia · ${_partySize(detail)} người đi',
@@ -766,6 +716,70 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
       },
     ),
   );
+}
+
+class _GroupOverview extends StatelessWidget {
+  const _GroupOverview({required this.detail, required this.members});
+
+  final Json detail;
+  final List<Json> members;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final fund = jsonObject(detail['fund']);
+    return SurfaceCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(textField(detail, 'title'), style: text.headlineMedium),
+          const SizedBox(height: 4),
+          Text(groupDateRange(detail), style: text.bodySmall),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final member in members.take(4))
+                Semantics(
+                  label: textField(member, 'display_name'),
+                  excludeSemantics: true,
+                  child: AvatarInitials(
+                    label: textField(member, 'display_name'),
+                    size: 34,
+                  ),
+                ),
+              if (members.length > 4)
+                StatusPill(label: '+${members.length - 4}'),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '${members.length} đã tham gia · ${_partySize(detail)} người đi · ${groupRole(detail)}',
+            style: text.bodySmall,
+          ),
+          if (fund['balance_vnd'] case int balance) ...[
+            const Divider(height: 22),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 12,
+              runSpacing: 4,
+              children: [
+                Text('Số dư quỹ chung', style: text.bodySmall),
+                Text(
+                  moneyVnd(balance),
+                  style: AppTheme.numeric(
+                    text.titleSmall?.copyWith(color: AppColors.primaryDark),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 }
 
 int _partySize(Json group) => max(

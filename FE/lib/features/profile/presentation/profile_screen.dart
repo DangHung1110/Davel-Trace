@@ -10,6 +10,8 @@ const _paceLabels = ['Thư thả', 'Vừa phải', 'Năng động'];
 const _fitnessLabels = ['Đi nhẹ nhàng', 'Đi bộ vừa phải', 'Đi bộ nhiều'];
 const _spendingLabels = ['Tiết kiệm', 'Vừa phải', 'Thoải mái'];
 
+String travelPaceLabel(int pace) => _paceLabels[pace.clamp(1, 3) - 1];
+
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({
     super.key,
@@ -145,9 +147,8 @@ class ProfileScreen extends StatelessWidget {
                   const SizedBox(height: 14),
                 ],
                 SurfaceCard(
-                  elevated: true,
-                  radius: 20,
-                  padding: const EdgeInsets.all(18),
+                  borderColor: AppColors.outlineStrong,
+                  padding: const EdgeInsets.all(16),
                   child: Column(
                     children: [
                       AvatarInitials(label: profile.displayName, size: 62),
@@ -190,7 +191,7 @@ class ProfileScreen extends StatelessWidget {
                       ),
                       _ProfileRow(
                         label: 'Nhịp đi',
-                        value: _paceLabels[profile.pace.clamp(1, 3) - 1],
+                        value: travelPaceLabel(profile.pace),
                       ),
                       _ProfileRow(
                         label: 'Thể lực',

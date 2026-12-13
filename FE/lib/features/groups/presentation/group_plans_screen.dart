@@ -394,6 +394,9 @@ class _GroupPlansScreenState extends State<GroupPlansScreen> {
                           padding: const EdgeInsets.only(bottom: 12),
                           child: _PlanOption(
                             plan: alternative,
+                            voterCount: group.members
+                                .where((member) => member['is_guest'] != true)
+                                .length,
                             chosen: alternative['id'] == chosen,
                             onOpen: () => _details(
                               alternative,
@@ -491,12 +494,14 @@ String _distance(Json plan) =>
 class _PlanOption extends StatelessWidget {
   const _PlanOption({
     required this.plan,
+    required this.voterCount,
     required this.chosen,
     required this.onOpen,
     this.onVote,
     this.onAccept,
   });
   final Json plan;
+  final int voterCount;
   final bool chosen;
   final VoidCallback onOpen;
   final VoidCallback? onVote;
@@ -507,10 +512,9 @@ class _PlanOption extends StatelessWidget {
     final id = textField(plan, 'id');
     final activities = jsonObjects(plan['activities']);
     final costs = integerField(plan, 'total_cost_vnd');
+    final votes = integerField(plan, 'vote_count');
     return SurfaceCard(
-      elevated: true,
-      radius: 18,
-      borderColor: chosen ? AppColors.primary : AppColors.outline,
+      borderColor: chosen ? AppColors.primary : AppColors.outlineStrong,
       padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -569,10 +573,19 @@ class _PlanOption extends StatelessWidget {
               ),
             ),
           ),
+          if (voterCount > 0 && votes <= voterCount) ...[
+            const SizedBox(height: 8),
+            LinearProgressIndicator(
+              value: votes / voterCount,
+              minHeight: 6,
+              borderRadius: BorderRadius.circular(6),
+              semanticsLabel: '$votes/$voterCount phiếu bình chọn',
+            ),
+          ],
           const SizedBox(height: 10),
           _PlanActions(
             id: id,
-            count: integerField(plan, 'vote_count'),
+            count: votes,
             chosen: chosen,
             onVote: onVote,
             onAccept: onAccept,

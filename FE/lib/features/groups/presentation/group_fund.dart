@@ -17,88 +17,51 @@ class GroupFundSummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return HeroBannerCard(
-      radius: 20,
-      padding: const EdgeInsets.all(18),
+    final spent = integerField(fund, 'spent_vnd');
+    final contributed = integerField(fund, 'contributed_vnd');
+    return SurfaceCard(
+      borderColor: AppColors.outlineStrong,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Số dư quỹ chung',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: Colors.white.withValues(alpha: 0.85),
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.all(7),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(
-                  Icons.savings_rounded,
-                  size: 18,
-                  color: Colors.white,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
+          Text('Số dư quỹ chung', style: theme.textTheme.bodySmall),
+          const SizedBox(height: 4),
           Text(
             moneyVnd(integerField(fund, 'balance_vnd')),
             key: const Key('group-fund-balance'),
             style: AppTheme.numeric(
-              const TextStyle(
-                color: Colors.white,
-                fontSize: 28,
-                height: 1.15,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.6,
+              theme.textTheme.headlineMedium?.copyWith(
+                color: AppColors.primaryDark,
               ),
             ),
           ),
-          const SizedBox(height: 14),
-          Container(height: 1, color: Colors.white.withValues(alpha: 0.16)),
-          const SizedBox(height: 12),
-          Row(
+          const Divider(height: 24),
+          Wrap(
+            spacing: 20,
+            runSpacing: 8,
+            alignment: WrapAlignment.spaceBetween,
             children: [
-              Expanded(
-                child: _FundMetric(
-                  'Đã góp',
-                  integerField(fund, 'contributed_vnd'),
-                ),
-              ),
-              Container(
-                width: 1,
-                height: 34,
-                margin: const EdgeInsets.symmetric(horizontal: 12),
-                color: Colors.white.withValues(alpha: 0.16),
-              ),
-              Expanded(
-                child: _FundMetric(
-                  'Đã chi từ quỹ',
-                  integerField(fund, 'spent_vnd'),
-                ),
-              ),
+              _FundMetric('Đã góp', contributed),
+              _FundMetric('Đã chi từ quỹ', spent),
             ],
           ),
-          const SizedBox(height: 12),
-          TextButton.icon(
-            key: const Key('view-group-contributions'),
-            style: TextButton.styleFrom(
-              backgroundColor: Colors.white.withValues(alpha: 0.16),
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              shape: const StadiumBorder(),
+          if (contributed > 0) ...[
+            const SizedBox(height: 12),
+            LinearProgressIndicator(
+              value: (spent / contributed).clamp(0, 1).toDouble(),
+              borderRadius: BorderRadius.circular(6),
+              semanticsLabel: 'Tỷ lệ quỹ đã sử dụng',
             ),
-            onPressed: onView,
-            icon: const Icon(Icons.people_outline_rounded, size: 18),
-            label: const Text('Xem đóng góp'),
+          ],
+          const SizedBox(height: 12),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: OutlinedButton.icon(
+              key: const Key('view-group-contributions'),
+              onPressed: onView,
+              icon: const Icon(Icons.people_outline_rounded, size: 18),
+              label: const Text('Xem đóng góp'),
+            ),
           ),
         ],
       ),
@@ -113,32 +76,17 @@ class _FundMetric extends StatelessWidget {
   final int amount;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(
-        label,
-        style: TextStyle(
-          color: Colors.white.withValues(alpha: 0.78),
-          fontSize: 12,
-          fontWeight: FontWeight.w500,
-        ),
-      ),
-      const SizedBox(height: 2),
-      Text(
-        moneyVnd(amount),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: AppTheme.numeric(
-          const TextStyle(
-            color: Colors.white,
-            fontSize: 15.5,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: text.bodySmall),
+        const SizedBox(height: 2),
+        Text(moneyVnd(amount), style: AppTheme.numeric(text.titleSmall)),
+      ],
+    );
+  }
 }
 
 class GroupContributionsScreen extends StatelessWidget {

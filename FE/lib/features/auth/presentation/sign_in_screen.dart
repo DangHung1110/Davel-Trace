@@ -64,9 +64,8 @@ class _SignInScreenState extends State<SignInScreen> {
                 ),
                 const SizedBox(height: 18),
                 SurfaceCard(
-                  elevated: true,
-                  radius: 20,
-                  padding: const EdgeInsets.fromLTRB(18, 20, 18, 14),
+                  borderColor: AppColors.outlineStrong,
+                  padding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
                   child: AutofillGroup(
                     child: Form(
                       key: _form,

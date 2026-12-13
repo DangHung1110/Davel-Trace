@@ -1,29 +1,27 @@
 import 'package:flutter/material.dart';
 
 abstract final class AppColors {
-  // Primary coastal ocean palette — calibrated for outdoor daylight contrast.
-  static const primary = Color(0xFF0369A1);
-  static const primaryDark = Color(0xFF0C4A6E);
-  static const primaryBright = Color(0xFF0284C7);
-  static const secondary = Color(0xFFC2410C);
+  // Forest Tactile. Use the darker green for white text on filled controls.
+  static const primary = Color(0xFF007A52);
+  static const primaryDark = Color(0xFF15543F);
+  static const primaryBright = Color(0xFF009966);
+  static const secondary = Color(0xFF9A451B);
   static const secondarySoft = Color(0xFFFFF7ED);
   static const accent = secondary;
   static const tertiary = Color(0xFF0F766E);
   static const tertiarySoft = Color(0xFFF0FDFA);
 
-  // Neutral porcelain & pure-white elevation surfaces.
-  static const canvas = Color(0xFFF7F8FA);
+  static const canvas = Color(0xFFF6F5F0);
   static const surface = Color(0xFFFFFFFF);
-  static const surfaceLow = Color(0xFFF1F5F9);
-  static const surfaceHigh = Color(0xFFE6ECF2);
-  static const sand = Color(0xFFE0F2FE);
+  static const surfaceLow = Color(0xFFF2F1EB);
+  static const surfaceHigh = Color(0xFFEAE9E2);
+  static const sand = Color(0xFFE6F7F0);
 
-  // Crisp slate ink hierarchy (WCAG AA/AAA on white & canvas).
-  static const ink = Color(0xFF0F172A);
-  static const muted = Color(0xFF475569);
-  static const subtle = Color(0xFF64748B);
-  static const outline = Color(0xFFE5E9F0);
-  static const outlineStrong = Color(0xFFCBD5E1);
+  static const ink = Color(0xFF18181B);
+  static const muted = Color(0xFF52525B);
+  static const subtle = Color(0xFF64646D);
+  static const outline = Color(0xFFE4E4E0);
+  static const outlineStrong = Color(0xFFCDCDC6);
 
   // Semantic state tokens (always paired with icons & labels).
   static const success = Color(0xFF047857);
@@ -162,7 +160,7 @@ abstract final class AppTheme {
       colorScheme: colorScheme,
       scaffoldBackgroundColor: AppColors.canvas,
       fontFamily: 'Be Vietnam Pro',
-      splashFactory: InkSparkle.splashFactory,
+      splashFactory: InkRipple.splashFactory,
       appBarTheme: const AppBarTheme(
         backgroundColor: AppColors.surface,
         foregroundColor: AppColors.ink,
@@ -297,7 +295,7 @@ abstract final class AppTheme {
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        height: 66,
+        height: 72,
         elevation: 0,
         backgroundColor: AppColors.surface,
         surfaceTintColor: Colors.transparent,
@@ -332,6 +330,7 @@ abstract final class AppTheme {
           elevation: 0,
           backgroundColor: AppColors.primary,
           foregroundColor: Colors.white,
+          side: const BorderSide(color: AppColors.primaryDark),
           disabledBackgroundColor: AppColors.surfaceHigh,
           disabledForegroundColor: AppColors.subtle,
           shape: RoundedRectangleBorder(
