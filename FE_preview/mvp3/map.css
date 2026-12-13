@@ -1,0 +1,55 @@
+*{box-sizing:border-box}
+body{margin:0;color:#102f3b;background:#eff1eb;font:500 14px "Be Vietnam Pro","Segoe UI",sans-serif}
+#map{position:absolute;inset:0}
+#notice,#tools,#zoom,#sheet{position:absolute}
+#notice{top:78px;left:12px;max-width:86%;background:#fff9e8;padding:10px;border-radius:12px;z-index:3}
+#tools,.switch,.row{display:flex;align-items:center;gap:6px}
+#tools{inset:14px 12px auto;justify-content:space-between}
+button,.switch,#zoom,#sheet{background:white;border-radius:16px;box-shadow:0 4px 18px #0d283522}
+button{font:600 13px "Segoe UI",sans-serif;color:inherit;border:none;min-height:44px;padding:0 13px;cursor:pointer}
+button:hover{background:#ebf4f4}
+.switch{padding:3px;gap:0}
+.switch button{min-height:38px;box-shadow:none;border-radius:13px}
+[aria-pressed=true],#play{background:#006857;color:white}
+#sheet{bottom:29px;left:12px;right:12px;max-width:400px;margin:auto;padding:16px 19px;border-radius:26px}
+h1{font-size:21px;margin:4px 0;line-height:1.16}
+small,#coords{font-size:12px;color:#49606a}
+#coords{font-variant-numeric:tabular-nums}
+#progress{font-weight:bold;color:#006857}
+.row{margin:12px 0 8px}
+.row button{flex:1;font-size:21px;box-shadow:none;background-color:#edf3f3}
+#play{flex:5;font-size:14px}
+#zoom{right:12px;top:32%;display:grid;overflow:hidden}
+#zoom button{font-size:21px;border-radius:0;box-shadow:none}
+.pin{width:34px;height:43px;display:grid;justify-items:center;padding:0;min-height:0;overflow:visible;background:none!important;box-shadow:none}
+.pin b{background:#027360;color:white;display:grid;place-items:center;height:34px;width:34px;border-radius:50%;border:2px solid white;box-shadow:0 2px 5px #1234;font-size:15px}
+.pin:before{content:"";position:absolute;bottom:0;border:7px solid transparent;border-top:13px solid #027360;border-bottom:none;z-index:-1}
+.pin.selected b{background:#c34824}
+.pin.selected:before{border-top-color:#c34824}
+.pin span{position:absolute;top:6px;left:39px;background:#fffffff2;color:#153142;padding:3px 6px;border-radius:7px;white-space:nowrap;font-size:12px;box-shadow:0 1px 4px #0002}
+.pin.west span{left:auto;right:39px}
+.pin.hidden-label span{display:none}
+.clean #tools,.clean #zoom,.clean #sheet{display:none}
+.maplibregl-ctrl-attrib{font-size:10px}
+@media(max-width:360px){button{padding:0 8px}#tools{gap:3px}#sheet{padding:12px}}
+html[data-theme=dark] body:not(.clean) #sheet{background:#17303a;color:white}html[data-theme=dark] body:not(.clean) #sheet :is(small,#coords){color:#cde7df}.row button{color:#17303a}
+
+#lookup{position:absolute;top:73px;left:12px;width:min(380px,100% - 24px);z-index:2}
+#search,#results{border:0;border-radius:24px;background:white;color:#102f3b;box-shadow:0 4px 14px #102b3d20;width:100%;font:500 15px "Segoe UI",sans-serif;padding:12px 18px}
+#search{height:46px}
+#results{margin-top:6px;border-radius:18px;padding:10px;max-height:45dvh;overflow:auto}
+#results button{box-shadow:none;text-align:left;width:100%;border-radius:10px;padding:7px 12px;font-size:14px}
+#results small{display:block;font-weight:400}
+#coords{text-decoration:none}
+#coords:hover{text-decoration:underline}
+#notice{top:128px}
+.clean #lookup{display:none}
+#zoom{top:145px}
+#name{max-height:76px;overflow:auto;padding-bottom:3px}
+#map.overview .pin b{width:22px;height:22px;font-size:12px;margin-top:8px}
+#map.overview .pin:before{border-top-width:18px;border-inline-width:4px}
+#map.overview .pin:first-of-type b{margin-top:-4px}
+#map.overview .pin:first-of-type:before{border-top-width:29px}
+#map.overview .pin span{left:32px}
+#map.overview .pin.west span{left:auto;right:32px}
+@media(max-height:570px){#sheet{padding:8px 12px}#sheet .row{margin:4px 0}#sheet h1{font-size:17px}#zoom{display:none}}

@@ -1,0 +1,7 @@
+# Approach
+
+Serve an independent board and interactive MapLibre view with server.py. Use the app's PMTiles archive, building heights and WGS84 [longitude, latitude] from danang-v2. Use actual browser map captures for thumbnails to avoid exhausting GPU contexts. No backend changes.
+
+## Checklist
+
+Compare both colors at identical camera settings. Test marker anchors on rotation, zoom and pitch. Distinguish point sequence from directions. Check all six groups and kit states in both themes, phone and desktop.
