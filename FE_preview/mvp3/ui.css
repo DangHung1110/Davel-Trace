@@ -1,10 +1,10 @@
 /* Canvas controls */
 :root{
  --ink:#102c3a;--muted:#516772;--ground:#f1f5f6;--line:#dce6e9;
- --accent:#006954;--soft:#d8f3e8;--water:#a5d9e9;--dots:#d6e0e3;--error:#b03621;
+ --accent:#006954;--soft:#d8f3e8;--water:#b9deef;--dots:#d6e0e3;--error:#b03621;
  --image:url(a.jpg);--ocean:#0b577a;
 }
-[data-tone=b]{--image:url(b.jpg);--water:#619eae}
+[data-tone=b]{--image:url(b.jpg);--water:#0c2737}
 [data-theme=dark]{
  --ink:#eff7f9;--muted:#b0c2ca;--ground:#101c23;--paper:#192a33;--line:#334a54;
  --accent:#8ee6c6;--soft:#20463f;--ocean:#96d1ee;--dots:#293941;
@@ -18,7 +18,7 @@ a:hover{text-decoration:underline}
 .map-tools{max-width:2000px;margin:18px auto 0;padding:0 3.2vw;justify-content:space-between}
 .palette{gap:3px;border-radius:14px;padding:4px;background:var(--paper);box-shadow:var(--shadow)}
 .palette button:before{content:"";width:19px;height:19px;border-radius:50%;background:linear-gradient(120deg,#fff6de 55%,#a5d9e9 55%);border:1px solid #758a8e4d}
-.palette button+button:before{background:linear-gradient(120deg,#99b6b9 55%,#568998 55%)}
+.palette button+button:before{background:linear-gradient(120deg,#466974 55%,#0c2737 55%)}
 #live{color:var(--accent);font-size:14px}
 .group{padding:18px 0 13px}
 .board{min-width:0}
@@ -174,3 +174,28 @@ footer:after{height:4px;bottom:9px}
 #stage .option:not(:has(svg)),.sample.Default .option:not(:has(svg)){box-shadow:none}
 .phone.page-11 .content .row{min-height:56px}
 .desktop.page-11 .content .coast{height:138px}
+
+/* The map keeps the floating five-item dock from the Forest Tactile board. */
+.page-0,.forest-hud{--stroke:#18181b;--forest:#009966;--surface:white;--on-forest:white}
+[data-theme=dark] :is(.page-0,.forest-hud),.page-0:has(iframe[data-theme=dark]){--stroke:#060e10;--forest:#34d8a3;--surface:#162323;--on-forest:#062c21}
+.page-0 footer{
+ position:absolute;left:14px;right:14px;bottom:24px;margin:0;height:52px;
+ padding:0 12px;justify-content:space-between;background:var(--surface);
+ border:1.5px solid var(--stroke);border-radius:100px;box-shadow:0 6px 20px #18181b24
+}
+.page-0 footer:after{display:none}
+.page-0 footer div{font-size:0;min-width:42px;min-height:42px;align-content:center;gap:0}
+.page-0 footer .active{color:var(--forest)}
+.page-0 footer div:nth-child(3) svg{
+ margin-top:-12px;width:52px;height:52px;padding:12px;color:var(--on-forest);
+ background:var(--forest);border:2px solid var(--stroke);box-shadow:0 2px var(--stroke)
+}
+.page-0 footer svg{width:20px;height:20px}
+.board .map iframe{pointer-events:none}
+.page-0 .map{background:var(--image) center/cover}
+.forest-hud{background:var(--surface);border:1.5px solid var(--stroke);border-radius:36px;box-shadow:0 2px var(--stroke);min-height:54px;color:var(--ink)}
+.forest-hud b{padding:10px 12px;font-size:12px;color:var(--on-forest);background:var(--forest);border-radius:30px}
+.forest-hud div{height:6px;border-radius:6px;background:linear-gradient(90deg,var(--forest) 20%,var(--line) 20%)}
+
+.page-0:has(iframe[data-theme=light]){--stroke:#18181b;--forest:#009966;--surface:white;--on-forest:white;--muted:#52525b}
+.page-0:has(iframe[data-theme=dark]){--muted:#b4c7c5}

@@ -69,12 +69,11 @@
   const stop=i=>`<div class="stop"><time>${stops[i][0]}</time><em>${i+1}</em><div><b>${stops[i][1]}</b><small>${stops[i][2]}</small></div>${icon('more')}</div>`;
   const schedule=`<div class="days"><b>14/3 <span>Chủ nhật</span></b><b>15/3 <span>Thứ hai</span></b><b>16/3 <span>Thứ ba</span></b></div>`+
     heading('Buổi sáng','5 điểm dừng')+stops.map((_,i)=>stop(i)).join('');
-  const hud=`<div class="hud"><i>${icon('play')}</i><div><b>Phát thứ tự điểm</b><small>Chưa có tuyến đường thực tế</small></div><b>1/5</b></div>`;
-  const route=`<div class="route"><div class="handle"></div>
-    <small>Chủ nhật, 14 tháng 3 · Điểm 1/5</small>
-    <h2>Chợ Hàn ${badge('heart')}</h2>
-    <p>${icon('clock')} 07:30 – 08:10 <span>·</span> Ăn sáng</p>
-    ${hud}</div>`;
+  const hud=`<div class="hud forest-hud">${icon('left')}<b>Phát thứ tự điểm</b><div></div>${icon('right')}</div>`;
+  function liveMap(wide,preview){
+    const src=`mvp3/map.html?tone=${state.tone}&theme=${state.theme}${wide?'':'&dock=1'}`;
+    return `<iframe title="Bản đồ tương tác Đà Nẵng" src="${src}" loading="${preview?'lazy':'eager'}"></iframe>`;
+  }
   const wish=`<div class="wish">Nhóm mình có 4 người. Muốn ăn sáng ở Chợ Hàn, ghé bảo tàng, rồi tắm biển trước bữa trưa.<div>${icon('sliders')} Chỉnh yêu cầu</div></div>`;
   const dates=row('calendar','14 – 16 tháng 3','3 ngày 2 đêm')+row('users','4 người lớn','Đi cùng bạn bè',icon('right'),2)+row('wallet','6.000.000 đ','Ngân sách cả nhóm',icon('right'),1);
   const categories=['Ăn uống','Lưu trú','Di chuyển','Vé tham quan'];
@@ -95,7 +94,7 @@
   function add(f,title,body,cta,side,caption=title){
     screens.push({f,title,body,cta,side,caption});
   }
-  add(0,'Bản đồ 3D',route,'',schedule,'Bản đồ 3D');
+  add(0,'Bản đồ 3D','','',schedule,'Bản đồ 3D');
   add(1,'Lịch trình',trip+schedule,'',map());
   add(2,'Lập lịch AI',`<div class="steps"><i></i><i></i><i></i></div><h2>Bạn muốn đi đâu<br>ở Đà Nẵng?</h2>`+wish+dates+heading('Nhịp độ')+chips('Thư thả|Vừa phải|Năng động',[1]),'Kiểm tra yêu cầu',trip+tastes);
   add(3,'Chi tiêu',budget+heading('Theo danh mục','6.000.000 đ dự chi')+chart+heading('Gần đây','14 tháng 3')+expenses,'Thêm khoản chi',trip+heading('Ngân sách')+dates);
@@ -131,11 +130,11 @@
   add(5,'Xác minh email',heading('Kiểm tra hộp thư')+`<p>Nhập mã đã gửi đến an@example.com để hoàn tất đăng ký.</p>`+field('Mã xác minh','–  –  –  –  –  –')+heading('Gửi lại mã'),'Xác minh',coast);
   add(5,'Tiếp tục với Google',heading('Đăng nhập Davel Trace')+row('user','Tên và ảnh đại diện')+row('info','Địa chỉ email')+`<p>Davel Trace dùng những thông tin này để tạo hồ sơ và nhận diện tài khoản của bạn.</p>`+heading('Quay lại đăng nhập'),'Chọn tài khoản',coast);
   const status=`<div class="status">9:41<svg viewBox="0 0 68 16" fill="currentColor"><path d="M0 13V9h3v4zm5 0V7h3v6zm5 0V4h3v9zm5 0V1h3v12zM22 5q9-8 18 0l-2 2q-7-6-14 0zm3 3q6-5 12 0l-2 2q-4-3-8 0zm3 3q3-3 6 0l-3 3z"/><rect x="44" y="2" width="21" height="11" rx="3" stroke="currentColor" fill="none"/><rect x="46" y="4" width="17" height="7" rx="1"/><path d="M67 6v4h1V6z"/></svg></div>`;
-  function frame(s,desktop){
-    const navigation=[0,1,2,3,5].map(i=>`<div class="${i===s.f||(s.f===4&&i===1)?'active':''}" data-dest="${i}">${icon(i===2?'plus':symbols[i])}${['Bản đồ','Lịch trình','Lập lịch','Chi tiêu','','Hồ sơ'][i]}</div>`).join('');
+  function frame(s,desktop,preview=false){
+    const navigation=[0,1,2,3,5].map(i=>`<div class="${i===s.f||(s.f===4&&i===1)?'active':''}" data-dest="${i}">${icon(i===2?(s===screens[0]?'sparkle':'plus'):symbols[i])}${['Bản đồ','Lịch trình','Lập lịch','Chi tiêu','','Hồ sơ'][i]}</div>`).join('');
     const page=screens.indexOf(s);
     const bar=`<div class="page-title">${page<6?'':icon('left')}${s.title}${page===1?faces:icon(page===2?'info':'more')}</div>`;
-    const primary=page===0?`<div class="map">${map()}${search()}<div class="layers">${badge('kit')}${badge('expand')}</div></div>${route}`:
+    const primary=page===0?`<div class="map">${liveMap(desktop,preview)}</div>`:
       `${bar}<div class="content">${s.body}</div>${s.cta?action(s.cta,page===3?'plus':'arrow'):''}`;
     if(!desktop)return `<div class="phone page-${page}">${status}${primary}<footer>${navigation}</footer></div>`;
     const pan=s.side.startsWith('<div class="map-print');
@@ -175,6 +174,8 @@
     device:valid('device',['both','mobile','desktop']),filter:valid('filter',['all',...features.map((_,i)=>String(i))]),
     tone:valid('tone',['a','b']),mode:valid('mode',states),zoom:100,
   };
+  if(query.has('tone'))state.theme=state.tone==='b'?'dark':'light';
+  else state.tone=state.theme==='dark'?'b':'a';
   const btn=(key,value,label,title='')=>`<button data-key="${key}" data-value="${value}" ${title?`aria-label="${title}" title="${title}"`:''} ${key in state?`aria-pressed="${state[key]===String(value)}"`:''}>${label}</button>`;
   const numbered=(f)=>`<i class="tag">F${f+1}</i>`;
   let boards=[],current,trigger;
@@ -210,7 +211,7 @@
       return `<div class="group">${icon(wide?'desktop':'phone')}${wide?'Desktop':'Mobile'} <span>${wide?1280:390} × 844</span></div><div class="grid ${d}">${screens.filter(s=>state.filter==='all'||s.f===Number(state.filter)).map(s=>{
         const id=boards.push([s,wide])-1;
         return `<div class="board"><div class="label">${numbered(s.f)}${s.title}${icon('expand')}</div>
-          <div class="frame" inert>${frame(s,wide)}</div>${btn('open',id,'','Phóng to '+s.title+' '+d)}</div>`;
+          <div class="frame" inert>${frame(s,wide,true)}</div>${btn('open',id,'','Phóng to '+s.title+' '+d)}</div>`;
       }).join('')}</div>`;
     }).join('');
     size();
@@ -261,11 +262,7 @@
       const live=document.createElement('iframe');
       live.title='Bản đồ tương tác Đà Nẵng';
       live.src='mvp3/map.html?tone='+state.tone+'&theme='+state.theme;
-      if(s===screens[0]){
-        const panel=$('#stage .map');
-        panel.nextElementSibling.remove();
-        panel.replaceChildren(live);
-      }else if(holder.closest('article'))holder.replaceWith(live);
+      if(holder.closest('article'))holder.replaceWith(live);
       else{holder.onclick=()=>window.open(live.src,'_blank','noopener');}
     }
     for(const node of document.querySelectorAll('#stage [data-dest],#stage .action,#stage .faces,#stage .option')){
@@ -324,7 +321,10 @@
     if(key==='actual'){fullSize=!fullSize;size();return;}
     if(key==='next')return review(current+Number(value));
     if(key==='step') state.zoom=value==='0'?100:Math.min(180,Math.max(60,state.zoom+20*value));
-    else state[key]=value;
+    else if(key==='theme'||key==='tone'){
+      state.theme=value==='b'||value==='dark'?'dark':'light';
+      state.tone=state.theme==='dark'?'b':'a';
+    }else state[key]=value;
     draw();
     document.querySelector(`[data-key="${key}"][data-value="${value}"]`)?.focus({preventScroll:true});
     window.scrollTo(0,0);

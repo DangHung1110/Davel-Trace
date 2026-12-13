@@ -5,3 +5,6 @@ Serve an independent board and interactive MapLibre view with server.py. Use the
 ## Checklist
 
 Compare both colors at identical camera settings. Test marker anchors on rotation, zoom and pitch. Distinguish point sequence from directions. Check all six groups and kit states in both themes, phone and desktop.
+
+## Forest map
+Keep the previous boards intact. Use MapLibre symbol collision handling for POI icons and road geometry for decorative night lighting. Share the scene with the URL and keep the camera and itinerary stable. Honor reduced motion.
