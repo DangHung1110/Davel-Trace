@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../../theme/app_theme.dart';
 import '../../management/domain/models.dart';
 
+enum MapPoiCategory { all, beach, food, checkin, culture }
+
 class MapStop {
   const MapStop({
     required this.id,

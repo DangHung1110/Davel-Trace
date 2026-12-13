@@ -19,6 +19,7 @@ class MapScreen extends StatefulWidget {
     required this.onOpenItinerary,
     this.tripTitle,
     this.routePreview,
+    this.searchPlaces,
     this.locationProvider = const GeolocatorMapLocationProvider(),
     this.isActive = true,
     this.isDraft = false,
@@ -29,6 +30,7 @@ class MapScreen extends StatefulWidget {
   final VoidCallback onOpenItinerary;
   final String? tripTitle;
   final RoutePreviewData? routePreview;
+  final Future<List<PoiItem>> Function(String query)? searchPlaces;
   final MapLocationProvider locationProvider;
   final bool isActive;
   final bool isDraft;
@@ -46,6 +48,10 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   String? _mapError;
   bool _outsideMapCoverage = false;
   bool _isPlaying = false;
+  bool _vectorAvailable = false;
+  double _playbackProgress = 0;
+  MapPoiCategory _poiCategory = MapPoiCategory.all;
+  PoiItem? _focusedPlace;
   MapLocation? _userLocation;
   String? _locationMessage;
   bool _trackingRequested = false;
@@ -240,7 +246,21 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _openPlaceSearch() async {
+    final search = widget.searchPlaces;
+    if (search == null) return;
+    final place = await Navigator.of(context).push<PoiItem>(
+      MaterialPageRoute(builder: (_) => _MapPlaceSearchScreen(search: search)),
+    );
+    if (!mounted || place == null) return;
+    setState(() {
+      _followUser = false;
+      _focusedPlace = place;
+    });
+  }
+
   void _play() => setState(() {
+    if (_playbackProgress == 1) _playbackProgress = 0;
     _playRequest++;
     _isPlaying = true;
   });
@@ -253,6 +273,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   void _reset() => setState(() {
     _isPlaying = false;
     _resetRequest++;
+    _playbackProgress = 0;
   });
 
   @override
@@ -262,6 +283,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         !listEquals(oldWidget.stops, widget.stops)) {
       _displayRoute = _routeForDisplay();
       _isPlaying = false;
+      _playbackProgress = 0;
     }
     if (oldWidget.isActive != widget.isActive ||
         oldWidget.locationProvider != widget.locationProvider) {
@@ -298,6 +320,20 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
               routePreview: _displayRoute,
               followUser: _followUser,
               onUserPan: _releaseCamera,
+              focusedPlace: _focusedPlace,
+              poiCategory: _poiCategory,
+              onVectorAvailability: (available) {
+                if (mounted && _vectorAvailable != available) {
+                  setState(() => _vectorAvailable = available);
+                }
+              },
+              onPlaybackProgress: (progress) {
+                if (!mounted || !_isPlaying || !progress.isFinite) return;
+                setState(() {
+                  _playbackProgress = progress.clamp(0.0, 1.0);
+                  if (progress >= 1) _isPlaying = false;
+                });
+              },
               reloadRequest: _reloadMapRequest,
               onMapError: (message) {
                 if (mounted && _mapError != message) {
@@ -329,7 +365,11 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _tripHeader(),
-                    const SizedBox(height: 8),
+                    if (_vectorAvailable) ...[
+                      const SizedBox(height: 7),
+                      _poiFilters(),
+                    ],
+                    const SizedBox(height: 6),
                     _mapControls(context, constraints.maxWidth),
                     if (_mapError != null || _outsideMapCoverage) ...[
                       const SizedBox(height: 6),
@@ -350,6 +390,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                 nextStop: nextStop,
                 stopCount: widget.stops.length,
                 isPlaying: _isPlaying,
+                playbackProgress: _playbackProgress,
+                tripTitle: widget.tripTitle,
                 onPlay: (_displayRoute?.geometry.length ?? 0) >= 2
                     ? _play
                     : null,
@@ -365,63 +407,104 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _tripHeader() => PointerInterceptor(
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        color: AppColors.surface.withValues(alpha: 0.97),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.outline),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x1F0F172A),
-            blurRadius: 16,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
+  Widget _tripHeader() {
+    final canSearch = widget.searchPlaces != null;
+    final tripTitle = widget.tripTitle ?? 'Mở lịch trình';
+    return PointerInterceptor(
       child: Material(
-        color: Colors.transparent,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),
+        elevation: 2,
+        shadowColor: AppColors.ink,
         clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          key: const Key('open-map-replan-button'),
-          onTap: widget.onOpenItinerary,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-            child: Row(
-              children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: AppColors.sand,
-                    borderRadius: BorderRadius.circular(11),
-                  ),
-                  alignment: Alignment.center,
-                  child: const Icon(
-                    Icons.arrow_back_rounded,
-                    color: AppColors.primary,
-                    size: 18,
-                  ),
-                ),
-                const SizedBox(width: 10),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.ink),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          child: Row(
+            children: [
+              IconButton(
+                key: const Key('open-map-replan-button'),
+                tooltip: widget.isDraft
+                    ? 'Quay lại phương án'
+                    : 'Về lịch trình',
+                onPressed: widget.onOpenItinerary,
+                icon: const Icon(Icons.arrow_back_rounded, size: 20),
+              ),
+              if (canSearch)
                 Expanded(
-                  child: Text(
-                    widget.tripTitle ?? 'Chọn chuyến đi để xem lịch trình',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: AppColors.ink,
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.1,
+                  child: InkWell(
+                    key: const Key('map-search-button'),
+                    onTap: _openPlaceSearch,
+                    child: SizedBox(
+                      height: 48,
+                      child: Row(
+                        children: [
+                          Icon(
+                            _focusedPlace == null
+                                ? Icons.search_rounded
+                                : Icons.place_outlined,
+                            size: 20,
+                            color: AppColors.primary,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _focusedPlace?.name ?? 'Tìm địa điểm Đà Nẵng',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
+                )
+              else
+                Expanded(
+                  child: Text(
+                    tripTitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
                 ),
-              ],
-            ),
+              if (_focusedPlace != null)
+                IconButton(
+                  tooltip: 'Bỏ địa điểm tìm kiếm',
+                  onPressed: () => setState(() => _focusedPlace = null),
+                  icon: const Icon(Icons.close_rounded, size: 19),
+                ),
+            ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _poiFilters() => PointerInterceptor(
+    child: SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final (category, label, color) in _mapPoiLabels)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: ChoiceChip(
+                label: Text(label),
+                avatar: color == null
+                    ? null
+                    : Icon(Icons.circle, color: color, size: 9),
+                showCheckmark: false,
+                selected: _poiCategory == category,
+                backgroundColor: AppColors.surface,
+                selectedColor: AppColors.sand,
+                onSelected: (_) => setState(() => _poiCategory = category),
+              ),
+            ),
+        ],
       ),
     ),
   );
@@ -553,6 +636,8 @@ class _ActiveTripCard extends StatelessWidget {
     required this.nextStop,
     required this.stopCount,
     required this.isPlaying,
+    required this.playbackProgress,
+    required this.tripTitle,
     required this.onPlay,
     required this.onPause,
     required this.onReset,
@@ -564,6 +649,8 @@ class _ActiveTripCard extends StatelessWidget {
   final MapStop? nextStop;
   final int stopCount;
   final bool isPlaying;
+  final double playbackProgress;
+  final String? tripTitle;
   final VoidCallback? onPlay;
   final VoidCallback? onPause;
   final VoidCallback onReset;
@@ -577,19 +664,16 @@ class _ActiveTripCard extends StatelessWidget {
       if ((nextStop?.durationMinutes ?? 0) > 0)
         'dừng ${nextStop!.durationMinutes} phút',
     ].join(' · ');
+    final needsTrip = !isDraft && tripTitle == null;
     return Container(
       constraints: BoxConstraints(maxHeight: maxHeight),
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.outline),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.ink),
         boxShadow: const [
-          BoxShadow(
-            color: Color(0x240F172A),
-            blurRadius: 22,
-            offset: Offset(0, 8),
-          ),
+          BoxShadow(color: AppColors.ink, offset: Offset(0, 2)),
         ],
       ),
       child: SingleChildScrollView(
@@ -597,21 +681,12 @@ class _ActiveTripCard extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: 10),
-                decoration: BoxDecoration(
-                  color: AppColors.outlineStrong,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
-            ),
             if (stopCount == 0) ...[
               Text(
                 isDraft
                     ? 'Phương án chưa có điểm xác định vị trí'
+                    : needsTrip
+                    ? 'Xem lộ trình của bạn'
                     : 'Chuyến đi chưa có địa điểm',
                 key: const Key('empty-map-message'),
                 style: Theme.of(context).textTheme.titleMedium,
@@ -620,6 +695,8 @@ class _ActiveTripCard extends StatelessWidget {
               Text(
                 isDraft
                     ? 'Quay lại để xem danh sách điểm và thử phương án khác.'
+                    : needsTrip
+                    ? 'Chọn chuyến để xem các điểm dừng trên bản đồ.'
                     : 'Mở Lập lịch để xem phương án dự kiến hoặc thêm điểm vào lịch.',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
@@ -630,7 +707,13 @@ class _ActiveTripCard extends StatelessWidget {
                   key: const Key('empty-map-open-itinerary'),
                   onPressed: onOpenPoi,
                   icon: const Icon(Icons.add_location_alt_outlined, size: 18),
-                  label: Text(isDraft ? 'Quay lại phương án' : 'Về lịch trình'),
+                  label: Text(
+                    isDraft
+                        ? 'Quay lại phương án'
+                        : needsTrip
+                        ? 'Chọn chuyến đi'
+                        : 'Về lịch trình',
+                  ),
                 ),
               ),
             ] else ...[
@@ -655,7 +738,11 @@ class _ActiveTripCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '$stopCount điểm dừng · Điểm đầu tiên',
+                          (tripTitle?.isNotEmpty ?? false)
+                              ? '$tripTitle · $stopCount điểm dừng'
+                              : '$stopCount điểm dừng',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                         const SizedBox(height: 1),
@@ -693,14 +780,23 @@ class _ActiveTripCard extends StatelessWidget {
                 ],
               ),
               if (onPlay != null || isPlaying) ...[
-                const SizedBox(height: 12),
+                if (playbackProgress > 0 || isPlaying) ...[
+                  const SizedBox(height: 9),
+                  LinearProgressIndicator(
+                    value: playbackProgress,
+                    borderRadius: BorderRadius.circular(6),
+                    minHeight: 4,
+                    semanticsLabel: 'Tiến độ mô phỏng lộ trình',
+                  ),
+                ],
+                const SizedBox(height: 8),
                 OverflowBar(
                   spacing: 8,
                   overflowSpacing: 6,
                   children: [
                     FilledButton.icon(
                       key: const Key('play-car-button'),
-                      onPressed: onPlay,
+                      onPressed: isPlaying ? null : onPlay,
                       icon: Icon(
                         isPlaying
                             ? Icons.directions_car_filled_rounded
@@ -806,5 +902,120 @@ class _RoundMapButton extends StatelessWidget {
       elevation: 3,
     ),
     icon: Icon(icon, size: 19),
+  );
+}
+
+const _mapPoiLabels = [
+  (MapPoiCategory.all, 'Tất cả', null),
+  (MapPoiCategory.beach, 'Biển', Color(0xFF007A52)),
+  (MapPoiCategory.food, 'Ẩm thực', Color(0xFFB45309)),
+  (MapPoiCategory.checkin, 'Check-in', Color(0xFF2563EB)),
+  (MapPoiCategory.culture, 'Văn hóa', Color(0xFFBE185D)),
+];
+
+class _MapPlaceSearchScreen extends StatefulWidget {
+  const _MapPlaceSearchScreen({required this.search});
+
+  final Future<List<PoiItem>> Function(String) search;
+
+  @override
+  State<_MapPlaceSearchScreen> createState() => _MapPlaceSearchScreenState();
+}
+
+class _MapPlaceSearchScreenState extends State<_MapPlaceSearchScreen> {
+  final _controller = TextEditingController();
+  Future<List<PoiItem>>? _matches;
+
+  void _submit() {
+    final query = _controller.text.trim();
+    if (query.isEmpty) return;
+    FocusScope.of(context).unfocus();
+    setState(() => _matches = widget.search(query));
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Tìm địa điểm Đà Nẵng')),
+    body: SafeArea(
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: TextField(
+              key: const Key('map-place-query'),
+              controller: _controller,
+              autofocus: true,
+              maxLength: 120,
+              textInputAction: TextInputAction.search,
+              onSubmitted: (_) => _submit(),
+              decoration: InputDecoration(
+                labelText: 'Tên địa điểm',
+                hintText: 'Mỹ Khê, Cầu Rồng…',
+                counterText: '',
+                suffixIcon: IconButton(
+                  tooltip: 'Tìm địa điểm',
+                  onPressed: _submit,
+                  icon: const Icon(Icons.search_rounded),
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: FutureBuilder<List<PoiItem>>(
+              future: _matches,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (snapshot.hasError) {
+                  return Center(
+                    child: TextButton.icon(
+                      onPressed: _submit,
+                      icon: const Icon(Icons.refresh_rounded),
+                      label: const Text('Không tải được địa điểm. Thử lại'),
+                    ),
+                  );
+                }
+                final places = (snapshot.data ?? const <PoiItem>[])
+                    .where(
+                      (place) =>
+                          place.latitude.isFinite &&
+                          place.longitude.isFinite &&
+                          place.latitude.abs() <= 90 &&
+                          place.longitude.abs() <= 180 &&
+                          (place.latitude != 0 || place.longitude != 0),
+                    )
+                    .toList();
+                if (_matches == null) return const SizedBox.shrink();
+                if (places.isEmpty) {
+                  return const Center(child: Text('Không tìm thấy địa điểm.'));
+                }
+                return ListView.separated(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  itemCount: places.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (context, index) {
+                    final place = places[index];
+                    return ListTile(
+                      leading: const Icon(Icons.place_outlined),
+                      title: Text(place.name),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.pop(context, place),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    ),
   );
 }

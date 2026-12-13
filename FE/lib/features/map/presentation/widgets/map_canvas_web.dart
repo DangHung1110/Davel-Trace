@@ -30,6 +30,10 @@ class MapCanvas extends StatefulWidget {
     this.onMapError,
     this.onMapReady,
     this.onCoverageChanged,
+    this.onVectorAvailability,
+    this.poiCategory = MapPoiCategory.all,
+    this.focusedPlace,
+    this.onPlaybackProgress,
   });
 
   final List<MapStop> stops;
@@ -44,7 +48,10 @@ class MapCanvas extends StatefulWidget {
   final bool followUser;
   final VoidCallback? onUserPan, onMapReady;
   final ValueChanged<String>? onMapError;
-  final ValueChanged<bool>? onCoverageChanged;
+  final ValueChanged<bool>? onCoverageChanged, onVectorAvailability;
+  final MapPoiCategory poiCategory;
+  final PoiItem? focusedPlace;
+  final ValueChanged<double>? onPlaybackProgress;
 
   @override
   State<MapCanvas> createState() => _MapCanvasState();
@@ -96,6 +103,8 @@ class _MapCanvasState extends State<MapCanvas> {
       );
     });
     _bridge.updateTrip(widget.stops, widget.routeRevision, widget.routePreview);
+    _bridge.filterPois(widget.poiCategory);
+    _bridge.focusPlace(widget.focusedPlace);
     _bridge.updateLocation(
       widget.userLocation,
       follow: widget.followUser,
@@ -115,6 +124,7 @@ class _MapCanvasState extends State<MapCanvas> {
           case 'mapReady':
             _loadTimeout?.cancel();
             _bridge.markReady();
+            widget.onVectorAvailability?.call(true);
             widget.onMapReady?.call();
           case 'mapError':
             _loadTimeout?.cancel();
@@ -125,6 +135,11 @@ class _MapCanvasState extends State<MapCanvas> {
             widget.onCoverageChanged?.call(data['inside'] == true);
           case 'mapUserPan':
             widget.onUserPan?.call();
+          case 'mapPlaybackProgress':
+            final progress = data['progress'];
+            if (progress is num) {
+              widget.onPlaybackProgress?.call(progress.toDouble());
+            }
         }
       } catch (_) {
         /* Ignore unrelated frame messages. */
@@ -144,6 +159,12 @@ class _MapCanvasState extends State<MapCanvas> {
       _watchLoading();
     }
     _bridge.updateTrip(widget.stops, widget.routeRevision, widget.routePreview);
+    if (widget.poiCategory != oldWidget.poiCategory) {
+      _bridge.filterPois(widget.poiCategory);
+    }
+    if (widget.focusedPlace != oldWidget.focusedPlace) {
+      _bridge.focusPlace(widget.focusedPlace);
+    }
     if (widget.playRequest != oldWidget.playRequest) {
       _bridge.command('playRoute');
     }

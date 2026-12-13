@@ -197,6 +197,7 @@ class _PlannedRouteMapState extends State<PlannedRouteMap> {
           isDraft: widget.isDraft,
           isActive: widget.isActive,
           onOpenItinerary: widget.onBack,
+          searchPlaces: widget.repository.searchPois,
         );
       }
       return Scaffold(

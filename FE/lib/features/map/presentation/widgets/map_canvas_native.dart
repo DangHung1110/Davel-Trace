@@ -1,14 +1,19 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../../../theme/app_theme.dart';
 import '../../../management/domain/models.dart';
+import '../../data/local_map_server.dart';
 import '../../domain/location_state.dart';
 import '../map_stop.dart';
+import 'map_bridge_controller.dart';
 
 class MapCanvas extends StatefulWidget {
   const MapCanvas({
@@ -27,6 +32,10 @@ class MapCanvas extends StatefulWidget {
     this.onMapError,
     this.onMapReady,
     this.onCoverageChanged,
+    this.onVectorAvailability,
+    this.poiCategory = MapPoiCategory.all,
+    this.focusedPlace,
+    this.onPlaybackProgress,
   });
 
   final List<MapStop> stops;
@@ -42,7 +51,10 @@ class MapCanvas extends StatefulWidget {
   final int reloadRequest;
   final ValueChanged<String>? onMapError;
   final VoidCallback? onMapReady;
-  final ValueChanged<bool>? onCoverageChanged;
+  final ValueChanged<bool>? onCoverageChanged, onVectorAvailability;
+  final MapPoiCategory poiCategory;
+  final PoiItem? focusedPlace;
+  final ValueChanged<double>? onPlaybackProgress;
 
   @override
   State<MapCanvas> createState() => _MapCanvasState();
@@ -50,6 +62,12 @@ class MapCanvas extends StatefulWidget {
 
 class _MapCanvasState extends State<MapCanvas> {
   final _controller = MapController();
+  late final MapBridgeController _bridge;
+  LocalMapServer? _localServer;
+  WebViewController? _vectorController;
+  Timer? _vectorTimeout;
+  bool _showVector = Platform.isAndroid || Platform.isIOS;
+  bool _rasterReady = false;
   List<LatLng> _route = const [];
   LatLng? _carPosition;
   LatLng? _userPosition;
@@ -59,14 +77,141 @@ class _MapCanvasState extends State<MapCanvas> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _loadRoute(autoPlay: false),
-    );
+    _bridge = MapBridgeController((message) {
+      unawaited(_sendVectorCommand(message));
+    });
+    if (_showVector) {
+      _syncBridge();
+      unawaited(_openVectorMap());
+    }
+  }
+
+  Future<void> _openVectorMap() async {
+    try {
+      final webView = WebViewController();
+      final server = await LocalMapServer.start();
+      if (!mounted) {
+        await server.close();
+        return;
+      }
+      _localServer = server;
+      await webView.setBackgroundColor(const Color(0xFFEDECE6));
+      await webView.setJavaScriptMode(JavaScriptMode.unrestricted);
+      await webView.addJavaScriptChannel(
+        'DavelNativeMap',
+        onMessageReceived: (message) => _receiveVectorMessage(message.message),
+      );
+      await webView.setNavigationDelegate(
+        NavigationDelegate(
+          onNavigationRequest: (request) =>
+              request.isMainFrame &&
+                  request.url == server.rendererUri.toString()
+              ? NavigationDecision.navigate
+              : NavigationDecision.prevent,
+          onWebResourceError: (error) {
+            if (error.isForMainFrame == true) _showRasterFallback();
+          },
+        ),
+      );
+      if (!mounted || !_showVector) return;
+      setState(() => _vectorController = webView);
+      _vectorTimeout = Timer(const Duration(seconds: 20), _showRasterFallback);
+      await webView.loadRequest(server.rendererUri);
+    } catch (_) {
+      _showRasterFallback();
+    }
+  }
+
+  Future<void> _sendVectorCommand(Map<String, dynamic> message) async {
+    try {
+      await _vectorController?.runJavaScript(
+        'window.davelMapCommand(${jsonEncode(message)})',
+      );
+    } catch (_) {
+      _showRasterFallback();
+    }
+  }
+
+  void _receiveVectorMessage(String message) {
+    if (!mounted || !_showVector) return;
+    final Object? data;
+    try {
+      data = jsonDecode(message);
+    } on FormatException {
+      return;
+    }
+    if (data is! Map) return;
+    switch (data['type']) {
+      case 'mapReady':
+        _vectorTimeout?.cancel();
+        _bridge.markReady();
+        widget.onVectorAvailability?.call(true);
+        widget.onMapReady?.call();
+      case 'mapError':
+        _showRasterFallback();
+      case 'mapCoverage':
+        widget.onCoverageChanged?.call(data['inside'] == true);
+      case 'mapUserPan':
+        widget.onUserPan?.call();
+      case 'mapPlaybackProgress':
+        final progress = data['progress'];
+        if (progress is num) {
+          widget.onPlaybackProgress?.call(progress.toDouble());
+        }
+    }
+  }
+
+  void _showRasterFallback() {
+    if (!mounted || !_showVector) return;
+    _vectorTimeout?.cancel();
+    _bridge.ready = false;
+    setState(() => _showVector = false);
+    widget.onVectorAvailability?.call(false);
+    final server = _localServer;
+    _localServer = null;
+    if (server != null) unawaited(server.close());
+  }
+
+  void _syncBridge({MapCanvas? previous}) {
+    _bridge.updateTrip(widget.stops, widget.routeRevision, widget.routePreview);
+    if (widget.poiCategory != previous?.poiCategory) {
+      _bridge.filterPois(widget.poiCategory);
+    }
+    if (widget.focusedPlace != previous?.focusedPlace) {
+      _bridge.focusPlace(widget.focusedPlace);
+    }
+    if (previous == null ||
+        widget.locateRequest != previous.locateRequest ||
+        widget.userLocation != previous.userLocation ||
+        widget.followUser != previous.followUser) {
+      _bridge.updateLocation(
+        widget.userLocation,
+        follow: widget.followUser,
+        recenter: previous != null
+            ? previous.locateRequest != widget.locateRequest
+            : widget.followUser,
+      );
+    }
+    if (previous == null) return;
+    if (widget.playRequest != previous.playRequest) {
+      _bridge.command('playRoute');
+    }
+    if (widget.pauseRequest != previous.pauseRequest) {
+      _bridge.command('pauseRoute');
+    }
+    if (widget.resetRequest != previous.resetRequest) {
+      _bridge.command('resetRoute');
+    }
   }
 
   @override
   void didUpdateWidget(covariant MapCanvas oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (_showVector) {
+      _syncBridge(previous: oldWidget);
+      return;
+    }
+    if (!_rasterReady) return;
     if (oldWidget.routeRevision != widget.routeRevision ||
         !listEquals(oldWidget.stops, widget.stops) ||
         oldWidget.routePreview != widget.routePreview) {
@@ -83,6 +228,25 @@ class _MapCanvasState extends State<MapCanvas> {
         oldWidget.followUser != widget.followUser) {
       _locateUser(recenter: oldWidget.locateRequest != widget.locateRequest);
     }
+    if (oldWidget.focusedPlace != widget.focusedPlace) _focusPlace();
+  }
+
+  void _focusPlace() {
+    final place = widget.focusedPlace;
+    if (place == null) return;
+    _controller.move(LatLng(place.latitude, place.longitude), 16.8);
+  }
+
+  void _onRasterReady() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _rasterReady = true;
+      _loadRoute(autoPlay: false);
+      if (widget.userLocation != null) _locateUser(recenter: widget.followUser);
+      _focusPlace();
+      widget.onCoverageChanged?.call(true);
+      widget.onMapReady?.call();
+    });
   }
 
   Future<void> _loadRoute({required bool autoPlay}) async {
@@ -143,6 +307,7 @@ class _MapCanvasState extends State<MapCanvas> {
           .clamp(0, _route.length - 1)
           .toInt();
       setState(() => _carPosition = _route[_animationIndex]);
+      widget.onPlaybackProgress?.call(_animationIndex / (_route.length - 1));
       if (_animationIndex >= _route.length - 1) timer.cancel();
     });
   }
@@ -158,12 +323,21 @@ class _MapCanvasState extends State<MapCanvas> {
   @override
   void dispose() {
     _animation?.cancel();
+    _vectorTimeout?.cancel();
+    final server = _localServer;
+    if (server != null) unawaited(server.close());
     _controller.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_showVector) {
+      final webView = _vectorController;
+      return webView == null
+          ? const ColoredBox(color: Color(0xFFEDECE6))
+          : WebViewWidget(controller: webView);
+    }
     final fallback = widget.stops
         .map((stop) => LatLng(stop.latitude, stop.longitude))
         .toList();
@@ -173,12 +347,7 @@ class _MapCanvasState extends State<MapCanvas> {
         FlutterMap(
           mapController: _controller,
           options: MapOptions(
-            onMapReady: () {
-              widget.onMapReady?.call();
-              if (widget.userLocation != null) {
-                _locateUser(recenter: widget.followUser);
-              }
-            },
+            onMapReady: _onRasterReady,
             onPositionChanged: (_, hasGesture) {
               if (hasGesture) widget.onUserPan?.call();
             },
@@ -220,6 +389,20 @@ class _MapCanvasState extends State<MapCanvas> {
                       number: index + 1,
                       title: stop.title,
                       color: stop.color,
+                    ),
+                  ),
+                if (widget.focusedPlace case final place?)
+                  Marker(
+                    point: LatLng(place.latitude, place.longitude),
+                    width: 40,
+                    height: 40,
+                    child: Tooltip(
+                      message: place.name,
+                      child: const Icon(
+                        Icons.place,
+                        color: Color(0xFF2563EB),
+                        size: 38,
+                      ),
                     ),
                   ),
                 if (_userPosition != null)

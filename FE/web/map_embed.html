@@ -15,10 +15,22 @@
     ></script>
     <script src="https://unpkg.com/pmtiles@4.5.0/dist/pmtiles.js"></script>
     <script
-      src="https://unpkg.com/@protomaps/basemaps@5/dist/basemaps.js"
+      src="https://unpkg.com/@protomaps/basemaps@5.7.2/dist/basemaps.js"
       crossorigin="anonymous"
     ></script>
     <style>
+      @font-face {
+        font-family: "Be Vietnam Pro";
+        src: url("assets/assets/fonts/BeVietnamPro-Regular.ttf") format("truetype");
+        font-weight: 400;
+      }
+
+      @font-face {
+        font-family: "Be Vietnam Pro Semibold";
+        src: url("assets/assets/fonts/BeVietnamPro-SemiBold.ttf") format("truetype");
+        font-weight: 600;
+      }
+
       html,
       body,
       #map {
@@ -29,8 +41,8 @@
       }
 
       body {
-        background: #dce8ef;
-        font-family: Inter, system-ui, sans-serif;
+        background: #edece6;
+        font-family: "Be Vietnam Pro", system-ui, sans-serif;
       }
 
       #status {
@@ -42,7 +54,7 @@
         padding: 12px 16px;
         border-radius: 14px;
         background: rgba(255, 255, 255, 0.94);
-        color: #41516a;
+        color: #42524a;
         box-shadow: 0 10px 30px rgba(18, 33, 58, 0.16);
         font-size: 14px;
         text-align: center;
@@ -59,21 +71,16 @@
         width: 30px;
         height: 30px;
         border: 3px solid white;
-        border-radius: 50% 50% 50% 10%;
-        background: #246bfd;
+        border-radius: 50%;
+        background: #007a52;
         color: white;
         box-shadow: 0 5px 14px rgba(22, 32, 51, 0.32);
         font-size: 11px;
-        font-weight: 900;
-        transform: rotate(-45deg);
-      }
-
-      .stop-marker span {
-        transform: rotate(45deg);
+        font-weight: 700;
       }
 
       .stop-marker.origin {
-        background: #ff625f;
+        background: #006443;
       }
 
       .car-marker {
@@ -82,7 +89,7 @@
         height: 42px;
         border: 2px solid rgba(255, 255, 255, 0.95);
         border-radius: 8px 8px 6px 6px;
-        background: linear-gradient(90deg, #1662dd, #4c9bff 48%, #1760d9);
+        background: linear-gradient(90deg, #006443, #009966 48%, #006443);
         box-shadow: 0 5px 13px rgba(13, 42, 90, 0.45);
         transform-origin: 50% 50%;
       }
@@ -95,8 +102,8 @@
         right: 3px;
         height: 9px;
         border-radius: 3px;
-        background: linear-gradient(#c5ebff, #5791be);
-        box-shadow: 0 17px 0 #96c8e9;
+        background: linear-gradient(#e6f7f0, #6cab99);
+        box-shadow: 0 17px 0 #a9d2c5;
       }
 
       .car-marker::after {
@@ -125,9 +132,45 @@
         bottom: 2px;
       }
 
-      .maplibregl-ctrl-bottom-right {
-        bottom: 184px;
+      .maplibregl-ctrl-top-right {
+        top: 182px;
         right: 4px;
+      }
+
+      .embedded-map .maplibregl-ctrl-bottom-right {
+        bottom: calc(40% + 11px);
+      }
+
+      .maplibregl-ctrl-group {
+        border: 1px solid #252a28;
+        border-radius: 14px;
+        box-shadow: 0 2px 0 #252a28 !important;
+        overflow: hidden;
+      }
+
+      .maplibregl-ctrl-group button {
+        width: 42px;
+        height: 42px;
+      }
+
+      .maplibregl-ctrl-group button:focus-visible {
+        outline: 2px solid #007a52;
+        outline-offset: -3px;
+      }
+
+      .maplibregl-ctrl-group .pitch-toggle {
+        color: #006443;
+        font: 700 12px "Be Vietnam Pro", system-ui, sans-serif;
+      }
+
+      .search-pin {
+        width: 24px;
+        height: 24px;
+        border: 3px solid white;
+        border-radius: 50% 50% 50% 12%;
+        background: #2563eb;
+        box-shadow: 0 2px 0 #1e3a8a;
+        transform: rotate(-45deg);
       }
     </style>
   </head>
@@ -146,15 +189,179 @@
       let animationStartedAt = 0;
       let animationProgress = 0;
       let lastCameraUpdate = 0;
+      let lastProgressSentAt = 0;
       let mapReady = false;
       let mapLoadFailed = false;
       let pendingTrip;
       let pendingUserLocation;
       let followUserLocation = false;
+      let focusedPlaceMarker;
+      let activePoiCategory = "all";
+      let originalPoiFilter;
       const animationDuration = 26000;
+      const nativeMap = Boolean(window.DavelNativeMap);
+      if (nativeMap || window.parent !== window) {
+        document.getElementById("map")?.classList?.add("embedded-map");
+      }
+      const routeColor = "#007a52";
+      const approximateRouteColor = "#b75b0b";
+      const poiGroups = {
+        beach: ["beach", "marina", "swimming_area"],
+        food: ["restaurant", "fast_food", "cafe", "bar"],
+        checkin: ["attraction", "artwork", "viewpoint"],
+        culture: ["museum", "theatre", "place_of_worship", "memorial"],
+      };
 
       function notifyParent(type, values = {}) {
-        window.parent.postMessage(JSON.stringify({ type, ...values }), window.location.origin);
+        const message = JSON.stringify({ type, ...values });
+        if (nativeMap) {
+          window.DavelNativeMap.postMessage(message);
+        } else {
+          window.parent.postMessage(message, window.location.origin);
+        }
+      }
+
+      function forestLayers() {
+        const light = basemaps.namedFlavor("light");
+        const flavor = {
+          ...light,
+          background: "#edece6",
+          earth: "#edece6",
+          buildings: "#f7f3ea",
+          water: "#c8e3f4",
+          park_a: "#d5ebd8",
+          park_b: "#c0dfc7",
+          wood_a: "#d5e7d4",
+          wood_b: "#b9d9bd",
+          sand: "#f4ecd8",
+          beach: "#f2e4c8",
+          pier: "#d9d7d3",
+          pedestrian: "#e1dfd5",
+          other: "#dde4ed",
+          minor_service: "#dce3ec",
+          minor_a: "#dce3ec",
+          minor_b: "#cbd5e1",
+          minor_casing: "#f3f6f8",
+          minor_service_casing: "#f3f6f8",
+          major: "#b8c7dc",
+          major_casing_early: "#dae2ee",
+          major_casing_late: "#dbe3ed",
+          highway: "#acbdd7",
+          highway_casing_early: "#d3deec",
+          highway_casing_late: "#d3deec",
+          link: "#c3d0e2",
+          link_casing: "#e9eef5",
+          bridges_other: "#dce3ec",
+          bridges_minor: "#cbd5e1",
+          bridges_link: "#c3d0e2",
+          bridges_major: "#b8c7dc",
+          bridges_highway: "#acbdd7",
+          bridges_major_casing: "#f0f3f6",
+          bridges_highway_casing: "#edf1f7",
+          railway: "#a8b2bb",
+          roads_label_minor: "#4d5b6c",
+          roads_label_major: "#36495d",
+          city_label: "#36483f",
+          subplace_label: "#4c6155",
+          subplace_label_halo: "#f5f4ee",
+          ocean_label: "#416888",
+          pois: {
+            ...light.pois,
+            green: "#007a52",
+            lapis: "#1d4ed8",
+            pink: "#be185d",
+            tangerine: "#9a4d05",
+            slategray: "#5b5570",
+          },
+          landcover: {
+            ...light.landcover,
+            urban_area: "#edece6",
+            grassland: "#d5ebd8",
+            forest: "#c8e2cc",
+          },
+        };
+        return basemaps.layers("protomaps", flavor, { lang: "vi" }).map((layer) => {
+          if (layer.layout?.["text-font"]) {
+            // MapLibre rasterizes these local fonts while preserving the text and geometry
+            // that came from the source tile. Keep the original multilingual format.
+            const fonts = layer.layout["text-font"];
+            layer.layout["text-font"] = fonts[0] === "Noto Sans Medium"
+              ? ["Be Vietnam Pro Semibold", "Arial Unicode MS", "sans-serif"]
+              : ["Be Vietnam Pro", "Arial Unicode MS", "sans-serif"];
+          }
+          if (layer.id === "pois") {
+            originalPoiFilter = layer.filter;
+            layer.paint["text-color"] = [
+              "match", ["get", "kind"],
+              poiGroups.beach, "#007a52",
+              poiGroups.food, "#9a4d05",
+              poiGroups.checkin, "#1d4ed8",
+              poiGroups.culture, "#be185d",
+              layer.paint["text-color"],
+            ];
+            layer.paint["text-halo-color"] = "#faf9f4";
+            layer.paint["text-halo-width"] = 1.25;
+          }
+          return layer;
+        });
+      }
+
+      function setPoiCategory(category) {
+        if (category !== "all" && !Object.hasOwn(poiGroups, category)) return;
+        activePoiCategory = category;
+        if (!mapReady) return;
+        map.setFilter("pois", category === "all"
+          ? originalPoiFilter
+          : ["all", originalPoiFilter, ["in", ["get", "kind"], ["literal", poiGroups[category]]]]);
+      }
+
+      function focusPlace(place) {
+        focusedPlaceMarker?.remove();
+        focusedPlaceMarker = undefined;
+        if (!place || !mapReady) return;
+        const { latitude, longitude, title } = place;
+        if (!Number.isFinite(latitude) || !Number.isFinite(longitude)
+            || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return;
+        const pin = document.createElement("div");
+        pin.className = "search-pin";
+        pin.title = typeof title === "string" ? title : "Địa điểm";
+        focusedPlaceMarker = new maplibregl.Marker({ element: pin, anchor: "bottom" })
+          .setLngLat([longitude, latitude]).addTo(map);
+        followUserLocation = false;
+        if (pendingUserLocation) pendingUserLocation.follow = false;
+        map.easeTo({ center: [longitude, latitude], zoom: 16.8, duration: 650 });
+      }
+
+      class PitchControl {
+        onAdd(map) {
+          this.map = map;
+          const container = document.createElement("div");
+          container.className = "maplibregl-ctrl maplibregl-ctrl-group";
+          const button = document.createElement("button");
+          button.className = "pitch-toggle";
+          this.update = () => {
+            const tilted = map.getPitch() > 8;
+            button.textContent = tilted ? "3D" : "2D";
+            button.setAttribute("aria-label", tilted ? "Đổi sang bản đồ 2D" : "Đổi sang bản đồ 3D");
+            button.title = button.getAttribute("aria-label");
+          };
+          button.type = "button";
+          button.addEventListener("click", () => {
+            map.easeTo(map.getPitch() > 8
+              ? { pitch: 0, bearing: 0, duration: 550 }
+              : { pitch: 49, bearing: -18, duration: 550 });
+          });
+          container.append(button);
+          this.element = container;
+          map.on("pitchend", this.update);
+          this.update();
+          return container;
+        }
+
+        onRemove() {
+          this.map.off("pitchend", this.update);
+          this.element.remove();
+        }
       }
 
       function showError(message) {
@@ -193,11 +400,11 @@
                 ["linear"],
                 ["coalesce", ["get", "height"], 8],
                 0,
-                "#d8dee6",
+                "#f7f3ea",
                 45,
-                "#aab8c8",
+                "#eee6d7",
                 120,
-                "#8295aa",
+                "#e4dacc",
               ],
               "fill-extrusion-height": [
                 "interpolate",
@@ -217,7 +424,7 @@
                 14.4,
                 ["coalesce", ["get", "min_height"], 0],
               ],
-              "fill-extrusion-opacity": 0.88,
+              "fill-extrusion-opacity": 0.92,
             },
           },
           firstLabel ? firstLabel.id : undefined,
@@ -250,7 +457,7 @@
           map.setPaintProperty(
             "demo-route-line",
             "line-color",
-            isFallback ? "#f09b32" : "#246bfd",
+            isFallback ? approximateRouteColor : routeColor,
           );
           map.setPaintProperty("demo-route-line", "line-dasharray", dash);
           map.setPaintProperty("demo-route-casing", "line-dasharray", dash);
@@ -275,7 +482,7 @@
           source: "demo-route",
           layout: { "line-join": "round", "line-cap": "round" },
           paint: {
-            "line-color": isFallback ? "#f09b32" : "#246bfd",
+            "line-color": isFallback ? approximateRouteColor : routeColor,
             "line-width": 6,
             "line-opacity": 0.96,
             ...(dash ? { "line-dasharray": dash } : {}),
@@ -294,7 +501,7 @@
           element.title = [stop.title || `Điểm ${index + 1}`, stop.subtitle]
             .filter(Boolean)
             .join(" · ");
-          return new maplibregl.Marker({ element, anchor: "bottom" })
+          return new maplibregl.Marker({ element, anchor: "center" })
             .setLngLat([stop.longitude, stop.latitude])
             .addTo(map);
         });
@@ -308,8 +515,8 @@
         );
         map.fitBounds(bounds, {
           padding: { top: 110, right: 80, bottom: 150, left: 80 },
-          pitch: 58,
-          bearing: -22,
+          pitch: map.getPitch(),
+          bearing: map.getBearing(),
           maxZoom: 15.8,
           duration: 1000,
         });
@@ -401,6 +608,7 @@
         if (animationProgress >= 1) animationProgress = 0;
         animationStartedAt = performance.now() - animationProgress * animationDuration;
         lastCameraUpdate = 0;
+        lastProgressSentAt = 0;
         const lengths = routeLengths(routeCoordinates);
 
         function frame(now) {
@@ -409,6 +617,10 @@
             (now - animationStartedAt) / animationDuration,
           );
           animationProgress = progress;
+          if (now - lastProgressSentAt > 200 || progress === 1) {
+            lastProgressSentAt = now;
+            notifyParent("mapPlaybackProgress", { progress });
+          }
           const current = pointAtProgress(routeCoordinates, lengths, progress);
           carMarker.setLngLat(current.point).setRotation(current.angle);
 
@@ -472,7 +684,7 @@
         if (!event.originalEvent) return;
         followUserLocation = false;
         if (pendingUserLocation) pendingUserLocation.follow = false;
-        window.parent.postMessage(JSON.stringify({ type: "mapUserPan" }), window.location.origin);
+        notifyParent("mapUserPan");
       }
 
       async function renderTrip(stops, route = null, autoPlay = false) {
@@ -484,7 +696,7 @@
         cancelAnimationFrame(animationId);
         showStops(stops);
         statusElement.hidden = false;
-        statusElement.style.color = "#41516a";
+        statusElement.style.color = "#42524a";
         routeCoordinates = route?.geometry?.coordinates || [];
         animationProgress = 0;
         const quality = route?.quality || "unavailable";
@@ -513,15 +725,13 @@
             ? "Đường nối minh họa"
             : "Chưa có tuyến";
         statusElement.hidden =
-          window.parent !== window || stops.length < 2 || quality === "road_route";
+          nativeMap || window.parent !== window || stops.length < 2 || quality === "road_route";
         if (autoPlay) setTimeout(playRoute, 1300);
       }
 
-      window.addEventListener("message", (event) => {
-        if (event.origin !== window.location.origin || event.source !== window.parent) return;
+      function handleMapCommand(raw) {
         try {
-          const message =
-            typeof event.data === "string" ? JSON.parse(event.data) : event.data;
+          const message = typeof raw === "string" ? JSON.parse(raw) : raw;
           if (message?.type === "setRoute") {
             renderTrip(message.stops || [], message.route || null, Boolean(message.autoPlay));
           } else if (message?.type === "playRoute") {
@@ -535,11 +745,24 @@
               { follow: message.follow === true, recenter: message.recenter === true });
           } else if (message?.type === "clearUserLocation") {
             clearUserLocation();
+          } else if (message?.type === "setPoiCategory") {
+            setPoiCategory(message.category);
+          } else if (message?.type === "focusPlace") {
+            focusPlace(message.place);
           }
         } catch (error) {
           console.error("Invalid Flutter map message", error);
         }
-      });
+      }
+
+      if (nativeMap) {
+        window.davelMapCommand = handleMapCommand;
+      } else {
+        window.addEventListener("message", (event) => {
+          if (event.origin !== window.location.origin || event.source !== window.parent) return;
+          handleMapCommand(event.data);
+        });
+      }
 
       async function startMap() {
         try {
@@ -557,6 +780,12 @@
               await probe.body?.cancel();
             } catch (_) { /* Packaged asset remains usable with a range-capable static server. */ }
           }
+          if (document.fonts) {
+            await Promise.allSettled([
+              document.fonts.load('400 15px "Be Vietnam Pro"'),
+              document.fonts.load('600 15px "Be Vietnam Pro Semibold"'),
+            ]);
+          }
           const protocol = new pmtiles.Protocol({ metadata: true });
           maplibregl.addProtocol("pmtiles", protocol.tile);
 
@@ -564,14 +793,13 @@
             container: "map",
             center: [108.2215, 16.0722],
             zoom: 15.4,
-            pitch: 62,
-            bearing: -24,
+            pitch: 49,
+            bearing: -18,
             antialias: true,
+            attributionControl: { compact: true },
             maxPitch: 80,
             style: {
               version: 8,
-              glyphs:
-                "https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf",
               sprite:
                 "https://protomaps.github.io/basemaps-assets/sprites/v4/light",
               sources: {
@@ -582,19 +810,16 @@
                     '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
                 },
               },
-              layers: basemaps.layers(
-                "protomaps",
-                basemaps.namedFlavor("light"),
-                { lang: "vi" },
-              ),
+              layers: forestLayers(),
             },
           });
 
+          map.addControl(new PitchControl(), "top-right");
           map.addControl(
-            new maplibregl.NavigationControl({ visualizePitch: true }),
-            "bottom-right",
+            new maplibregl.NavigationControl({ visualizePitch: true, showZoom: false }),
+            "top-right",
           );
-          map.addControl(new maplibregl.FullscreenControl(), "bottom-right");
+          if (!nativeMap) map.addControl(new maplibregl.FullscreenControl(), "top-right");
           map.on("dragstart", releaseUserCamera);
           map.on("zoomstart", releaseUserCamera);
 
@@ -602,10 +827,11 @@
             try { add3DBuildings(map); }
             catch (error) { console.warn("3D buildings unavailable", error); }
             mapReady = true;
+            if (activePoiCategory !== "all") setPoiCategory(activePoiCategory);
             statusElement.hidden = !mapLoadFailed;
             const initialTrip = parseInitialTrip();
             const trip = pendingTrip || initialTrip;
-            if (trip.stops.length > 1) {
+            if (trip.stops.length) {
               renderTrip(trip.stops, trip.route, trip.autoPlay);
             }
             if (pendingUserLocation) {

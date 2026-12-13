@@ -75,6 +75,36 @@ class CDP {
       await sleep(500);
     }
     assert.ok(ready, `Map never became ready: ${cdp.errors.join('; ')}`);
+    const mapStyle = await cdp.evaluate('({ground:map.getPaintProperty("background","background-color"),water:map.getPaintProperty("water","fill-color"),font:map.getLayoutProperty("roads_labels_major","text-font"),buildings:map.getLayer("davel-3d-buildings")?.sourceLayer,archive:map.getStyle().sources.protomaps.url})', sessionId);
+    assert.equal(mapStyle.ground, '#edece6');
+    assert.equal(mapStyle.water, '#c8e3f4');
+    assert.equal(mapStyle.font[0], 'Be Vietnam Pro');
+    assert.equal(mapStyle.buildings, 'buildings');
+    assert.match(mapStyle.archive, /^pmtiles:\/\/.*\/danang\.pmtiles$/);
+    const controls = await cdp.evaluate(`(async () => {
+      const pause = () => new Promise(resolve => setTimeout(resolve, 700));
+      const button = document.querySelector('.pitch-toggle');
+      const initialPitch = map.getPitch();
+      button.click();
+      await pause();
+      const flatPitch = map.getPitch();
+      button.click();
+      await pause();
+      setPoiCategory('food');
+      const foodFilter = JSON.stringify(map.getFilter('pois'));
+      setPoiCategory('all');
+      focusPlace({ latitude: 16.0611, longitude: 108.2274, title: 'Cầu Rồng' });
+      const place = focusedPlaceMarker.getLngLat().toArray();
+      focusPlace(null);
+      return { initialPitch, flatPitch, restoredPitch: map.getPitch(), foodFilter, place,
+        resetFocus: !focusedPlaceMarker };
+    })()`, sessionId);
+    assert.ok(controls.initialPitch > 0);
+    assert.equal(controls.flatPitch, 0);
+    assert.ok(controls.restoredPitch > 0);
+    assert.ok(controls.foodFilter.includes('restaurant'));
+    assert.deepEqual(controls.place, [108.2274, 16.0611]);
+    assert.equal(controls.resetFocus, true);
     const apiCheck = await cdp.evaluate(`(async () => {
       const health = await fetch(${JSON.stringify(apiBase + '/v1/health')});
       const planning = await fetch(${JSON.stringify(apiBase + '/v1/trips/00000000-0000-0000-0000-000000000001/planning-requests')}, {
@@ -147,19 +177,31 @@ class CDP {
       await renderTrip(stops, { quality: "road_route", geometry });
       const road = map.getPaintProperty("demo-route-line", "line-dasharray");
       await renderTrip(stops, { quality: "interpolated", geometry });
+      const source = await map.getSource("demo-route").getData();
       return { approximate, solidRoad: road == null,
-        labels: stopMarkers.map(marker => marker.getElement().textContent) };
+        labels: stopMarkers.map(marker => marker.getElement().textContent),
+        routeCoordinates: source.geometry.coordinates,
+        stopCoordinates: stopMarkers.map(marker => marker.getLngLat().toArray()) };
     })()`, sessionId);
     assert.deepEqual(routePreview.approximate, [2, 1.25]);
     assert.equal(routePreview.solidRoad, true);
     assert.deepEqual(routePreview.labels, ['1', '2']);
+    const coordinates = [[108.2274, 16.0611], [108.2235, 16.0602]];
+    assert.deepEqual(routePreview.routeCoordinates, coordinates);
+    assert.deepEqual(routePreview.stopCoordinates, coordinates);
     assert.deepEqual(cdp.errors, [], 'PMTiles must actually load without console errors');
+    await sleep(1400);
+    for (let i = 0; i < 20; i++) {
+      if (await cdp.evaluate('map.areTilesLoaded() && !map.isMoving()', sessionId)) break;
+      await sleep(250);
+    }
+    assert.deepEqual(cdp.errors, [], 'Final camera tiles must load');
     const image = await cdp.call('Page.captureScreenshot', { format: 'png' }, sessionId);
     const screenshot = path.join(root, 'build/ui-review/map-browser-390.png');
     await fs.mkdir(path.dirname(screenshot), { recursive: true });
     await fs.writeFile(screenshot, Buffer.from(image.data, 'base64'));
     console.log(JSON.stringify({ ...result, ...apiCheck, gpsRestarted: true,
-      outsideCameraStable: true, routePreview, errors: cdp.errors, screenshot }));
+      outsideCameraStable: true, routePreview, mapStyle, controls, errors: cdp.errors, screenshot }));
   } finally {
     if (cdp) cdp.socket.close();
     if (chrome.pid) spawnSync('taskkill', ['/PID', String(chrome.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
