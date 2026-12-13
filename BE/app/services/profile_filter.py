@@ -37,7 +37,20 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from BE.common import DISHES
+from BE.common import DISHES, merged_into
+
+
+def resolved_must_overrides(trip: dict, pois: dict) -> set[str]:
+    """Explicit override IDs, resolving names and retired aliases once by ID."""
+    names = {(p.get('name') or '').strip().lower(): pid for pid,p in pois.items()}
+    resolved = set()
+    for value in trip.get('must_visit_override') or []:
+        key = (value or '').strip()
+        pid = key if key in pois else names.get(key.lower())
+        if pid is not None:
+            target = merged_into(pois[pid])
+            resolved.add(target if target in pois else pid)
+    return resolved
 
 # Every way to name a dish (BE.common.DISHES), longest first, for `cuisine_terms`.
 # A POI carries the same phrases as `cuisine` (poi_view), so the haystack below

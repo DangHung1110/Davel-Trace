@@ -102,6 +102,7 @@ def request_public(session, row: PlanningRequestModel) -> dict:
         "request_id": str(row.request_id),
         "trip_id": str(row.trip_id),
         "request_kind": row.request_kind,
+        "objective": (row.input_payload or {}).get('objective'),
         "status": row.status,
         "data_version": row.data_version,
         "target_count": row.target_count,

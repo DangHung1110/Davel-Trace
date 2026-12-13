@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 import json
+import math
 import os
 from typing import Callable
 from uuid import UUID, uuid4
@@ -474,9 +475,11 @@ def _trip_request(snapshot: dict, remaining: dict, paid=(), paid_today=()) -> di
         budget=max(0, int(float(budget or 0) - actual)),
         transport=[snapshot.get("preferred_transport") or "mixed"],
         must_visit=must_visit,
+        # First plans may specify a name or retired alias. On replan, only
+        # keep overrides for stops still required in the remaining itinerary.
         must_visit_override=[
             poi for poi in snapshot.get("must_visit_override") or []
-            if poi in must_visit and poi not in avoid
+            if poi not in avoid and (not remaining or poi in must_visit)
         ],
         avoid=avoid,
         soft_poi_weights={
@@ -508,9 +511,11 @@ class PlanningLifecycleService:
         self._clock = clock or _now
 
     def _run_legacy_planner(self, trip_input: dict, target: int, kind: str) -> dict:
-        # The interactive search still goes through validation and the hard gate.
-        # The request timeout is a final guard for pathological inputs.
-        timeout = 90
+        # Preserve the measured source solver budget; the product timeout is a
+        # final guard, not a tuning knob that silently changes feasible output.
+        timeout = float(os.environ.get('DAVEL_PLANNING_TIMEOUT_S') or 90)
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError('DAVEL_PLANNING_TIMEOUT_S must be finite and positive')
         executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="planner")
         future = executor.submit(
             legacy_itinerary,
@@ -608,6 +613,8 @@ class PlanningLifecycleService:
             if grouped:
                 input_payload["group_collaboration"] = True
                 input_payload["group_hard_inputs"] = group_hard_inputs(group_inputs)
+            from BE.app.services.objective import active_metadata
+            input_payload['objective'] = active_metadata()
             fingerprint = canonical_fingerprint({
                 "trip_id": str(trip_id),
                 "trip_version": trip.version,
@@ -757,15 +764,16 @@ class PlanningLifecycleService:
                 session.flush()
                 return request_public(session, row)
             seen: set[str] = set()
+            if planned.get('objective'):
+                row.input_payload = {**row.input_payload, 'objective': planned['objective']}
             rank = 0
             for plan in plans:
                 poi_ids = {item.get("poi_id") for item in plan.get("activities") or []}
-                required_must = (
-                    plan.get("_effective_must_visit")
-                    if "_effective_must_visit" in plan
-                    else planner_input.get("must_visit") or []
+                required = (plan.get("resolved_constraints") or {}).get(
+                    "must_visit",
+                    plan.get("_effective_must_visit", planner_input.get("must_visit") or []),
                 )
-                if (not set(required_must).issubset(poi_ids)
+                if (not set(required).issubset(poi_ids)
                         or set(planner_input.get("avoid") or []).intersection(poi_ids)):
                     continue
                 gate = dict(plan.get("gate") or {})

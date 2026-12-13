@@ -180,6 +180,8 @@ def plan_itinerary(body: ItineraryIn, diverse: bool = False, *, interactive: boo
             name = activity.get("name") or activity.get("title") or place.get("name")
             activities.append({**activity, "name": name} if name else activity)
         plan["activities"] = activities
+        from BE.app.services.objective import active_metadata
+        plan['objective'] = active_metadata()
         plan["profile_filter"] = {"dropped": len(verified_drops),
                                   "dropped_all": len(profile_drops),
                                   "rules": drop_counts}
@@ -338,6 +340,8 @@ def plan_itinerary(body: ItineraryIn, diverse: bool = False, *, interactive: boo
     out = {"plans": public, "selected": None,
            "retrieval": _retrieval_report(retrieval, by_id,
                                           trip.get("activities") or [])}
+    from BE.app.services.objective import active_metadata
+    out['objective'] = active_metadata()
     if pool_stats is not None:
         out["solution_pool"] = pool_stats
     # Shadow LLM ranker (Hướng 3): log-only, never on the response path.

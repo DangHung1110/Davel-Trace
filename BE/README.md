@@ -19,6 +19,52 @@ if (!(Test-Path BE\.env)) { Copy-Item BE\.env.example BE\.env }
 Đổi `POSTGRES_PASSWORD` và phần password tương ứng trong `DATABASE_URL`.
 `BE/.env` đã được gitignore và không được commit.
 
+### Objective, snapshot và timeout của planner
+
+`DAVEL_OBJECTIVE` và `DAVEL_PLANNING_TIMEOUT_S` đọc trực tiếp từ **process environment**.
+Settings đọc `BE/.env` nhưng không đưa các giá trị đó vào `os.environ`; chỉ thêm hai
+dòng này vào `.env` không đổi objective/timeout của planner. Không đổi cơ chế nạp env.
+Mặc định objective vẫn **v1**, timeout lifecycle vẫn **90 giây**. Để chạy E4 opt-in:
+
+```powershell
+$env:DAVEL_OBJECTIVE = 'v2_candidate_e4'
+$env:DAVEL_PLANNING_TIMEOUT_S = '180'
+$env:SNAPSHOT_DIR = 'BE/data/snapshots/danang-v2'
+$env:SNAPSHOT_NAME = 'danang-v2'
+python -m uvicorn BE.app.main:app --host 127.0.0.1 --port 8000
+# Ở terminal khác: (Invoke-RestMethod http://127.0.0.1:8000/v1/health).objective
+```
+
+```bash
+export DAVEL_OBJECTIVE=v2_candidate_e4
+export DAVEL_PLANNING_TIMEOUT_S=180
+export SNAPSHOT_DIR=BE/data/snapshots/danang-v2 SNAPSHOT_NAME=danang-v2
+python -m uvicorn BE.app.main:app --host 127.0.0.1 --port 8000
+# Terminal khác: curl http://127.0.0.1:8000/v1/health
+```
+
+`objective: {mode, weights_sha256}` ở health/ready, itinerary và planning request
+cho biết mode và 12 ký tự SHA256 của file weights. Metadata planning request được
+lưu cùng request, không đổi khi đọc lại sau khi server đổi objective. Request cũ
+chưa lưu metadata trả `objective: null`.
+
+`DAVEL_PLANNING_TIMEOUT_S` là guard tổng của luồng lifecycle, phải là số dương hữu
+hạn; không đổi deterministic budget hoặc wall cap của từng solve. Timeout không
+thể ngắt một C++ solve đang chạy trong thread; không liên tục retry để tạo nhiều
+lượt solve chồng nhau. `/v1/itinerary` giữ các guard riêng của planner.
+
+Bản `.env` cũ trỏ `danang-v1` cần đổi `SNAPSHOT_DIR` và `SNAPSHOT_NAME` sang v2;
+với luồng Flutter/lifecycle, chạy migration trước khi khởi động:
+
+```powershell
+docker compose --env-file BE/.env up -d postgres
+python -m alembic -c BE/alembic.ini upgrade head
+```
+
+PostgreSQL cần cho tài khoản/chuyến đi/lifecycle của Flutter. Planner trực tiếp
+`POST /v1/itinerary` và `FE/test_harness.html` không cần PostgreSQL; readiness database
+có thể chưa ready trong khi endpoint planner trực tiếp vẫn dùng được ở demo/test.
+
 Trên macOS, lightgbm cần libomp (`brew install libomp`). Thiếu nó thì mô hình PATM
 không nạp được và lập lịch tự dùng luật dự phòng, không báo lỗi, lịch sẽ khác
 (`scorer.describe()` cho biết đang dùng gì).
