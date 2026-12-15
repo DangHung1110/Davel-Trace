@@ -18,7 +18,9 @@ where S0 contains the m lowest-scoring non-protected POIs. Must-visits are prote
 
 Main POST itinerary retains nominal det5 when PaS is off, model/scoring fails or its region is skipped/nonrestrictive.
 The objective's existing search scaling still applies (v1 x1.2). Diagnostic, diversity refill and offline budgets stay caller-controlled.
-Replans do not apply PaS and keep their existing budgets, including the rolling service's nominal det2.
+The rolling replan service and lifecycle replan requests do not apply PaS and keep their existing budgets,
+including the rolling service's nominal det2. A fresh POST itinerary carrying `trip.resume` is still a main
+planning call; it is covered by the separate HTTP resume/GPS experiment, not suppressed by a GPS guard.
 No polish is included. Invalid/nonfinite/nonpositive DAVEL_PAS_DET falls back to the normal budget.
 The environment is process-local; this change does not enable PaS by default.
 
