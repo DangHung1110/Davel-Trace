@@ -1,66 +1,32 @@
-# Predict-and-Search (PaS) — Opt-in CP-SAT Trust Region
+# Predict-and-Search (PaS) — opt-in CP-SAT trust region
 
-## What PaS Is
+Default OFF: unset/empty `DAVEL_PAS_MODE` loads no PaS model and preserves baseline output.
+The shipped model is schema-2 LightGBM v4 (88 features), trained on v1 balanced soft labels.
+`model.txt` SHA256: `9019c9ad931a8e74b968aa6068a3e15373a1925611af4eace4dcaaf2c37ec205`.
+The previous v3 artifact remains in Git history. Model files use `.gitattributes -text` for byte-exact checksums.
 
-Predict-and-Search (PaS) scores the ~40 candidate POIs for each planning day using an 88-feature schema-2 LightGBM model (`BE/ml/pas/features_v2.py`) and adds a single linear trust-region constraint to CP-SAT:
+PaS scores the current daily candidate pool and adds `sum(visit[i] for i in S0) <= delta`,
+where S0 contains the m lowest-scoring non-protected POIs. Must-visits are protected.
 
-```text
-sum(visit[i] for i in S0) <= delta
-```
-
-where `S0` is the set of `m` lowest-probability non-protected (`not in must_visit`) candidate POIs. This shrinks the active CP-SAT search space while still allowing the solver to recover up to `delta` missed POIs.
-
-**Default is OFF:** when `DAVEL_PAS_MODE` is unset or empty, PaS is never loaded or applied and planner output is byte-identical to baseline.
-
-## Environment Variables
-
-| Variable | Default | Description |
+| Environment | Default | Meaning |
 |---|---|---|
-| `DAVEL_PAS_MODE` | `""` (off) | Set to `model` to enable PaS. |
-| `DAVEL_PAS_M` | `28` | Number of lowest-probability eligible POIs placed in `S0`. |
-| `DAVEL_PAS_DELTA` | `1` | Trust-region budget (`sum(S0) <= delta`). |
-| `DAVEL_PAS_MODEL` | `BE/ml/pas/models/v3_lgbm` | Path to a schema-2 LightGBM model directory (`model.txt` + `meta.json`). |
+| DAVEL_PAS_MODE | empty/off | `model` enables experimental PaS |
+| DAVEL_PAS_MODEL | BE/ml/pas/models/v4_lgbm | schema-2 model directory |
+| DAVEL_PAS_M | 28 | number of eligible low-score POIs in S0 |
+| DAVEL_PAS_DELTA | 1 | allowed visits within S0 |
+| DAVEL_PAS_DET | 3 | nominal main POST itinerary search budget, only after successful region application |
 
-## Recommended Configuration
+Main POST itinerary retains nominal det5 when PaS is off, model/scoring fails or its region is skipped/nonrestrictive.
+The objective's existing search scaling still applies (v1 x1.2). Diagnostic, diversity refill and offline budgets stay caller-controlled.
+Replans do not apply PaS and keep their existing budgets, including the rolling service's nominal det2.
+No polish is included. Invalid/nonfinite/nonpositive DAVEL_PAS_DET falls back to the normal budget.
+The environment is process-local; this change does not enable PaS by default.
 
-```bash
-DAVEL_PAS_MODE=model
-DAVEL_PAS_M=28
-DAVEL_PAS_DELTA=1
-```
+The fresh 200-ID balanced/v1 experiment measured m28 J99=189/200 and m24=188/200;
+both missed the frozen 95% quality criterion despite improved latency. These offline results are not HTTP/GPS guarantees.
+All fit/val and earlier test requests lacked GPS origin/resume/areas. GPS evaluation is required before any default enablement;
+there is no GPS-specific runtime guard in this implementation.
 
-Scope notes:
-
-- The numbers below were measured with the E4 objective weights and `deterministic_time=2.0` (or 1.5), against
-  a `det=5.0` reference. The HTTP API still plans with `PLAN_DETERMINISTIC_TIME = 5.0` and the v1 weights; this
-  PR does not change either. Lowering the API budget when PaS is on is a separate, later decision.
-- **Fail-open:** if the model cannot be loaded or scored (missing file, checksum mismatch, bad scores) or the
-  caller set no request context, PaS logs a warning and the day is solved without the trust region. It never
-  fails a plan.
-
-## Shipped Model: PaS v3 (`BE/ml/pas/models/v3_lgbm`)
-
-Same schema-2 feature set and runtime as v2 (no code change); retrained with LightGBM `xentropy` on **soft labels**
-(fraction of near-optimal visit sets, within 1% of the best J, across CP-SAT seeds 0/101/202) and context sample
-weights (must/wish POIs, near-certain POIs, rare categories). The v2 model was removed.
-
-Interleaved A/B (each request runs v2 and v3 back to back, order alternating), E4 / HYBRID / cap=40 / 1 worker,
-m=28, delta=1, det=2.0, against a det=5.0 reference. 200 holdout + 200 eval200 requests (398 with a valid J):
-
-| Model | `J >= 99% vs ref` | p50 / p95 wall (s) |
-|---|---:|---:|
-| v2 (removed) | 81.4% (324/398) | 10.66 / 33.06 |
-| **v3 (shipped)** | **84.4% (336/398)** | 10.66 / 32.29 |
-
-- Better on both splits (holdout 84.9% vs 81.4%, eval200 83.9% vs 81.4%); discordant pairs 27 v3-only / 15 v2-only,
-  exact sign test p = 0.088, so the gain is consistent but not significant at 0.05.
-- Paired latency ratio v3/v2: median 0.993, 90% CI [0.983, 1.002] (no latency cost). Scoring adds ~15 ms per request.
-- On the holdout, misses caused by the model dropping 2+ needed POIs fell from 25 to 15.
-- Reference without PaS on the same holdout: `control_det2p5` 68.8% J>=99%, p50/p95 14.1 / 42.7 s (clean, sequential).
-- Absolute seconds above were measured while the machine was under other load; compare arms, not to other tables.
-
-## Replacing the Model
-
-1. Train a new schema-2 LightGBM model using the exact `FEATURES_V2` feature order in `BE/ml/pas/features_v2.py` (or bump the schema version and update `hint_phase1.py`).
-2. Save `model.txt` and `meta.json` (with `schema: 2`, `model_kind: "lgbm_binary"`, `features`, `vocab`, and `model_sha256 = sha256(model.txt)`) into `BE/ml/pas/models/v3_lgbm/` (or point `DAVEL_PAS_MODEL` at a new directory).
-3. Run `python -m pytest BE/tests/unit/test_pas_v2_runtime.py` to verify checksum and runtime parity.
+Replacement: use the exact FEATURES_V2 order, schema2 metadata/vocab/model checksum, and preserve model bytes.
+Run `python -m pytest BE/tests/unit/test_pas_v2_runtime.py BE/tests/unit/test_pas_http_budget.py -q`,
+then the full unit suite. Override DAVEL_PAS_MODEL only for explicit experiments.

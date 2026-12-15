@@ -4,7 +4,7 @@ Disabled by default. Enable with ``DAVEL_PAS_MODE=model``.
 Env vars:
 - ``DAVEL_PAS_MODE``: ``"model"`` to enable, unset/empty to disable (default off).
 - ``DAVEL_PAS_MODEL``: path to schema-2 LightGBM model directory (default:
-  ``BE/ml/pas/models/v3_lgbm``).
+  ``BE/ml/pas/models/v4_lgbm``).
 - ``DAVEL_PAS_M``: number of lowest-probability eligible POIs placed in ``S0``
   (default ``28``).
 - ``DAVEL_PAS_DELTA``: trust-region relaxation ``sum(visit[i] for i in S0) <= delta``
@@ -19,16 +19,69 @@ from functools import lru_cache
 import hashlib
 import json
 import logging
+import math
 import os
 from pathlib import Path
 
-DEFAULT_MODEL_DIR = Path(__file__).resolve().parents[2] / "ml" / "pas" / "models" / "v3_lgbm"
+DEFAULT_MODEL_DIR = Path(__file__).resolve().parents[2] / "ml" / "pas" / "models" / "v4_lgbm"
 DEFAULT_M = 28
 DEFAULT_DELTA = 1
+
+_disabled: ContextVar[bool] = ContextVar("pas_disabled", default=False)
+_api_main: ContextVar[tuple[float, float] | None] = ContextVar("pas_api_main", default=None)
 
 _scope: ContextVar[dict | None] = ContextVar("hint_phase1_scope", default=None)
 _events: deque[dict] = deque(maxlen=1000)  # bounded: the API process is long-lived
 _log = logging.getLogger(__name__)
+
+
+def is_disabled() -> bool:
+    return _disabled.get()
+
+
+@contextmanager
+def disabled():
+    """Replan isolation, including callers with an existing PaS context."""
+    token = _disabled.set(True)
+    try:
+        yield
+    finally:
+        _disabled.reset(token)
+
+
+@contextmanager
+def api_search(normal_det: float, *, allowed: bool = True):
+    """Enter inside each profile thread; never change process environment."""
+    disabled_token = _disabled.set(is_disabled() or not allowed)
+    budget = None
+    if not is_disabled() and os.environ.get("DAVEL_PAS_MODE", "").strip() == "model":
+        try:
+            target = float(os.environ.get("DAVEL_PAS_DET") or 3.0)
+            if not math.isfinite(target) or target <= 0:
+                raise ValueError("DAVEL_PAS_DET must be finite and positive")
+            budget = (normal_det, target)
+        except ValueError as exc:
+            _log.warning("PaS API budget skipped: %s", exc)
+    token = _api_main.set(budget)
+    try:
+        yield
+    finally:
+        _api_main.reset(token)
+        _disabled.reset(disabled_token)
+
+
+def api_budget(event: dict, fallback: float | None, spec) -> float | None:
+    """Resolve after scoring/region success; diagnostics/offline keep their budget."""
+    from BE.app.services.objective import search_budget
+    budget = _api_main.get()
+    actual = fallback
+    if budget is not None and fallback is not None and event.get("applied"):
+        normal, target = budget
+        if math.isclose(fallback, search_budget(normal, spec), rel_tol=1e-12):
+            actual = search_budget(target, spec)
+    event["det_limit"] = actual
+    event["nominal_det"] = (None if actual is None else actual / search_budget(1.0, spec))
+    return actual
 
 
 def has_context() -> bool:
@@ -142,7 +195,9 @@ def _score_ordered(scope: dict, trip: dict, ids: list[str], protected: set[str])
     return [pid for _, pid in pairs], meta
 
 
-def apply(model, visit, ids, must, pois) -> None:
+def apply(model, visit, ids, must, pois) -> dict | None:
+    if is_disabled():
+        return
     mode = os.environ.get("DAVEL_PAS_MODE", "").strip()
     if not mode:
         return
@@ -164,20 +219,16 @@ def apply(model, visit, ids, must, pois) -> None:
         ordered_all, _meta = _score_ordered(scope, trip, ids, protected=protected)
     except Exception as exc:  # fail open: a broken/missing model must never break planning
         _log.warning("PaS skipped, solving without trust region: %s", exc)
-        _events.append(dict(request_id=scope["request_id"], day=scope["day"], mode=mode,
-                            s0=[], s0_size=0, delta=delta, pool_n=len(ids), error=str(exc)))
-        return
+        event = dict(request_id=scope["request_id"], day=scope["day"], mode=mode,
+                     s0=[], s0_size=0, delta=delta, pool_n=len(ids), applied=False, error=str(exc))
+        _events.append(event)
+        return event
     eligible = [pid for pid in ordered_all if pid not in protected]
     zeros = set(eligible[:m])
     selected = add_region(model, visit, ids, protected, zeros, delta)
-    _events.append(
-        dict(
-            request_id=scope["request_id"],
-            day=scope["day"],
-            mode=mode,
-            s0=selected,
-            s0_size=len(selected),
-            delta=delta,
-            pool_n=len(ids),
-        )
-    )
+    event = dict(request_id=scope["request_id"], day=scope["day"], mode=mode,
+                 s0=selected, s0_size=len(selected), delta=delta, pool_n=len(ids),
+                 applied=bool(selected) and delta < len(selected),
+                 model_sha256=_meta["model_sha256"])
+    _events.append(event)
+    return event

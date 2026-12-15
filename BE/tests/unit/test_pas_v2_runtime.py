@@ -86,6 +86,9 @@ def test_schema2_refuses_mismatched_model_checksum(tmp_path):
 
 
 def test_default_repo_model_loads_and_applies(monkeypatch):
+    assert P.DEFAULT_MODEL_DIR.name == "v4_lgbm"
+    assert _sha256(P.DEFAULT_MODEL_DIR / "model.txt") == (
+        "9019c9ad931a8e74b968aa6068a3e15373a1925611af4eace4dcaaf2c37ec205")
     by = {p["poi_id"]: p for p in POIS}
     ids = list(by)[:6]
     ranked = [[pid, 1.0 - 0.05 * i] for i, pid in enumerate(ids)]

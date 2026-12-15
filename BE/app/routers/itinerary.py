@@ -55,7 +55,7 @@ from BE.common import PAID_ACCESS, merged_into, visit_fee
 from BE.app.services import ranker as ranker_svc
 from BE.app.services import retrieval as retrieval_svc
 from BE.app.services import templates
-from BE.app.services import trip_ctx, plan_pipeline
+from BE.app.services import trip_ctx, plan_pipeline, hint_phase1
 from BE.app.services.optimizer import POOL_DEFAULT_BAND
 from BE.app.services.profiles import build_plan
 
@@ -179,12 +179,16 @@ def itinerary(body: ItineraryIn, diverse: bool = False):
             plan.pop("warnings", None)
         return plan
 
+    # ContextVars do not automatically cross profile thread boundaries.
+    pas_allowed = not hint_phase1.is_disabled()
+
     def build_one(profile_name: str, pool_size: int = 1,
                   deterministic_time: float = PLAN_DETERMINISTIC_TIME, **extra) -> dict:
-        plan = plan_pipeline.solve_prepared(prepared, profile_name, pool_size=pool_size,
-            workers=PLAN_WORKERS, timeout_s=PLAN_WALL_LIMIT_S,
-            pool_wall_cap_s=POOL_ENUM_WALL_CAP_S,
-            deterministic_time=deterministic_time, builder=build_plan, **extra)
+        with hint_phase1.api_search(PLAN_DETERMINISTIC_TIME, allowed=pas_allowed):
+            plan = plan_pipeline.solve_prepared(prepared, profile_name, pool_size=pool_size,
+                workers=PLAN_WORKERS, timeout_s=PLAN_WALL_LIMIT_S,
+                pool_wall_cap_s=POOL_ENUM_WALL_CAP_S,
+                deterministic_time=deterministic_time, builder=build_plan, **extra)
         plan["profile"] = profile_name
         return plan
 
