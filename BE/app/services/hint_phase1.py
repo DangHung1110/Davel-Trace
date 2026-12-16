@@ -89,7 +89,7 @@ def has_context() -> bool:
 
 
 @contextmanager
-def context(request_id, trip, ranked, by_id, cells, root_trip=None, profile=None):
+def context(request_id, trip, ranked, by_id, cells, root_trip=None, profile=None, plan_type=None):
     day = int(trip.get("day_offset") or 0) + 1
     token = _scope.set(
         dict(
@@ -100,6 +100,8 @@ def context(request_id, trip, ranked, by_id, cells, root_trip=None, profile=None
             by_id=by_id,
             cells=cells,
             profile=profile or trip.get("profile") or {},
+            day_trip=trip,
+            plan_type=plan_type,
         )
     )
     try:
@@ -131,14 +133,16 @@ def _resolve_model_dir() -> str:
 def _load(path: str):
     import lightgbm as lgb
     from BE.ml.pas.features_v2 import FEATURES_V2
+    from BE.ml.pas.features_v3 import FEATURES_V3
 
     model_dir = Path(path)
     with (model_dir / "meta.json").open(encoding="utf-8") as stream:
         meta = json.load(stream)
-    if meta.get("schema") != 2:
+    if meta.get("schema") not in (2, 3):
         raise ValueError(f"Unsupported PaS schema: {meta.get('schema')}")
-    if list(meta.get("features") or []) != list(FEATURES_V2):
-        raise ValueError("PaS schema-2 feature list mismatch")
+    expected = FEATURES_V2 if meta['schema'] == 2 else FEATURES_V3
+    if list(meta.get("features") or []) != list(expected):
+        raise ValueError(f"PaS schema-{meta['schema']} feature list mismatch")
     kind = meta.get("model_kind")
     if kind not in ("lgbm_binary", "lgbm_lambdarank"):
         raise ValueError(f"Unsupported PaS schema-2 model_kind: {kind}")
@@ -173,9 +177,18 @@ def _score_ordered(scope: dict, trip: dict, ids: list[str], protected: set[str])
     from BE.ml.pas.features_v2 import rows_v2
 
     predictor, meta = _load(_resolve_model_dir())
+    schema = meta.get('schema')
+    if schema not in (2, 3):
+        raise ValueError(f'Unsupported PaS schema: {schema}')
+    builder = rows_v2
+    extra = {}
+    if schema == 3:
+        from BE.ml.pas.features_v3 import rows_v3
+        builder = rows_v3
+        extra = dict(plan_type=scope.get('plan_type'), day_trip=scope.get('day_trip'))
     day_idx = int(scope.get("day") or 1)
     day_cnt = max(int(trip.get("days") or 1), day_idx)
-    candidates, x_v2 = rows_v2(
+    candidates, x_v2 = builder(
         trip,
         scope["profile"],
         scope["ranked"],
@@ -186,6 +199,7 @@ def _score_ordered(scope: dict, trip: dict, ids: list[str], protected: set[str])
         must_set=protected,
         day_index=day_idx,
         day_count=day_cnt,
+        **extra,
     )
     scores = predictor.predict(np.asarray(x_v2, dtype=np.float32), num_threads=1)
     if not np.isfinite(scores).all() or len(scores) != len(candidates):
@@ -201,8 +215,6 @@ def apply(model, visit, ids, must, pois) -> dict | None:
     mode = os.environ.get("DAVEL_PAS_MODE", "").strip()
     if not mode:
         return
-    if mode != "model":
-        raise ValueError(f"Unsupported DAVEL_PAS_MODE: {mode}")
     scope = _scope.get()
     if scope is None:
         # A caller without request context (not every optimize() path sets one): plain solve.
@@ -211,11 +223,14 @@ def apply(model, visit, ids, must, pois) -> dict | None:
 
     from BE.ml.pas.features import normalized_trip
 
-    delta = _parse_delta()
-    m = _parse_m()
-    trip = normalized_trip(scope["trip"], scope["by_id"])
-    protected = set(must) | set(trip.get("must_visit") or [])
+    delta = DEFAULT_DELTA
     try:
+        if mode != 'model':
+            raise ValueError(f'Unsupported DAVEL_PAS_MODE: {mode}')
+        delta = _parse_delta()
+        m = _parse_m()
+        trip = normalized_trip(scope["trip"], scope["by_id"])
+        protected = set(must) | set(trip.get("must_visit") or [])
         ordered_all, _meta = _score_ordered(scope, trip, ids, protected=protected)
     except Exception as exc:  # fail open: a broken/missing model must never break planning
         _log.warning("PaS skipped, solving without trust region: %s", exc)

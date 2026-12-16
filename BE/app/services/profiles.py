@@ -718,6 +718,7 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
                 cells,
                 root_trip=trip,
                 profile=trip.get("profile") or {},
+                plan_type=prof,
             ):
                 return build_plan(
                     profile, trip, ranked, pois_by_id, cells, workers=workers,

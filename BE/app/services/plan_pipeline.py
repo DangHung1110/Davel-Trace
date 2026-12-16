@@ -288,7 +288,7 @@ def solve_prepared(prepared, profile="balanced", *, workers=1, timeout_s=60,
                 scope = hint_phase1.context(
                     str(trip.get("trip_id") or ""), day_trip, day_ranked,
                     prepared["allowed_by_id"], prepared["cells"], root_trip=trip,
-                    profile=prepared.get("profile") or trip.get("profile") or {})
+                    profile=prepared.get("profile") or trip.get("profile") or {}, plan_type=profile)
         with scope:
             return dict(builder(profile=profile, trip=day_trip,
                 ranked=day_ranked,
