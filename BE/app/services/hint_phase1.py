@@ -11,6 +11,8 @@ Env vars:
   (default ``1``).
 - ``DAVEL_PAS_MIN_ELIGIBLE``: skip the region below this non-protected pool size
   (default ``38``, from the training distribution).
+- ``DAVEL_PAS_MEAL_KEEP``: keep this many highest-scored eligible restaurants
+  outside S0 (default ``3``; ``0`` restores the previous region).
 """
 from __future__ import annotations
 
@@ -29,6 +31,7 @@ DEFAULT_MODEL_DIR = Path(__file__).resolve().parents[2] / "ml" / "pas" / "models
 DEFAULT_M = 28
 DEFAULT_DELTA = 1
 DEFAULT_MIN_ELIGIBLE = 38
+DEFAULT_MEAL_KEEP = 3
 
 _disabled: ContextVar[bool] = ContextVar("pas_disabled", default=False)
 _api_main: ContextVar[tuple[float, float] | None] = ContextVar("pas_api_main", default=None)
@@ -236,6 +239,14 @@ def _parse_min_eligible() -> int:
     return threshold
 
 
+def _parse_meal_keep() -> int:
+    raw = os.environ.get("DAVEL_PAS_MEAL_KEEP")
+    keep = DEFAULT_MEAL_KEEP if raw is None or not raw.strip() else int(raw)
+    if keep < 0:
+        raise ValueError("DAVEL_PAS_MEAL_KEEP must be >= 0")
+    return keep
+
+
 def apply(model, visit, ids, must, pois) -> dict | None:
     if is_disabled():
         return
@@ -257,13 +268,15 @@ def apply(model, visit, ids, must, pois) -> dict | None:
         delta = _parse_delta()
         m = _parse_m()
         threshold = _parse_min_eligible()
+        meal_keep = _parse_meal_keep()
         trip = normalized_trip(scope["trip"], scope["by_id"])
         protected = set(must) | set(trip.get("must_visit") or [])
         ordered_all, _meta = _score_ordered(scope, trip, ids, protected=protected)
     except Exception as exc:  # fail open: a broken/missing model must never break planning
         _log.warning("PaS skipped, solving without trust region: %s", exc)
         event = dict(request_id=scope["request_id"], day=scope["day"], mode=mode,
-                     s0=[], s0_size=0, delta=delta, pool_n=len(ids), applied=False, error=str(exc))
+                     s0=[], s0_size=0, delta=delta, pool_n=len(ids), applied=False,
+                     meal_kept=[], error=str(exc))
         _events.append(event)
         return event
     eligible = [pid for pid in ordered_all if pid not in protected]
@@ -271,14 +284,22 @@ def apply(model, visit, ids, must, pois) -> dict | None:
         event = dict(request_id=scope["request_id"], day=scope["day"], mode=mode,
                      s0=[], s0_size=0, delta=delta, pool_n=len(ids), applied=False,
                      reason="small_pool", eligible=len(eligible), threshold=threshold,
+                     meal_kept=[],
                      model_sha256=_meta["model_sha256"])
         _events.append(event)
         return event
-    zeros = set(eligible[:m])
+    from BE.app.services.soft_rules import poi_category
+    restaurants = [pid for pid in eligible if poi_category(scope["by_id"].get(pid)) == "restaurant"]
+    # Model order is ascending (score, pool position). Its tail contains the
+    # highest-scored restaurants; stable ties preserve the model's own order.
+    meal_kept = restaurants[-meal_keep:] if meal_keep else []
+    kept = set(meal_kept)
+    zeros = set([pid for pid in eligible if pid not in kept][:m])
     selected = add_region(model, visit, ids, protected, zeros, delta)
     event = dict(request_id=scope["request_id"], day=scope["day"], mode=mode,
                  s0=selected, s0_size=len(selected), delta=delta, pool_n=len(ids),
                  applied=bool(selected) and delta < len(selected),
+                 meal_kept=meal_kept,
                  model_sha256=_meta["model_sha256"])
     _events.append(event)
     return event
