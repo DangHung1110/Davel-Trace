@@ -1678,8 +1678,8 @@ def optimize(pois: list[StubPOI], travel: dict[tuple[str, str], int],
             m.Add(sum(picks) == visit[i])
         m.Add(t[i] + dur[i] <= tmax).OnlyEnforceIf(visit[i])
         spans[i] = _start_spans(wins, dur[i], trip.start_min, tmax, picks)
-    if os.environ.get("DAVEL_PAS_MODE", "").strip():
-        from BE.app.services import hint_phase1
+    from BE.app.services import hint_phase1
+    if hint_phase1.enabled():
         event = hint_phase1.apply(m, visit, ids, must_set, pois)
         if event is not None:
             deterministic_time = hint_phase1.api_budget(event, deterministic_time, objective)

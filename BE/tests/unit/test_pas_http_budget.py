@@ -22,8 +22,7 @@ def clean_pas(monkeypatch):
 
 
 def measured(monkeypatch, *, mode="model", scope=True, api=True, broken=False, nominal=5, allowed=True):
-    if mode:
-        monkeypatch.setenv("DAVEL_PAS_MODE", mode)
+    monkeypatch.setenv("DAVEL_PAS_MODE", mode or "off")  # unset now means on
     ids=[p["poi_id"] for p in POIS[:6]]
     by={p["poi_id"]:p for p in POIS}
     trip=_trip(); spec=objective.build_spec(trip,profile="balanced")

@@ -88,9 +88,9 @@ def test_schema2_refuses_mismatched_model_checksum(tmp_path):
 
 def test_default_repo_model_loads_and_applies(monkeypatch):
     monkeypatch.setenv("DAVEL_PAS_MIN_ELIGIBLE", "0")  # exercise scoring on the tiny fixture
-    assert P.DEFAULT_MODEL_DIR.name == "v4_lgbm"
+    assert P.DEFAULT_MODEL_DIR.name == "v5_lgbm"
     assert _sha256(P.DEFAULT_MODEL_DIR / "model.txt") == (
-        "9019c9ad931a8e74b968aa6068a3e15373a1925611af4eace4dcaaf2c37ec205")
+        "f04fc72bd990b098c8f0b80fae74af17c1e723fff2b6646f995323dc5b333f39")
     by = {p["poi_id"]: p for p in POIS}
     ids = list(by)[:6]
     ranked = [[pid, 1.0 - 0.05 * i] for i, pid in enumerate(ids)]
@@ -106,15 +106,17 @@ def test_default_repo_model_loads_and_applies(monkeypatch):
     m = cp_model.CpModel()
     v = {i: m.NewBoolVar(pid) for i, pid in enumerate(ids, 1)}
     P.reset()
-    with P.context("q", trip, ranked, by, CELLS):
+    with P.context("q", trip, ranked, by, CELLS, plan_type="balanced"):
         P.apply(m, v, ids, set(), stubs)
     ev = P.events()[-1]
+    assert ev.get("error") is None and ev["applied"]
     # 5 eligible non-protected POIs, default m=28 caps at 5, default delta=1
     assert ev["s0_size"] == 5 and ev["delta"] == 1 and ids[0] not in ev["s0"]
 
 
-def test_default_off_does_not_load_or_alter_model(monkeypatch):
-    monkeypatch.delenv("DAVEL_PAS_MODE", raising=False)
+@pytest.mark.parametrize("off", ["off", "", "0", "false", " OFF "])
+def test_off_does_not_load_or_alter_model(monkeypatch, off):
+    monkeypatch.setenv("DAVEL_PAS_MODE", off)
     monkeypatch.delenv("DAVEL_PAS_MODEL", raising=False)
     monkeypatch.setenv("DAVEL_PAS_MODEL", "C:/nonexistent/should_not_be_loaded")
 
@@ -159,3 +161,14 @@ def test_missing_context_fails_open(monkeypatch):
     before = str(m.Proto())
     P.apply(m, v, ids, set(), [])
     assert str(m.Proto()) == before
+
+
+def test_unset_mode_defaults_to_shipped_v5(monkeypatch):
+    monkeypatch.delenv("DAVEL_PAS_MODE", raising=False)
+    monkeypatch.delenv("DAVEL_PAS_MODEL", raising=False)
+    assert P.enabled() and P.active_mode() == "model"
+    assert P.DEFAULT_MODEL_DIR.name == "v5_lgbm"
+    P._load.cache_clear()
+    _, meta = P._load(P._resolve_model_dir())
+    assert meta["schema"] == 3
+    assert meta["model_sha256"] == "f04fc72bd990b098c8f0b80fae74af17c1e723fff2b6646f995323dc5b333f39"

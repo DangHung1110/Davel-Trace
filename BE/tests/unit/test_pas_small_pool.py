@@ -56,6 +56,7 @@ def test_invalid_threshold_is_fail_open(monkeypatch,value):
 
 
 def test_off_ignores_threshold_and_keeps_normal_solve(monkeypatch):
+    monkeypatch.setenv('DAVEL_PAS_MODE','off')
     monkeypatch.setenv('DAVEL_PAS_MIN_ELIGIBLE','bad')
     monkeypatch.setattr(P,'_score_ordered',lambda *a,**k:pytest.fail('PaS off scored candidates'))
     seen=[];original=cp_model.CpSolver.Solve

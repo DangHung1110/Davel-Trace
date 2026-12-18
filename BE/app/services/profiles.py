@@ -707,8 +707,8 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
       in that mode, nor with `diagnose=False`, for a caller that will try again.
     """
     prof = profile if profile in PROFILE_REASONS else "balanced"
-    if os.environ.get("DAVEL_PAS_MODE", "").strip():
-        from BE.app.services import hint_phase1
+    from BE.app.services import hint_phase1
+    if hint_phase1.enabled():
         if not hint_phase1.has_context():
             with hint_phase1.context(
                 str(trip.get("trip_id") or ""),

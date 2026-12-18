@@ -1,10 +1,10 @@
-"""Opt-in Predict-and-Search (PaS v2) zero-variable trust region for CP-SAT.
+"""Predict-and-Search (PaS) zero-variable trust region for CP-SAT.
 
-Disabled by default. Enable with ``DAVEL_PAS_MODE=model``.
+On by default (v5 model). Disable with ``DAVEL_PAS_MODE=off`` (or empty).
 Env vars:
-- ``DAVEL_PAS_MODE``: ``"model"`` to enable, unset/empty to disable (default off).
-- ``DAVEL_PAS_MODEL``: path to schema-2 LightGBM model directory (default:
-  ``BE/ml/pas/models/v4_lgbm``).
+- ``DAVEL_PAS_MODE``: unset or ``"model"`` enables; ``off``/``0``/``false``/empty disables.
+- ``DAVEL_PAS_MODEL``: path to schema-2/3 LightGBM model directory (default:
+  ``BE/ml/pas/models/v5_lgbm``).
 - ``DAVEL_PAS_M``: number of lowest-probability eligible POIs placed in ``S0``
   (default ``28``).
 - ``DAVEL_PAS_DELTA``: trust-region relaxation ``sum(visit[i] for i in S0) <= delta``
@@ -25,7 +25,7 @@ import math
 import os
 from pathlib import Path
 
-DEFAULT_MODEL_DIR = Path(__file__).resolve().parents[2] / "ml" / "pas" / "models" / "v4_lgbm"
+DEFAULT_MODEL_DIR = Path(__file__).resolve().parents[2] / "ml" / "pas" / "models" / "v5_lgbm"
 DEFAULT_M = 28
 DEFAULT_DELTA = 1
 DEFAULT_MIN_ELIGIBLE = 38
@@ -36,6 +36,22 @@ _api_main: ContextVar[tuple[float, float] | None] = ContextVar("pas_api_main", d
 _scope: ContextVar[dict | None] = ContextVar("hint_phase1_scope", default=None)
 _events: deque[dict] = deque(maxlen=1000)  # bounded: the API process is long-lived
 _log = logging.getLogger(__name__)
+
+
+_OFF = ("", "off", "0", "false", "none")
+
+
+def active_mode() -> str:
+    """Active PaS mode, ``""`` when off. Unset means on (``"model"``)."""
+    raw = os.environ.get("DAVEL_PAS_MODE")
+    if raw is None:
+        return "model"
+    raw = raw.strip()
+    return "" if raw.lower() in _OFF else raw
+
+
+def enabled() -> bool:
+    return bool(active_mode())
 
 
 def is_disabled() -> bool:
@@ -57,7 +73,7 @@ def api_search(normal_det: float, *, allowed: bool = True):
     """Enter inside each profile thread; never change process environment."""
     disabled_token = _disabled.set(is_disabled() or not allowed)
     budget = None
-    if not is_disabled() and os.environ.get("DAVEL_PAS_MODE", "").strip() == "model":
+    if not is_disabled() and active_mode() == "model":
         try:
             target = float(os.environ.get("DAVEL_PAS_DET") or 3.0)
             if not math.isfinite(target) or target <= 0:
@@ -223,7 +239,7 @@ def _parse_min_eligible() -> int:
 def apply(model, visit, ids, must, pois) -> dict | None:
     if is_disabled():
         return
-    mode = os.environ.get("DAVEL_PAS_MODE", "").strip()
+    mode = active_mode()
     if not mode:
         return
     scope = _scope.get()
