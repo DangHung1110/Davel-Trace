@@ -36,6 +36,7 @@ def test_resume_effective_day_window_and_origin():
     assert y[1,FEATURES_V3.index('origin_minutes')]==0
 
 def test_schema3_model_load_and_runtime(tmp_path,monkeypatch):
+    monkeypatch.setenv('DAVEL_PAS_MIN_ELIGIBLE','0')  # tiny schema fixture, not the guard boundary
     import lightgbm as lgb
     by={p['poi_id']:p for p in POIS}; ids=list(by)[:6]; vocab=F.base.build_vocab(POIS)
     rng=np.random.default_rng(5); x=rng.normal(size=(40,91)); y=np.array([0,1]*20)

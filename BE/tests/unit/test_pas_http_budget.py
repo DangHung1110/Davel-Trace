@@ -13,6 +13,7 @@ from BE.tests.unit.test_template_wiring import POIS, CELLS, _trip
 
 @pytest.fixture(autouse=True)
 def clean_pas(monkeypatch):
+    monkeypatch.setenv("DAVEL_PAS_MIN_ELIGIBLE", "0")  # existing six-POI budget fixture
     for key in ("DAVEL_PAS_MODE", "DAVEL_PAS_MODEL", "DAVEL_PAS_M", "DAVEL_PAS_DELTA", "DAVEL_PAS_DET"):
         monkeypatch.delenv(key, raising=False)
     P.reset()

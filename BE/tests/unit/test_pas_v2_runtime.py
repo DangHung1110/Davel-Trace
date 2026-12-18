@@ -49,6 +49,7 @@ def _make_tiny_lgbm_v2_dir(tmp_path: Path, vocab: dict) -> Path:
 
 
 def test_schema2_lgbm_runtime_apply(tmp_path, monkeypatch):
+    monkeypatch.setenv("DAVEL_PAS_MIN_ELIGIBLE", "0")  # exercise scoring on the tiny fixture
     by = {p["poi_id"]: p for p in POIS}
     vocab = F.base.build_vocab(POIS)
     ids = list(by)[:6]
@@ -86,6 +87,7 @@ def test_schema2_refuses_mismatched_model_checksum(tmp_path):
 
 
 def test_default_repo_model_loads_and_applies(monkeypatch):
+    monkeypatch.setenv("DAVEL_PAS_MIN_ELIGIBLE", "0")  # exercise scoring on the tiny fixture
     assert P.DEFAULT_MODEL_DIR.name == "v4_lgbm"
     assert _sha256(P.DEFAULT_MODEL_DIR / "model.txt") == (
         "9019c9ad931a8e74b968aa6068a3e15373a1925611af4eace4dcaaf2c37ec205")

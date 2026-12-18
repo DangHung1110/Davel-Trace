@@ -9,6 +9,8 @@ Env vars:
   (default ``28``).
 - ``DAVEL_PAS_DELTA``: trust-region relaxation ``sum(visit[i] for i in S0) <= delta``
   (default ``1``).
+- ``DAVEL_PAS_MIN_ELIGIBLE``: skip the region below this non-protected pool size
+  (default ``38``, from the training distribution).
 """
 from __future__ import annotations
 
@@ -26,6 +28,7 @@ from pathlib import Path
 DEFAULT_MODEL_DIR = Path(__file__).resolve().parents[2] / "ml" / "pas" / "models" / "v4_lgbm"
 DEFAULT_M = 28
 DEFAULT_DELTA = 1
+DEFAULT_MIN_ELIGIBLE = 38
 
 _disabled: ContextVar[bool] = ContextVar("pas_disabled", default=False)
 _api_main: ContextVar[tuple[float, float] | None] = ContextVar("pas_api_main", default=None)
@@ -209,6 +212,14 @@ def _score_ordered(scope: dict, trip: dict, ids: list[str], protected: set[str])
     return [pid for _, pid in pairs], meta
 
 
+def _parse_min_eligible() -> int:
+    raw = os.environ.get("DAVEL_PAS_MIN_ELIGIBLE")
+    threshold = DEFAULT_MIN_ELIGIBLE if raw is None or not raw.strip() else int(raw)
+    if threshold < 0:
+        raise ValueError("DAVEL_PAS_MIN_ELIGIBLE must be >= 0")
+    return threshold
+
+
 def apply(model, visit, ids, must, pois) -> dict | None:
     if is_disabled():
         return
@@ -229,6 +240,7 @@ def apply(model, visit, ids, must, pois) -> dict | None:
             raise ValueError(f'Unsupported DAVEL_PAS_MODE: {mode}')
         delta = _parse_delta()
         m = _parse_m()
+        threshold = _parse_min_eligible()
         trip = normalized_trip(scope["trip"], scope["by_id"])
         protected = set(must) | set(trip.get("must_visit") or [])
         ordered_all, _meta = _score_ordered(scope, trip, ids, protected=protected)
@@ -239,6 +251,13 @@ def apply(model, visit, ids, must, pois) -> dict | None:
         _events.append(event)
         return event
     eligible = [pid for pid in ordered_all if pid not in protected]
+    if len(eligible) < threshold:
+        event = dict(request_id=scope["request_id"], day=scope["day"], mode=mode,
+                     s0=[], s0_size=0, delta=delta, pool_n=len(ids), applied=False,
+                     reason="small_pool", eligible=len(eligible), threshold=threshold,
+                     model_sha256=_meta["model_sha256"])
+        _events.append(event)
+        return event
     zeros = set(eligible[:m])
     selected = add_region(model, visit, ids, protected, zeros, delta)
     event = dict(request_id=scope["request_id"], day=scope["day"], mode=mode,
