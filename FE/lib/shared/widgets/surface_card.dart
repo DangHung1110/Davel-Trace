@@ -62,7 +62,7 @@ class SurfaceCard extends StatelessWidget {
   }
 }
 
-/// Emerald-bay hero summary card matching MVP 3 tone A / tone B.
+/// Solid architectural coastal-ink hero card (no gradient) matching MVP 3.
 class HeroBannerCard extends StatelessWidget {
   const HeroBannerCard({
     super.key,
@@ -78,21 +78,32 @@ class HeroBannerCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.mvp3;
-    final start = t.isDark ? Mvp3Primitives.softDark : Mvp3Primitives.inkLight;
-    final end = t.isDark ? Mvp3Primitives.paperDark : Mvp3Primitives.accentLight;
+    final surface = t.isDark
+        ? Mvp3Primitives.paperDark
+        : Mvp3Primitives.inkLight;
+    final accentBar = t.isDark
+        ? Mvp3Primitives.accentDark
+        : Mvp3Primitives.forestLight;
     return Container(
       decoration: BoxDecoration(
+        color: surface,
         borderRadius: BorderRadius.circular(radius),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [start, end],
+        border: Border.all(
+          color: t.isDark
+              ? t.line
+              : Colors.white.withValues(alpha: 0.08),
         ),
-        border: t.isDark ? Border.all(color: t.line) : null,
         boxShadow: t.cardShadow,
       ),
       clipBehavior: Clip.antiAlias,
-      child: Padding(padding: padding, child: child),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(height: 3, color: accentBar),
+          Padding(padding: padding, child: child),
+        ],
+      ),
     );
   }
 }

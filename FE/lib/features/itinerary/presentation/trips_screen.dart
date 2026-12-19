@@ -154,6 +154,7 @@ class _TripsScreenState extends State<TripsScreen> {
               onRefresh: state.refresh,
               child: CustomScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
+                cacheExtent: 400,
                 slivers: [
                   SliverPadding(
                     padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
@@ -221,29 +222,53 @@ class _TripsScreenState extends State<TripsScreen> {
                               ),
                             ),
                           ],
-                          if (featured != null) ...[
-                            const SizedBox(height: 16),
-                            Mvp3TripCoverCard(
-                              key: Key('open-trip-${featured.id}'),
-                              title: featured.title,
-                              subtitle:
-                                  '${_formatDateRange(featured)} · ${featured.travelers} người',
-                              height: Mvp3Spacing.tripCoverHeight,
-                              onTap: state.isMutating || state.isPlanning
-                                  ? null
-                                  : () => _open(featured),
-                            ),
-                          ],
+                          const SizedBox(height: 14),
+                          Mvp3DaNangShowcaseBanner(
+                            key: const Key('danang-showcase-banner'),
+                            height: MediaQuery.sizeOf(context).height < 680
+                                ? 188
+                                : 228,
+                            onTap: widget.onOpenMap,
+                          ),
                           if (widget.onOpenGroups != null) ...[
                             const SizedBox(height: 16),
                             _GroupEntry(onTap: widget.onOpenGroups!),
                           ],
                           if (savedTrips.isNotEmpty) ...[
-                            const SizedBox(height: 20),
+                            const SizedBox(height: 18),
                             Mvp3SectionHeading(
                               title: 'Lịch đã lưu',
                               trailingText: '${savedTrips.length} lịch',
                             ),
+                            for (var index = 0; index < savedTrips.length; index++) ...[
+                              () {
+                                final trip = savedTrips[index];
+                                final isFeatured = trip.id == featured?.id;
+                                final stopCount = isFeatured
+                                    ? state.itinerary?.activities.length
+                                    : null;
+                                final subtitleParts = [
+                                  _formatDateRange(trip),
+                                  if (stopCount != null && stopCount > 0)
+                                    '$stopCount điểm'
+                                  else
+                                    '${trip.travelers} người',
+                                  if (widget.groupTripIds.contains(trip.id))
+                                    'Nhóm',
+                                ];
+                                return Mvp3ListRow(
+                                  key: Key('open-trip-${trip.id}'),
+                                  icon: Icons.calendar_today_rounded,
+                                  toneIndex: index % 4,
+                                  title: trip.title,
+                                  subtitle: subtitleParts.join(' · '),
+                                  showDivider: index < savedTrips.length - 1,
+                                  onTap: state.isMutating || state.isPlanning
+                                      ? null
+                                      : () => _open(trip),
+                                );
+                              }(),
+                            ],
                           ],
                         ],
                       ),
@@ -295,38 +320,6 @@ class _TripsScreenState extends State<TripsScreen> {
                       ),
                     ),
                   ),
-                SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  sliver: SliverList.builder(
-                    itemCount: savedTrips.length,
-                    itemBuilder: (context, index) {
-                      final trip = savedTrips[index];
-                      final isFeatured = trip.id == featured?.id;
-                      final stopCount = isFeatured
-                          ? state.itinerary?.activities.length
-                          : null;
-                      final subtitleParts = [
-                        _formatDateRange(trip),
-                        if (stopCount != null && stopCount > 0)
-                          '$stopCount điểm'
-                        else
-                          '${trip.travelers} người',
-                        if (widget.groupTripIds.contains(trip.id)) 'Nhóm',
-                      ];
-                      return Mvp3ListRow(
-                        key: ValueKey('saved-trip-${trip.id}'),
-                        icon: Icons.calendar_today_rounded,
-                        toneIndex: index % 4,
-                        title: trip.title,
-                        subtitle: subtitleParts.join(' · '),
-                        showDivider: index < savedTrips.length - 1,
-                        onTap: state.isMutating || state.isPlanning
-                            ? null
-                            : () => _open(trip),
-                      );
-                    },
-                  ),
-                ),
                 if (state.archivedTrips.isNotEmpty ||
                     state.deletedTrips.isNotEmpty)
                   SliverPadding(

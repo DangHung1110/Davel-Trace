@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
@@ -536,6 +538,288 @@ class Mvp3TripCoverCard extends StatelessWidget {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Editorial auto-sliding Da Nang landmark showcase banner.
+/// Tapping opens the interactive 3D map.
+class Mvp3DaNangShowcaseBanner extends StatefulWidget {
+  const Mvp3DaNangShowcaseBanner({
+    super.key,
+    required this.onTap,
+    this.height = 228,
+  });
+
+  final VoidCallback? onTap;
+  final double height;
+
+  @override
+  State<Mvp3DaNangShowcaseBanner> createState() =>
+      _Mvp3DaNangShowcaseBannerState();
+}
+
+class _Mvp3DaNangShowcaseBannerState extends State<Mvp3DaNangShowcaseBanner> {
+  static const _slides = [
+    (
+      asset: 'assets/images/danang-bana-hills.jpg',
+      title: 'Sun World Bà Nà Hills',
+      tagline: 'Cầu Vàng giữa biển mây và khí hậu mát dịu quanh năm.',
+      climate: 'Hòa Vang · 18–24°C',
+    ),
+    (
+      asset: 'assets/images/danang-my-khe.jpg',
+      title: 'Biển Mỹ Khê',
+      tagline: 'Bờ cát trắng mịn đón nắng sớm và làn nước xanh trong.',
+      climate: 'Sơn Trà · 26–30°C',
+    ),
+    (
+      asset: 'assets/images/danang-son-tra.jpg',
+      title: 'Bán đảo Sơn Trà',
+      tagline: 'Cung đường ven biển ôm trọn vịnh xanh và Chùa Linh Ứng.',
+      climate: 'Sơn Trà · 24–28°C',
+    ),
+    (
+      asset: 'assets/images/danang-dragon-bridge.jpg',
+      title: 'Cầu Rồng & Sông Hàn',
+      tagline: 'Nhịp sống rực rỡ hai bờ sông Hàn mỗi buổi hoàng hôn.',
+      climate: 'Hải Châu · 25–29°C',
+    ),
+    (
+      asset: 'assets/images/danang-marble-mountains.jpg',
+      title: 'Ngũ Hành Sơn',
+      tagline: 'Năm ngọn núi đá vôi cổ kính ẩn mình bên bờ biển.',
+      climate: 'Ngũ Hành Sơn · 26–30°C',
+    ),
+  ];
+
+  late final PageController _controller = PageController();
+  Timer? _timer;
+  int _index = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!mounted || !_controller.hasClients) return;
+      if (MediaQuery.disableAnimationsOf(context)) return;
+      final next = (_index + 1) % _slides.length;
+      _controller.animateToPage(
+        next,
+        duration: const Duration(milliseconds: 420),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final largeText = MediaQuery.textScalerOf(context).scale(16) > 22;
+    final bannerHeight = largeText ? widget.height + 36 : widget.height;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(Mvp3Radii.trip),
+      child: SizedBox(
+        width: double.infinity,
+        height: bannerHeight,
+        child: Stack(
+          children: [
+            PageView.builder(
+              controller: _controller,
+              itemCount: _slides.length,
+              onPageChanged: (value) => setState(() => _index = value),
+              itemBuilder: (context, i) {
+                final slide = _slides[i];
+                return Material(
+                  color: Mvp3Primitives.coverFallback,
+                  child: InkWell(
+                    onTap: widget.onTap,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Image.asset(
+                          slide.asset,
+                          fit: BoxFit.cover,
+                          alignment: Alignment.center,
+                          excludeFromSemantics: true,
+                          errorBuilder: (_, _, _) => Image.asset(
+                            'assets/images/da-nang-bridge.jpg',
+                            fit: BoxFit.cover,
+                            excludeFromSemantics: true,
+                          ),
+                        ),
+                        const DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              stops: [0.0, 0.48, 1.0],
+                              colors: [
+                                Color(0x33081E2B),
+                                Color(0x00081E2B),
+                                Color(0xD9081E2B),
+                              ],
+                            ),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0x73081E2B),
+                                        borderRadius: BorderRadius.circular(
+                                          Mvp3Radii.full,
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Icon(
+                                            Icons.wb_sunny_outlined,
+                                            size: 13,
+                                            color: Colors.white,
+                                          ),
+                                          const SizedBox(width: 5),
+                                          Flexible(
+                                            child: Text(
+                                              slide.climate,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.92,
+                                      ),
+                                      borderRadius: BorderRadius.circular(
+                                        Mvp3Radii.full,
+                                      ),
+                                    ),
+                                    child: const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.map_outlined,
+                                          size: 13,
+                                          color: Mvp3Primitives.inkLight,
+                                        ),
+                                        SizedBox(width: 4),
+                                        Text(
+                                          'Bản đồ 3D',
+                                          style: TextStyle(
+                                            color: Mvp3Primitives.inkLight,
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.only(right: 68),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      slide.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 22,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: -0.6,
+                                        height: 1.15,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      slide.tagline,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: Colors.white.withValues(
+                                          alpha: 0.92,
+                                        ),
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w500,
+                                        height: 1.35,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+            Positioned(
+              right: 16,
+              bottom: 18,
+              child: IgnorePointer(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var i = 0; i < _slides.length; i++)
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 240),
+                        margin: const EdgeInsets.only(left: 5),
+                        width: i == _index ? 18 : 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: i == _index
+                              ? Colors.white
+                              : Colors.white.withValues(alpha: 0.45),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
