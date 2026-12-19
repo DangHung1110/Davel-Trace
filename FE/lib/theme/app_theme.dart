@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 
-import 'mvp2_map_tokens.dart';
 import 'mvp3_tokens.dart';
 
-export 'mvp2_map_tokens.dart';
 export 'mvp3_tokens.dart';
 export 'theme_controller.dart';
 
@@ -60,7 +58,6 @@ abstract final class AppTheme {
 
   static ThemeData _build(Mvp3Tokens t) {
     final isDark = t.isDark;
-    final m2 = isDark ? Mvp2MapTokens.dark : Mvp2MapTokens.light;
     final colorScheme = ColorScheme(
       brightness: t.brightness,
       primary: t.accent,
@@ -190,7 +187,7 @@ abstract final class AppTheme {
       scaffoldBackgroundColor: t.paper,
       fontFamily: 'Be Vietnam Pro',
       splashFactory: InkSparkle.splashFactory,
-      extensions: [t, m2],
+      extensions: [t],
       appBarTheme: AppBarTheme(
         backgroundColor: t.paper,
         foregroundColor: t.ink,
@@ -280,54 +277,54 @@ abstract final class AppTheme {
         ),
       ),
       cardTheme: CardThemeData(
-        color: m2.surface,
+        color: t.paper,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(Mvp3Radii.md),
-          side: BorderSide(color: m2.borderTactile, width: 1.5),
+          borderRadius: BorderRadius.circular(Mvp3Radii.lg),
+          side: BorderSide(color: t.line),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: m2.surfaceMuted,
-        hintStyle: TextStyle(color: m2.inkSubtle, fontSize: 14),
+        fillColor: t.ground,
+        hintStyle: TextStyle(color: t.muted, fontSize: 14),
         labelStyle: TextStyle(
-          color: m2.inkMuted,
+          color: t.muted,
           fontSize: 14,
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w500,
         ),
         floatingLabelStyle: TextStyle(
           color: t.accent,
           fontSize: 13,
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w600,
         ),
-        prefixIconColor: m2.inkMuted,
-        suffixIconColor: m2.inkMuted,
+        prefixIconColor: t.muted,
+        suffixIconColor: t.muted,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
           vertical: 15,
         ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(Mvp3Radii.field),
-          borderSide: BorderSide(color: m2.borderTactile, width: 1.5),
+          borderSide: BorderSide(color: t.line),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(Mvp3Radii.field),
-          borderSide: BorderSide(color: m2.border, width: 1.5),
+          borderSide: BorderSide(color: t.line),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(Mvp3Radii.field),
-          borderSide: BorderSide(color: m2.borderTactile, width: 2),
+          borderSide: BorderSide(color: t.accent, width: 1.8),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(Mvp3Radii.field),
-          borderSide: BorderSide(color: t.error, width: 1.5),
+          borderSide: BorderSide(color: t.error),
         ),
         focusedErrorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(Mvp3Radii.field),
-          borderSide: BorderSide(color: t.error, width: 2),
+          borderSide: BorderSide(color: t.error, width: 1.8),
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
@@ -360,17 +357,16 @@ abstract final class AppTheme {
           minimumSize: const Size(48, Mvp3Spacing.actionMinHeight),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
           elevation: 0,
-          backgroundColor: m2.primary,
-          foregroundColor: m2.primaryInk,
-          disabledBackgroundColor: m2.surfaceMuted,
-          disabledForegroundColor: m2.inkSubtle,
-          side: BorderSide(color: m2.borderTactile, width: 1.5),
+          backgroundColor: t.accent,
+          foregroundColor: t.onAccent,
+          disabledBackgroundColor: t.ground,
+          disabledForegroundColor: t.muted,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(Mvp3Radii.pill),
           ),
           textStyle: const TextStyle(
             fontFamily: 'Be Vietnam Pro',
-            fontWeight: FontWeight.w700,
+            fontWeight: FontWeight.w600,
             fontSize: 15,
             letterSpacing: -0.2,
           ),
@@ -380,15 +376,15 @@ abstract final class AppTheme {
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(48, Mvp3Spacing.actionMinHeight),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          backgroundColor: m2.surface,
-          foregroundColor: m2.ink,
-          side: BorderSide(color: m2.borderTactile, width: 1.5),
+          backgroundColor: Colors.transparent,
+          foregroundColor: t.ink,
+          side: BorderSide(color: t.line),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(Mvp3Radii.pill),
           ),
           textStyle: const TextStyle(
             fontFamily: 'Be Vietnam Pro',
-            fontWeight: FontWeight.w700,
+            fontWeight: FontWeight.w600,
             fontSize: 15,
             letterSpacing: -0.2,
           ),

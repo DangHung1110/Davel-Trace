@@ -33,6 +33,8 @@ class MapCanvas extends StatefulWidget {
     this.mapTone = 'a',
     this.rain = false,
     this.tilt3d = true,
+    this.zoomInRequest = 0,
+    this.zoomOutRequest = 0,
   });
 
   final List<MapStop> stops;
@@ -51,6 +53,8 @@ class MapCanvas extends StatefulWidget {
   final String mapTone;
   final bool rain;
   final bool tilt3d;
+  final int zoomInRequest;
+  final int zoomOutRequest;
 
   @override
   State<MapCanvas> createState() => _MapCanvasState();
@@ -164,6 +168,12 @@ class _MapCanvasState extends State<MapCanvas> {
     }
     if (widget.resetRequest != oldWidget.resetRequest) {
       _bridge.command('resetRoute');
+    }
+    if (widget.zoomInRequest != oldWidget.zoomInRequest) {
+      _bridge.command('zoomIn');
+    }
+    if (widget.zoomOutRequest != oldWidget.zoomOutRequest) {
+      _bridge.command('zoomOut');
     }
     if (widget.locateRequest != oldWidget.locateRequest ||
         widget.userLocation != oldWidget.userLocation ||

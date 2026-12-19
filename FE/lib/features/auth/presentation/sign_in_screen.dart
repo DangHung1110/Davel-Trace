@@ -48,7 +48,6 @@ class _SignInScreenState extends State<SignInScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final m2 = context.mvp2Map;
     final t = context.mvp3;
     final text = Theme.of(context).textTheme;
     final formColumn = ListView(
@@ -214,7 +213,7 @@ class _SignInScreenState extends State<SignInScreen> {
             );
 
     return Scaffold(
-      backgroundColor: m2.bg,
+      backgroundColor: t.ground,
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {

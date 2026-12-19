@@ -797,6 +797,10 @@
             applyAtmosphere(message.tone, message.rain === true);
           } else if (message?.type === "setTilt") {
             setTilt(message.tilt3d !== false);
+          } else if (message?.type === "zoomIn") {
+            if (map && mapReady) map.zoomIn();
+          } else if (message?.type === "zoomOut") {
+            if (map && mapReady) map.zoomOut();
           }
         } catch (error) {
           console.error("Invalid Flutter map message", error);

@@ -450,19 +450,12 @@ class Mvp3TripCoverCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final m2 = context.mvp2Map;
     final largeText = MediaQuery.textScalerOf(context).scale(16) > 22;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(Mvp3Radii.trip),
-        border: Border.all(color: m2.borderTactile, width: 1.5),
-        boxShadow: m2.tactileShadow,
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(Mvp3Radii.trip - 1.5),
-        child: Material(
-          color: Mvp3Primitives.coverFallback,
-          child: InkWell(
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(Mvp3Radii.trip),
+      child: Material(
+        color: Mvp3Primitives.coverFallback,
+        child: InkWell(
           onTap: onTap,
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: largeText ? 0 : height),
@@ -542,7 +535,6 @@ class Mvp3TripCoverCard extends StatelessWidget {
           ),
         ),
       ),
-    ),
     );
   }
 }
@@ -642,12 +634,11 @@ class Mvp3StopRow extends StatelessWidget {
                 width: 48,
                 child: Text(
                   timeText,
-                  style: Mvp2MapTokens.mono(
-                    TextStyle(
-                      color: t.ink,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                    ),
+                  style: TextStyle(
+                    color: t.ink,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: AppTheme.tabularFigures,
                   ),
                 ),
               ),
@@ -661,24 +652,17 @@ class Mvp3StopRow extends StatelessWidget {
                       width: 26,
                       height: 26,
                       decoration: BoxDecoration(
-                        color: active ? context.mvp2Map.primary : t.soft,
+                        color: active ? t.accent : t.soft,
                         shape: BoxShape.circle,
-                        border: Border.all(
-                          color: context.mvp2Map.borderTactile,
-                          width: 1.5,
-                        ),
                       ),
                       alignment: Alignment.center,
                       child: Text(
                         '$index',
-                        style: Mvp2MapTokens.mono(
-                          TextStyle(
-                            color: active
-                                ? context.mvp2Map.primaryInk
-                                : t.ink,
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                          ),
+                        style: TextStyle(
+                          color: active ? t.onAccent : t.accent,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          fontFeatures: AppTheme.tabularFigures,
                         ),
                       ),
                     ),
@@ -780,7 +764,6 @@ class Mvp3BudgetCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.mvp3;
-    final m2 = context.mvp2Map;
     final clamped = ratio.clamp(0.0, 1.0);
     final pct = (ratio * 100).round();
     final overBudget = ratio > 1.0;
@@ -789,11 +772,6 @@ class Mvp3BudgetCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: overBudget ? t.errorSoft : t.soft,
         borderRadius: BorderRadius.circular(Mvp3Radii.budget),
-        border: Border.all(
-          color: overBudget ? t.error : m2.borderTactile,
-          width: 1.5,
-        ),
-        boxShadow: m2.tactileShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -803,19 +781,19 @@ class Mvp3BudgetCard extends StatelessWidget {
             style: TextStyle(
               color: overBudget ? t.error : t.accent,
               fontSize: 12.5,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w600,
             ),
           ),
           const SizedBox(height: 4),
           RichText(
             text: TextSpan(
-              style: Mvp2MapTokens.mono(
-                TextStyle(
-                  color: overBudget ? t.error : t.ink,
-                  fontSize: 32,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -1.0,
-                ),
+              style: TextStyle(
+                fontFamily: 'Be Vietnam Pro',
+                color: overBudget ? t.error : t.accent,
+                fontSize: 34,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -1.0,
+                fontFeatures: AppTheme.tabularFigures,
               ),
               children: [
                 TextSpan(text: spentText),
@@ -823,8 +801,8 @@ class Mvp3BudgetCard extends StatelessWidget {
                   TextSpan(
                     text: ' $unit',
                     style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w600,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
               ],
