@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class InterpretationDraft(BaseModel):
+    is_travel_request: bool | None = None
     start_date: str | None = None
     end_date: str | None = None
     day_start: str | None = None
