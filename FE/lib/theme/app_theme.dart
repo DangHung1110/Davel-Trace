@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import 'mvp2_map_tokens.dart';
 import 'mvp3_tokens.dart';
 
+export 'mvp2_map_tokens.dart';
 export 'mvp3_tokens.dart';
 export 'theme_controller.dart';
 
@@ -187,7 +189,7 @@ abstract final class AppTheme {
       scaffoldBackgroundColor: t.paper,
       fontFamily: 'Be Vietnam Pro',
       splashFactory: InkSparkle.splashFactory,
-      extensions: [t],
+      extensions: [t, isDark ? Mvp2MapTokens.dark : Mvp2MapTokens.light],
       appBarTheme: AppBarTheme(
         backgroundColor: t.paper,
         foregroundColor: t.ink,
