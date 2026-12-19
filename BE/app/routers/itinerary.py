@@ -55,7 +55,7 @@ from BE.common import PAID_ACCESS, merged_into, visit_fee
 from BE.app.services import ranker as ranker_svc
 from BE.app.services import retrieval as retrieval_svc
 from BE.app.services import templates
-from BE.app.services import trip_ctx, plan_pipeline
+from BE.app.services import trip_ctx, plan_pipeline, hint_phase1
 from BE.app.services.optimizer import POOL_DEFAULT_BAND
 from BE.app.services.profiles import build_plan
 
@@ -200,15 +200,19 @@ def plan_itinerary(body: ItineraryIn, diverse: bool = False, *, interactive: boo
 
     search_time = APP_PLAN_DETERMINISTIC_TIME if interactive else PLAN_DETERMINISTIC_TIME
     wall_limit_s = APP_PLAN_WALL_LIMIT_S if interactive else PLAN_WALL_LIMIT_S
+    # ContextVars do not automatically cross profile thread boundaries.
+    # PaS was validated at the plain API budget, not the app's fast budget.
+    pas_allowed = not interactive and not hint_phase1.is_disabled()
 
     def build_one(profile_name: str, pool_size: int = 1,
                   deterministic_time: float = search_time, **extra) -> dict:
         if interactive and "diagnose" not in extra:
             extra["diagnose"] = False
-        plan = plan_pipeline.solve_prepared(prepared, profile_name, pool_size=pool_size,
-            workers=PLAN_WORKERS, timeout_s=wall_limit_s,
-            pool_wall_cap_s=POOL_ENUM_WALL_CAP_S,
-            deterministic_time=deterministic_time, builder=build_plan, **extra)
+        with hint_phase1.api_search(PLAN_DETERMINISTIC_TIME, allowed=pas_allowed):
+            plan = plan_pipeline.solve_prepared(prepared, profile_name, pool_size=pool_size,
+                workers=PLAN_WORKERS, timeout_s=wall_limit_s,
+                pool_wall_cap_s=POOL_ENUM_WALL_CAP_S,
+                deterministic_time=deterministic_time, builder=build_plan, **extra)
         plan["profile"] = profile_name
         return plan
 

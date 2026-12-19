@@ -17,7 +17,7 @@ still preserved).
 from __future__ import annotations
 
 from BE.app.services import objective as objective_mod
-from BE.app.services import scorer
+from BE.app.services import scorer, hint_phase1
 from BE.app.services import state as store
 from BE.app.services import transfers as transfers_mod
 from BE.app.services.gate import check_profile_safe
@@ -60,6 +60,7 @@ def _event_drops(event: dict, remaining: list[dict], by_id: dict) -> set[str]:
     return drops
 
 
+@hint_phase1.disabled()
 def replan(state: dict, event: dict, pois: list[dict],
            travel: dict[tuple[str, str], int], trip: dict,
            budget_state: dict | None = None) -> dict:
