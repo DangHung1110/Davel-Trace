@@ -217,8 +217,8 @@ void main() {
     final header = find.byKey(const Key('open-map-replan-button'));
     final gps = find.byKey(const Key('locate-user-button'));
     expect(
-      tester.getBottomLeft(header).dy,
-      lessThan(tester.getTopLeft(gps).dy),
+      tester.getRect(header).overlaps(tester.getRect(gps)),
+      isFalse,
     );
     expect(find.textContaining('dừng 0 phút'), findsNothing);
 

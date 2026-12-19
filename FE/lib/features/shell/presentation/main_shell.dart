@@ -281,11 +281,6 @@ class _MainShellState extends State<MainShell> {
 
         if (isDesktop) {
           final isMap = _selectedIndex == 1;
-          final mainWidth = showThirdColumn
-              ? (isMap
-                    ? Mvp3Spacing.desktopMapSectionWidth
-                    : Mvp3Spacing.desktopSectionWidth)
-              : null;
           return Scaffold(
             key: const Key('desktop-shell'),
             backgroundColor: t.ground,
@@ -307,42 +302,69 @@ class _MainShellState extends State<MainShell> {
                       onOpenGroups: _openGroups,
                     ),
                     const SizedBox(width: Mvp3Spacing.desktopGap),
-                    if (mainWidth != null)
-                      SizedBox(
-                        width: mainWidth,
+                    if (isMap)
+                      // MVP2 Desktop "Bản đồ 3D & Lịch trình" split view
+                      Expanded(
                         child: _DesktopPanel(
-                          child: Column(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              statusBanners,
-                              Expanded(child: pages),
+                              if (showThirdColumn)
+                                _Mvp2DesktopMapSidebar(
+                                  state: state,
+                                  onOpenPlanning: _openQuickPlanning,
+                                  onOpenItinerary: _openItineraryFromMap,
+                                ),
+                              Expanded(
+                                child: Column(
+                                  children: [
+                                    statusBanners,
+                                    Expanded(child: pages),
+                                  ],
+                                ),
+                              ),
                             ],
                           ),
                         ),
                       )
-                    else
-                      Expanded(
-                        child: _DesktopPanel(
-                          child: Column(
-                            children: [
-                              statusBanners,
-                              Expanded(child: pages),
-                            ],
+                    else ...[
+                      if (showThirdColumn)
+                        SizedBox(
+                          width: Mvp3Spacing.desktopSectionWidth,
+                          child: _DesktopPanel(
+                            child: Column(
+                              children: [
+                                statusBanners,
+                                Expanded(child: pages),
+                              ],
+                            ),
+                          ),
+                        )
+                      else
+                        Expanded(
+                          child: _DesktopPanel(
+                            child: Column(
+                              children: [
+                                statusBanners,
+                                Expanded(child: pages),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                    if (showThirdColumn) ...[
-                      const SizedBox(width: Mvp3Spacing.desktopGap),
-                      Expanded(
-                        child: _DesktopPanel(
-                          child: _DesktopContextPane(
-                            selectedIndex: _selectedIndex,
-                            state: state,
-                            onOpenMap: () => _select(1),
-                            onOpenItinerary: _openItineraryFromMap,
-                            onOpenPlanning: _openQuickPlanning,
+                      if (showThirdColumn) ...[
+                        const SizedBox(width: Mvp3Spacing.desktopGap),
+                        Expanded(
+                          child: _DesktopPanel(
+                            child: _DesktopContextPane(
+                              selectedIndex: _selectedIndex,
+                              state: state,
+                              onOpenMap: () => _select(1),
+                              onOpenItinerary: _openItineraryFromMap,
+                              onOpenPlanning: _openQuickPlanning,
+                            ),
                           ),
                         ),
-                      ),
+                      ],
                     ],
                   ],
                 ),
@@ -662,6 +684,318 @@ class _SidebarNavItem extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// MVP2 Desktop "Bản đồ 3D & Lịch trình" left split panel (310px):
+/// Header + trip summary stats (mono) + Day tabs + numbered MVP2 stop list.
+class _Mvp2DesktopMapSidebar extends StatelessWidget {
+  const _Mvp2DesktopMapSidebar({
+    required this.state,
+    required this.onOpenPlanning,
+    required this.onOpenItinerary,
+  });
+
+  final AppState state;
+  final VoidCallback onOpenPlanning;
+  final VoidCallback onOpenItinerary;
+
+  String _hhmm(DateTime dt) =>
+      '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context) {
+    final m2 = context.mvp2Map;
+    final trip = state.activeTrip;
+    final dates = state.tripDates;
+    final selectedDate = state.selectedTripDate;
+    final activities = state.activitiesForSelectedDay;
+    final km = state.routePreview != null && state.routePreview!.distanceM > 0
+        ? '${(state.routePreview!.distanceM / 1000).toStringAsFixed(1)} km'
+        : null;
+
+    return Container(
+      width: 310,
+      decoration: BoxDecoration(
+        color: m2.surface,
+        border: Border(right: BorderSide(color: m2.border, width: 1.5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(
+                  child: Text(
+                    'Davel-Trace',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: m2.ink,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                InkWell(
+                  onTap: onOpenPlanning,
+                  borderRadius: BorderRadius.circular(Mvp2MapTokens.rPill),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: m2.surface,
+                      borderRadius: BorderRadius.circular(Mvp2MapTokens.rPill),
+                      border: Border.all(color: m2.borderTactile, width: 1.5),
+                    ),
+                    child: Text(
+                      'Tinh chỉnh',
+                      style: TextStyle(
+                        color: m2.ink,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Divider(height: 1, color: m2.border),
+          if (trip != null)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                color: m2.surfaceMuted,
+                border: Border(bottom: BorderSide(color: m2.border)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    trip.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: m2.ink,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 12,
+                    children: [
+                      Text(
+                        '${activities.length} điểm',
+                        style: Mvp2MapTokens.mono(
+                          TextStyle(fontSize: 11.5, color: m2.inkMuted),
+                        ),
+                      ),
+                      if (trip.budgetVnd > 0)
+                        Text(
+                          moneyVnd(trip.budgetVnd),
+                          style: Mvp2MapTokens.mono(
+                            TextStyle(fontSize: 11.5, color: m2.inkMuted),
+                          ),
+                        ),
+                      if (km != null)
+                        Text(
+                          km,
+                          style: Mvp2MapTokens.mono(
+                            TextStyle(fontSize: 11.5, color: m2.inkMuted),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          if (dates.isNotEmpty)
+            Container(
+              decoration: BoxDecoration(
+                color: m2.surface,
+                border: Border(bottom: BorderSide(color: m2.border)),
+              ),
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (var i = 0; i < dates.length; i++)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 16),
+                        child: InkWell(
+                          onTap: () => state.selectTripDate(dates[i]),
+                          child: Container(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            decoration: BoxDecoration(
+                              border: Border(
+                                bottom: BorderSide(
+                                  color: selectedDate == dates[i]
+                                      ? m2.primary
+                                      : Colors.transparent,
+                                  width: 2.5,
+                                ),
+                              ),
+                            ),
+                            child: Text(
+                              'Ngày ${i + 1}',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: selectedDate == dates[i]
+                                    ? m2.primary
+                                    : m2.inkSubtle,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          Expanded(
+            child: activities.isEmpty
+                ? Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Mvp3StateNotice(
+                      icon: Icons.map_outlined,
+                      message: 'Chưa có điểm dừng',
+                      actionLabel: 'Mở lịch trình',
+                      onAction: onOpenItinerary,
+                    ),
+                  )
+                : ListView.separated(
+                    itemCount: activities.length,
+                    separatorBuilder: (_, _) =>
+                        Divider(height: 1, color: m2.border),
+                    itemBuilder: (context, index) {
+                      final item = activities[index];
+                      final active = index == 0;
+                      final dotColor = m2.poiColorForCategory(item.category);
+                      return InkWell(
+                        onTap: onOpenItinerary,
+                        child: Container(
+                          color: active ? m2.primarySoft : m2.surface,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 12,
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                width: 24,
+                                height: 24,
+                                margin: const EdgeInsets.only(top: 2),
+                                decoration: BoxDecoration(
+                                  color: active ? m2.primary : m2.surface,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: m2.borderTactile,
+                                    width: 1.5,
+                                  ),
+                                ),
+                                alignment: Alignment.center,
+                                child: Text(
+                                  '${index + 1}',
+                                  style: Mvp2MapTokens.mono(
+                                    TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: active ? m2.primaryInk : m2.ink,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 11),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            item.title,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color: m2.ink,
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ),
+                                        if (item.estimatedCostVnd > 0)
+                                          Text(
+                                            moneyVnd(item.estimatedCostVnd),
+                                            style: Mvp2MapTokens.mono(
+                                              TextStyle(
+                                                color: m2.ink,
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Row(
+                                      children: [
+                                        Text(
+                                          _hhmm(item.startAt),
+                                          style: Mvp2MapTokens.mono(
+                                            TextStyle(
+                                              color: m2.inkSubtle,
+                                              fontSize: 11.5,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Container(
+                                          width: 7,
+                                          height: 7,
+                                          decoration: BoxDecoration(
+                                            color: dotColor,
+                                            shape: BoxShape.circle,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Flexible(
+                                          child: Text(
+                                            item.category,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color: m2.inkSubtle,
+                                              fontSize: 11.5,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
       ),
     );
   }
