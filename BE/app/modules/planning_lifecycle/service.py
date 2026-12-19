@@ -517,13 +517,18 @@ class PlanningLifecycleService:
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError('DAVEL_PLANNING_TIMEOUT_S must be finite and positive')
         executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="planner")
-        future = executor.submit(
-            legacy_itinerary,
-            # Internal: it keeps `paid_access`, which the public TripRequest ignores.
-            ItineraryIn(trip=InternalTripRequest(**trip_input)),
-            False,
-            interactive=(kind == "plan"),
-        )
+        def run_planner():
+            from BE.app.services import hint_phase1
+            # PaS v5 was validated on the plain API budget only; the app's fast
+            # plan budget and remaining-trip replans keep it off until measured.
+            with hint_phase1.disabled():
+                return legacy_itinerary(
+                    # Internal: it keeps `paid_access`, which the public TripRequest ignores.
+                    ItineraryIn(trip=InternalTripRequest(**trip_input)),
+                    False,
+                    interactive=(kind == "plan"),
+                )
+        future = executor.submit(run_planner)
         try:
             result = future.result(timeout=timeout)
         except FutureTimeout as exc:

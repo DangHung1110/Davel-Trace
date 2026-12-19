@@ -1,8 +1,6 @@
 {
   "schema": 2,
   "model_kind": "lgbm_binary",
-  "version": "pas_v3_lgbm_xentropy",
-  "training": "LightGBM xentropy on soft labels (near-optimal pool, seeds 0/101/202, within 1%) with context sample weights",
   "features": [
     "pos",
     "pos_frac",
@@ -93,13 +91,6 @@
     "day_index",
     "day_frac"
   ],
-  "categorical": [
-    "category",
-    "role",
-    "zone",
-    "price_tier",
-    "time_profile"
-  ],
   "vocab": {
     "category": [
       "attraction",
@@ -154,49 +145,38 @@
       "sun_anchored_view"
     ]
   },
-  "dataset_sha256": "050f2986e12fe93521584788654a8ee8d04f5b337a72a0b8406353bb360cc3d6",
-  "model_sha256": "a8022fd9f4a5dfeaaac50d3fced278cef916d28318adb25c05cc74558facf1b2",
-  "validation": {
-    "auc_hard": 0.9026,
-    "auc_soft_maj": 0.9119,
+  "training_objective": "v1 balanced labels; xentropy soft uniform with v3 context weights",
+  "model_sha256": "9019c9ad931a8e74b968aa6068a3e15373a1925611af4eace4dcaaf2c37ec205",
+  "val_metrics": {
+    "auc_hard": 0.9474450065713076,
+    "auc_soft_maj": 0.9505783529222357,
     "by_m": {
       "24": {
-        "hard_fn_le1": 84.76,
-        "hard_fn_le2": 95.0,
-        "maj_fn_le1": 86.13,
-        "maj_fn_le2": 95.42
+        "hard_fn_le1": 95.79493087557603,
+        "hard_fn_le2": 98.4447004608295,
+        "maj_fn_le1": 94.70046082949308,
+        "maj_fn_le2": 98.963133640553
       },
       "28": {
-        "hard_fn_le1": 73.81,
-        "hard_fn_le2": 88.39,
-        "maj_fn_le1": 74.35,
-        "maj_fn_le2": 88.15
+        "hard_fn_le1": 89.17050691244239,
+        "hard_fn_le2": 96.48617511520737,
+        "maj_fn_le1": 88.0184331797235,
+        "maj_fn_le2": 95.50691244239631
       },
       "30": {
-        "hard_fn_le1": 64.29,
-        "hard_fn_le2": 82.86,
-        "maj_fn_le1": 65.48,
-        "maj_fn_le2": 82.68
+        "hard_fn_le1": 83.06451612903226,
+        "hard_fn_le2": 93.37557603686636,
+        "maj_fn_le1": 81.5668202764977,
+        "maj_fn_le2": 91.99308755760369
       },
       "32": {
-        "hard_fn_le1": 51.96,
-        "hard_fn_le2": 74.4,
-        "maj_fn_le1": 52.8,
-        "maj_fn_le2": 73.87
+        "hard_fn_le1": 71.83179723502305,
+        "hard_fn_le2": 88.0184331797235,
+        "maj_fn_le1": 69.23963133640552,
+        "maj_fn_le2": 86.05990783410138
       }
     }
   },
-  "holdout_confirmation": {
-    "config": "E4/HYBRID/cap=40/workers=1/m=28/delta=1/det=2.0",
-    "reference": "det=5.0",
-    "j_ge_99_v3": "336/398 (84.42%)",
-    "j_ge_99_v2": "324/398 (81.41%)",
-    "discordant_v3_v2": "27/15",
-    "sign_test_p": 0.0884,
-    "paired_latency_ratio_v3_over_v2_median": 0.9933,
-    "paired_latency_ratio_ci90": [
-      0.9831,
-      1.0023
-    ]
-  }
+  "dry_run_only": false,
+  "dataset_sha256": "4a3dce681c68ad8bc7c5ac627b1713aa6fb77d59aa3f34114c1d9869e9deac40"
 }
