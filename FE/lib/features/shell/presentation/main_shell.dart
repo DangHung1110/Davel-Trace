@@ -5,11 +5,13 @@ import 'package:flutter/services.dart';
 
 import '../../../app_state.dart';
 import '../../../core/networking/api_client.dart';
+import '../../../shared/widgets/mvp3_components.dart';
 import '../../../theme/app_theme.dart';
 import '../../auth/auth.dart';
 import '../../expenses/expenses.dart';
 import '../../groups/groups.dart';
 import '../../itinerary/itinerary.dart';
+import '../../management/domain/models.dart';
 import '../../map/map.dart';
 
 class MainShell extends StatefulWidget {
@@ -78,6 +80,20 @@ class _MainShellState extends State<MainShell> {
   void _openItineraryFromMap() {
     _tripDetailRequest++;
     _select(0);
+  }
+
+  Future<void> _openQuickPlanning() async {
+    final state = widget.state;
+    if (state.activeTrip == null) {
+      final created = await TripsScreen.createTrip(context, state);
+      if (!mounted || created == null) return;
+    }
+    if (!mounted) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => PlanningScreen(state: state, groupApi: widget.api),
+      ),
+    );
   }
 
   Future<void> _openGroups({bool expenses = false}) async {
@@ -172,10 +188,11 @@ class _MainShellState extends State<MainShell> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.state,
-    builder: (context, _) => _buildShell(),
+    builder: (context, _) => _buildShell(context),
   );
 
-  Widget _buildShell() {
+  Widget _buildShell(BuildContext context) {
+    final t = context.mvp3;
     final state = widget.state;
     final savedPlan = state.savedPlanForSelectedDay;
     final stops = state.activitiesForSelectedDay
@@ -188,123 +205,849 @@ class _MainShellState extends State<MainShell> {
         )
         .where((stop) => stop.hasLocation)
         .toList();
-    return Scaffold(
-      backgroundColor: AppColors.canvas,
-      body: SafeArea(
-        child: Column(
-          children: [
-            if (state.isMutating) const LinearProgressIndicator(minHeight: 2),
-            if (state.syncStatus case final sync?
-                when sync.usingStaleCache ||
-                    sync.pendingCount > 0 ||
-                    sync.conflictCount > 0 ||
-                    sync.failedCount > 0)
-              OfflineSyncBanner(state: state),
-            if (state.errorMessage != null)
-              _StaleDataBanner(
-                message: state.errorMessage!,
-                onRetry: state.refresh,
+
+    final pages = IndexedStack(
+      index: _selectedIndex,
+      children: [
+        TripsScreen(
+          state: state,
+          onOpenGroups: widget.auth == null ? null : _openGroups,
+          groupTripIds: _groupTripIds,
+          onOpenMap: () => _select(1),
+          onOpenManualMap: () => _select(1, manualRoute: true),
+          detailRequest: _tripDetailRequest,
+          collectionRequest: _tripCollectionRequest,
+        ),
+        if (_visited.contains(1) && savedPlan != null && !_showManualRoute)
+          PlannedRouteMap(
+            key: ValueKey((savedPlan.versionId, state.selectedTripDate)),
+            plan: savedPlan.plan,
+            tripId: savedPlan.tripId,
+            repository: state.repository,
+            resolvePlace: (id) async =>
+                state.mapPlaces[id] ?? await state.repository.getPoiDetails(id),
+            title: state.activeTrip!.title,
+            isActive: _selectedIndex == 1,
+            onBack: _openItineraryFromMap,
+          )
+        else if (_visited.contains(1))
+          MapScreen(
+            isActive: _selectedIndex == 1,
+            stops: stops,
+            planRevision: state.itinerary?.version ?? 0,
+            tripTitle: state.activeTrip?.title,
+            routePreview: state.routePreview,
+            onOpenItinerary: _openItineraryFromMap,
+          )
+        else
+          const SizedBox.shrink(),
+        ExpensesScreen(
+          state: state,
+          onOpenGroupExpenses: widget.auth == null
+              ? null
+              : () => _openGroups(expenses: true),
+          onOpenTrips: () {
+            _tripCollectionRequest++;
+            _select(0);
+          },
+        ),
+        AccountScreen(state: state, controller: widget.auth),
+      ],
+    );
+
+    final statusBanners = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (state.isMutating) const LinearProgressIndicator(minHeight: 2),
+        if (state.syncStatus case final sync?
+            when sync.usingStaleCache ||
+                sync.pendingCount > 0 ||
+                sync.conflictCount > 0 ||
+                sync.failedCount > 0)
+          OfflineSyncBanner(state: state),
+        if (state.errorMessage != null)
+          _StaleDataBanner(
+            message: state.errorMessage!,
+            onRetry: state.refresh,
+          ),
+      ],
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxW = constraints.maxWidth;
+        final isDesktop = Mvp3Breakpoints.isDesktop(maxW);
+        final showThirdColumn = maxW >= 1160;
+
+        if (isDesktop) {
+          final isMap = _selectedIndex == 1;
+          final mainWidth = showThirdColumn
+              ? (isMap
+                    ? Mvp3Spacing.desktopMapSectionWidth
+                    : Mvp3Spacing.desktopSectionWidth)
+              : null;
+          return Scaffold(
+            backgroundColor: t.ground,
+            body: SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(Mvp3Spacing.desktopPadding),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _DesktopSidebar(
+                      selectedIndex: _selectedIndex,
+                      hasGroups: widget.auth != null,
+                      onSelect: (index) {
+                        HapticFeedback.selectionClick();
+                        if (index == 0) _tripCollectionRequest++;
+                        _select(index);
+                      },
+                      onOpenPlanning: _openQuickPlanning,
+                      onOpenGroups: _openGroups,
+                    ),
+                    const SizedBox(width: Mvp3Spacing.desktopGap),
+                    if (mainWidth != null)
+                      SizedBox(
+                        width: mainWidth,
+                        child: _DesktopPanel(
+                          child: Column(
+                            children: [
+                              statusBanners,
+                              Expanded(child: pages),
+                            ],
+                          ),
+                        ),
+                      )
+                    else
+                      Expanded(
+                        child: _DesktopPanel(
+                          child: Column(
+                            children: [
+                              statusBanners,
+                              Expanded(child: pages),
+                            ],
+                          ),
+                        ),
+                      ),
+                    if (showThirdColumn) ...[
+                      const SizedBox(width: Mvp3Spacing.desktopGap),
+                      Expanded(
+                        child: _DesktopPanel(
+                          child: _DesktopContextPane(
+                            selectedIndex: _selectedIndex,
+                            state: state,
+                            onOpenMap: () => _select(1),
+                            onOpenItinerary: _openItineraryFromMap,
+                            onOpenPlanning: _openQuickPlanning,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
               ),
-            Expanded(
-              child: IndexedStack(
-                index: _selectedIndex,
+            ),
+          );
+        }
+
+        // Phone / narrow viewport (< 960px): exact MVP 3 mobile chrome
+        final isMap = _selectedIndex == 1;
+        return Scaffold(
+          backgroundColor: t.paper,
+          body: SafeArea(
+            child: isMap
+                ? Stack(
+                    children: [
+                      Column(
+                        children: [
+                          statusBanners,
+                          Expanded(child: pages),
+                        ],
+                      ),
+                      Positioned(
+                        left: 14,
+                        right: 14,
+                        bottom: 14,
+                        child: _PhoneFloatingMapDock(
+                          selectedIndex: _selectedIndex,
+                          onSelect: (index) {
+                            HapticFeedback.selectionClick();
+                            if (index == 0) _tripCollectionRequest++;
+                            _select(index);
+                          },
+                          onCenterAction: _openQuickPlanning,
+                        ),
+                      ),
+                    ],
+                  )
+                : Column(
+                    children: [
+                      statusBanners,
+                      Expanded(child: pages),
+                      _PhoneBottomBar(
+                        selectedIndex: _selectedIndex,
+                        onSelect: (index) {
+                          HapticFeedback.selectionClick();
+                          if (index == 0) _tripCollectionRequest++;
+                          _select(index);
+                        },
+                        onCenterAction: _openQuickPlanning,
+                      ),
+                    ],
+                  ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _DesktopPanel extends StatelessWidget {
+  const _DesktopPanel({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.mvp3;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: t.paper,
+        borderRadius: BorderRadius.circular(Mvp3Radii.panel),
+        border: Border.all(color: t.line),
+        boxShadow: t.cardShadow,
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(Mvp3Radii.panel),
+        child: child,
+      ),
+    );
+  }
+}
+
+class _DesktopSidebar extends StatelessWidget {
+  const _DesktopSidebar({
+    required this.selectedIndex,
+    required this.hasGroups,
+    required this.onSelect,
+    required this.onOpenPlanning,
+    required this.onOpenGroups,
+  });
+
+  final int selectedIndex;
+  final bool hasGroups;
+  final ValueChanged<int> onSelect;
+  final VoidCallback onOpenPlanning;
+  final VoidCallback onOpenGroups;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.mvp3;
+    final themeCtrl = ThemeControllerScope.maybeOf(context);
+    return SizedBox(
+      width: Mvp3Spacing.desktopAsideWidth,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 0, 10, 36),
+              child: Row(
                 children: [
-                  TripsScreen(
-                    state: state,
-                    onOpenGroups: widget.auth == null ? null : _openGroups,
-                    groupTripIds: _groupTripIds,
-                    onOpenMap: () => _select(1),
-                    onOpenManualMap: () => _select(1, manualRoute: true),
-                    detailRequest: _tripDetailRequest,
-                    collectionRequest: _tripCollectionRequest,
+                  const Mvp3BrandMark(size: 36),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Davel Trace',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: t.ink,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.9,
+                      ),
+                    ),
                   ),
-                  if (_visited.contains(1) &&
-                      savedPlan != null &&
-                      !_showManualRoute)
-                    PlannedRouteMap(
-                      key: ValueKey((
-                        savedPlan.versionId,
-                        state.selectedTripDate,
-                      )),
-                      plan: savedPlan.plan,
-                      tripId: savedPlan.tripId,
-                      repository: state.repository,
-                      resolvePlace: (id) async =>
-                          state.mapPlaces[id] ??
-                          await state.repository.getPoiDetails(id),
-                      title: state.activeTrip!.title,
-                      isActive: _selectedIndex == 1,
-                      onBack: _openItineraryFromMap,
-                    )
-                  else if (_visited.contains(1))
-                    MapScreen(
-                      isActive: _selectedIndex == 1,
-                      stops: stops,
-                      planRevision: state.itinerary?.version ?? 0,
-                      tripTitle: state.activeTrip?.title,
-                      routePreview: state.routePreview,
-                      onOpenItinerary: _openItineraryFromMap,
-                    )
-                  else
-                    const SizedBox.shrink(),
-                  ExpensesScreen(
-                    state: state,
-                    onOpenGroupExpenses: widget.auth == null
-                        ? null
-                        : () => _openGroups(expenses: true),
-                    onOpenTrips: () {
-                      _tripCollectionRequest++;
-                      _select(0);
-                    },
-                  ),
-                  AccountScreen(state: state, controller: widget.auth),
                 ],
               ),
             ),
-            DecoratedBox(
-              decoration: const BoxDecoration(
-                color: AppColors.surface,
-                border: Border(top: BorderSide(color: AppColors.outline)),
+            _SidebarNavItem(
+              key: const Key('map-tab'),
+              icon: Icons.map_outlined,
+              selectedIcon: Icons.map_rounded,
+              label: 'Bản đồ',
+              selected: selectedIndex == 1,
+              onTap: () => onSelect(1),
+            ),
+            _SidebarNavItem(
+              key: const Key('itinerary-tab'),
+              icon: Icons.calendar_today_outlined,
+              selectedIcon: Icons.calendar_today_rounded,
+              label: 'Lịch trình',
+              selected: selectedIndex == 0,
+              onTap: () => onSelect(0),
+            ),
+            _SidebarNavItem(
+              key: const Key('quick-plan-tab'),
+              icon: Icons.auto_awesome_outlined,
+              selectedIcon: Icons.auto_awesome_rounded,
+              label: 'Lập lịch',
+              selected: false,
+              onTap: onOpenPlanning,
+            ),
+            _SidebarNavItem(
+              key: const Key('expenses-tab'),
+              icon: Icons.account_balance_wallet_outlined,
+              selectedIcon: Icons.account_balance_wallet_rounded,
+              label: 'Chi tiêu',
+              selected: selectedIndex == 2,
+              onTap: () => onSelect(2),
+            ),
+            if (hasGroups)
+              _SidebarNavItem(
+                key: const Key('groups-tab'),
+                icon: Icons.groups_outlined,
+                selectedIcon: Icons.groups_rounded,
+                label: 'Nhóm',
+                selected: false,
+                onTap: onOpenGroups,
               ),
-              child: NavigationBar(
-                selectedIndex: _selectedIndex,
-                onDestinationSelected: (index) {
-                  HapticFeedback.selectionClick();
-                  if (index == 0) _tripCollectionRequest++;
-                  _select(index);
-                },
-                destinations: const [
-                  NavigationDestination(
-                    key: Key('itinerary-tab'),
-                    icon: Icon(Icons.explore_outlined, size: 22),
-                    selectedIcon: Icon(Icons.explore_rounded, size: 22),
-                    label: 'Chuyến đi',
-                  ),
-                  NavigationDestination(
-                    key: Key('map-tab'),
-                    icon: Icon(Icons.map_outlined, size: 22),
-                    selectedIcon: Icon(Icons.map_rounded, size: 22),
-                    label: 'Bản đồ',
-                  ),
-                  NavigationDestination(
-                    key: Key('expenses-tab'),
-                    icon: Icon(Icons.account_balance_wallet_outlined, size: 22),
-                    selectedIcon: Icon(
-                      Icons.account_balance_wallet_rounded,
-                      size: 22,
+            _SidebarNavItem(
+              key: const Key('profile-tab'),
+              icon: Icons.person_outline_rounded,
+              selectedIcon: Icons.person_rounded,
+              label: 'Hồ sơ',
+              selected: selectedIndex == 3,
+              onTap: () => onSelect(3),
+            ),
+            const Spacer(),
+            if (themeCtrl != null)
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: t.paper,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: t.line),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _ThemeChip(
+                        key: const Key('theme-light-button'),
+                        label: 'Cát sáng',
+                        icon: Icons.light_mode_rounded,
+                        selected: !t.isDark,
+                        onTap: () => themeCtrl.setMode(ThemeMode.light),
+                      ),
                     ),
-                    label: 'Chi tiêu',
-                  ),
-                  NavigationDestination(
-                    key: Key('profile-tab'),
-                    icon: Icon(Icons.person_outline_rounded, size: 22),
-                    selectedIcon: Icon(Icons.person_rounded, size: 22),
-                    label: 'Tài khoản',
-                  ),
-                ],
+                    Expanded(
+                      child: _ThemeChip(
+                        key: const Key('theme-dark-button'),
+                        label: 'Xanh vịnh',
+                        icon: Icons.dark_mode_rounded,
+                        selected: t.isDark,
+                        onTap: () => themeCtrl.setMode(ThemeMode.dark),
+                      ),
+                    ),
+                  ],
+                ),
               ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ThemeChip extends StatelessWidget {
+  const _ThemeChip({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.mvp3;
+    return Material(
+      color: selected ? t.soft : Colors.transparent,
+      borderRadius: BorderRadius.circular(10),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 14, color: selected ? t.accent : t.muted),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: selected ? t.accent : t.muted,
+                    fontSize: 11.5,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SidebarNavItem extends StatelessWidget {
+  const _SidebarNavItem({
+    super.key,
+    required this.icon,
+    required this.selectedIcon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final IconData selectedIcon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.mvp3;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Material(
+        color: selected ? t.soft : Colors.transparent,
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            child: Row(
+              children: [
+                Icon(
+                  selected ? selectedIcon : icon,
+                  size: 20,
+                  color: selected ? t.accent : t.muted,
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: selected ? t.accent : t.ink,
+                      fontSize: 15.5,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Contextual right-hand panel on Desktop (`article` in FE_preview/board.css).
+class _DesktopContextPane extends StatelessWidget {
+  const _DesktopContextPane({
+    required this.selectedIndex,
+    required this.state,
+    required this.onOpenMap,
+    required this.onOpenItinerary,
+    required this.onOpenPlanning,
+  });
+
+  final int selectedIndex;
+  final AppState state;
+  final VoidCallback onOpenMap;
+  final VoidCallback onOpenItinerary;
+  final VoidCallback onOpenPlanning;
+
+  String _formatDateRange(Trip trip) {
+    final s = trip.startDate;
+    final e = trip.endDate;
+    final days = (e.difference(s).inDays + 1).clamp(1, 365);
+    final nights = (days - 1).clamp(0, 364);
+    return '${s.day} – ${e.day} thg ${e.month}, ${e.year} · $days ngày $nights đêm';
+  }
+
+  String _hhmm(DateTime dt) =>
+      '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.mvp3;
+    final trip = state.activeTrip;
+    final activities = state.activitiesForSelectedDay;
+
+    return ColoredBox(
+      color: t.paper,
+      child: ListView(
+        padding: const EdgeInsets.all(24),
+        children: [
+          if (trip != null) ...[
+            Mvp3TripCoverCard(
+              title: trip.title,
+              subtitle: _formatDateRange(trip),
+              height: Mvp3Spacing.tripCoverDesktopHeight,
+              onTap: onOpenItinerary,
+            ),
+            const SizedBox(height: 16),
+          ],
+          if (selectedIndex == 2 && trip != null) ...[
+            Mvp3SectionHeading(
+              title: 'Ngân sách chuyến đi',
+              trailingText: '${trip.travelers} người',
+            ),
+            Mvp3ListRow(
+              icon: Icons.calendar_today_outlined,
+              title:
+                  '${trip.startDate.day} – ${trip.endDate.day} tháng ${trip.endDate.month}',
+              subtitle:
+                  '${(trip.endDate.difference(trip.startDate).inDays + 1).clamp(1, 365)} ngày · ${trip.dayStart.substring(0, 5)} – ${trip.dayEnd.substring(0, 5)}',
+              toneIndex: 0,
+            ),
+            Mvp3ListRow(
+              icon: Icons.groups_outlined,
+              title: '${trip.travelers} người lớn',
+              subtitle: 'Phương tiện: ${trip.transport}',
+              toneIndex: 2,
+            ),
+            Mvp3ListRow(
+              icon: Icons.account_balance_wallet_outlined,
+              title: trip.budgetVnd > 0
+                  ? moneyVnd(trip.budgetVnd)
+                  : 'Chưa đặt hạn mức',
+              subtitle: 'Ngân sách dự kiến',
+              toneIndex: 1,
+              showDivider: false,
+            ),
+          ] else ...[
+            Mvp3SectionHeading(
+              title: selectedIndex == 1
+                  ? 'Lịch trình hôm nay'
+                  : 'Điểm dừng trong ngày',
+              trailingText: '${activities.length} điểm dừng',
+            ),
+            if (activities.isEmpty)
+              Mvp3StateNotice(
+                icon: Icons.explore_outlined,
+                message: 'Chưa có điểm dừng cho ngày này',
+                detail:
+                    'Tạo lịch trình AI hoặc thêm điểm dừng để xem tuyến đường trên bản đồ.',
+                actionLabel: 'Lập lịch AI',
+                onAction: onOpenPlanning,
+              )
+            else
+              for (var i = 0; i < activities.length; i++)
+                Mvp3StopRow(
+                  index: i + 1,
+                  timeText: _hhmm(activities[i].startAt),
+                  title: activities[i].title,
+                  subtitle: [
+                    activities[i].category,
+                    if (activities[i].endAt
+                            .difference(activities[i].startAt)
+                            .inMinutes >
+                        0)
+                      '${activities[i].endAt.difference(activities[i].startAt).inMinutes} phút',
+                  ].where((s) => s.isNotEmpty).join(' · '),
+                  active: i == 0,
+                  showConnector: i < activities.length - 1,
+                  onTap: onOpenMap,
+                ),
+            const SizedBox(height: 16),
+            Mvp3ActionButton(
+              label: selectedIndex == 1 ? 'Mở chi tiết lịch trình' : 'Xem trên bản đồ 3D',
+              icon: Icons.arrow_forward_rounded,
+              outline: true,
+              onPressed: selectedIndex == 1 ? onOpenItinerary : onOpenMap,
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Phone standard 5-item bottom bar matching MVP 3 `footer` (non-map pages).
+class _PhoneBottomBar extends StatelessWidget {
+  const _PhoneBottomBar({
+    required this.selectedIndex,
+    required this.onSelect,
+    required this.onCenterAction,
+  });
+
+  final int selectedIndex;
+  final ValueChanged<int> onSelect;
+  final VoidCallback onCenterAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.mvp3;
+    return Container(
+      height: Mvp3Spacing.standardNavHeight,
+      decoration: BoxDecoration(
+        color: t.paper,
+        border: Border(top: BorderSide(color: t.line)),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceAround,
+        children: [
+          _PhoneNavTab(
+            key: const Key('map-tab'),
+            icon: Icons.map_outlined,
+            selectedIcon: Icons.map_rounded,
+            label: 'Bản đồ',
+            selected: selectedIndex == 1,
+            onTap: () => onSelect(1),
+          ),
+          _PhoneNavTab(
+            key: const Key('itinerary-tab'),
+            icon: Icons.calendar_today_outlined,
+            selectedIcon: Icons.calendar_today_rounded,
+            label: 'Lịch trình',
+            selected: selectedIndex == 0,
+            onTap: () => onSelect(0),
+          ),
+          Tooltip(
+            message: 'Lập lịch AI',
+            child: Material(
+              key: const Key('quick-plan-tab'),
+              color: t.accent,
+              shape: const CircleBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: onCenterAction,
+                child: SizedBox(
+                  width: 50,
+                  height: 50,
+                  child: Icon(Icons.add_rounded, size: 26, color: t.onAccent),
+                ),
+              ),
+            ),
+          ),
+          _PhoneNavTab(
+            key: const Key('expenses-tab'),
+            icon: Icons.account_balance_wallet_outlined,
+            selectedIcon: Icons.account_balance_wallet_rounded,
+            label: 'Chi tiêu',
+            selected: selectedIndex == 2,
+            onTap: () => onSelect(2),
+          ),
+          _PhoneNavTab(
+            key: const Key('profile-tab'),
+            icon: Icons.person_outline_rounded,
+            selectedIcon: Icons.person_rounded,
+            label: 'Hồ sơ',
+            selected: selectedIndex == 3,
+            onTap: () => onSelect(3),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PhoneNavTab extends StatelessWidget {
+  const _PhoneNavTab({
+    super.key,
+    required this.icon,
+    required this.selectedIcon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final IconData selectedIcon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.mvp3;
+    final color = selected ? t.accent : t.muted;
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(selected ? selectedIcon : icon, size: 22, color: color),
+              const SizedBox(height: 3),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 10.5,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Phone floating Forest Tactile 5-item dock on Map screen (`.page-0 footer`).
+class _PhoneFloatingMapDock extends StatelessWidget {
+  const _PhoneFloatingMapDock({
+    required this.selectedIndex,
+    required this.onSelect,
+    required this.onCenterAction,
+  });
+
+  final int selectedIndex;
+  final ValueChanged<int> onSelect;
+  final VoidCallback onCenterAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.mvp3;
+    return SizedBox(
+      height: 64,
+      child: Stack(
+        alignment: Alignment.bottomCenter,
+        clipBehavior: Clip.none,
+        children: [
+          Container(
+            height: Mvp3Spacing.mapDockHeight,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: t.forestSurface,
+              borderRadius: BorderRadius.circular(Mvp3Radii.full),
+              border: Border.all(color: t.forestStroke, width: 1.5),
+              boxShadow: t.dockShadow,
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                _DockIcon(
+                  key: const Key('map-tab'),
+                  icon: Icons.map_rounded,
+                  tooltip: 'Bản đồ',
+                  active: selectedIndex == 1,
+                  onTap: () => onSelect(1),
+                ),
+                _DockIcon(
+                  key: const Key('itinerary-tab'),
+                  icon: Icons.calendar_today_rounded,
+                  tooltip: 'Lịch trình',
+                  active: selectedIndex == 0,
+                  onTap: () => onSelect(0),
+                ),
+                const SizedBox(width: 56),
+                _DockIcon(
+                  key: const Key('expenses-tab'),
+                  icon: Icons.account_balance_wallet_outlined,
+                  tooltip: 'Chi tiêu',
+                  active: selectedIndex == 2,
+                  onTap: () => onSelect(2),
+                ),
+                _DockIcon(
+                  key: const Key('profile-tab'),
+                  icon: Icons.person_outline_rounded,
+                  tooltip: 'Hồ sơ',
+                  active: selectedIndex == 3,
+                  onTap: () => onSelect(3),
+                ),
+              ],
+            ),
+          ),
+          Positioned(
+            bottom: 12,
+            child: Tooltip(
+              message: 'Lập lịch AI',
+              child: GestureDetector(
+                key: const Key('quick-plan-tab'),
+                onTap: onCenterAction,
+                child: Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    color: t.forest,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: t.forestStroke, width: 2),
+                    boxShadow: t.forestTactileShadow,
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    Icons.auto_awesome_rounded,
+                    size: 22,
+                    color: t.onForest,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DockIcon extends StatelessWidget {
+  const _DockIcon({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.active,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.mvp3;
+    return Tooltip(
+      message: tooltip,
+      child: InkResponse(
+        onTap: onTap,
+        radius: 22,
+        child: SizedBox(
+          width: 42,
+          height: 42,
+          child: Icon(
+            icon,
+            size: 20,
+            color: active ? t.forest : t.forestMuted,
+          ),
         ),
       ),
     );
@@ -318,6 +1061,7 @@ class OfflineSyncBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.mvp3;
     final sync = state.syncStatus!;
     final hasConflict = sync.conflictCount > 0 || sync.failedCount > 0;
     final title = hasConflict
@@ -327,7 +1071,7 @@ class OfflineSyncBanner extends StatelessWidget {
         : 'Đang xem bản lưu trên thiết bị';
     return Material(
       key: const Key('offline-sync-banner'),
-      color: hasConflict ? const Color(0xFFFFE4E6) : AppColors.surfaceLow,
+      color: hasConflict ? t.errorSoft : t.ground,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 7, 8, 7),
         child: Row(
@@ -336,7 +1080,7 @@ class OfflineSyncBanner extends StatelessWidget {
               hasConflict
                   ? Icons.sync_problem_rounded
                   : Icons.cloud_off_outlined,
-              color: hasConflict ? Colors.red.shade700 : AppColors.primary,
+              color: hasConflict ? t.error : t.accent,
               size: 18,
             ),
             const SizedBox(width: 8),
@@ -363,7 +1107,7 @@ class OfflineSyncBanner extends StatelessWidget {
                               ),
                               FilledButton(
                                 style: FilledButton.styleFrom(
-                                  backgroundColor: AppColors.error,
+                                  backgroundColor: t.error,
                                   foregroundColor: Colors.white,
                                 ),
                                 onPressed: () => Navigator.pop(context, true),
@@ -400,38 +1144,41 @@ class _StaleDataBanner extends StatelessWidget {
   final VoidCallback onRetry;
 
   @override
-  Widget build(BuildContext context) => Material(
-    key: const Key('stale-data-error-banner'),
-    color: const Color(0xFFFFF7ED),
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
-      child: Row(
-        children: [
-          const Icon(
-            Icons.cloud_off_outlined,
-            color: AppColors.warning,
-            size: 18,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              '$message Dữ liệu gần nhất vẫn được giữ.',
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: AppColors.ink,
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
+  Widget build(BuildContext context) {
+    final t = context.mvp3;
+    return Material(
+      key: const Key('stale-data-error-banner'),
+      color: t.toneAt(3).background,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+        child: Row(
+          children: [
+            Icon(
+              Icons.cloud_off_outlined,
+              color: t.toneAt(3).foreground,
+              size: 18,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '$message Dữ liệu gần nhất vẫn được giữ.',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: t.ink,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
-          ),
-          TextButton(
-            key: const Key('retry-stale-data-button'),
-            onPressed: onRetry,
-            child: const Text('Thử lại'),
-          ),
-        ],
+            TextButton(
+              key: const Key('retry-stale-data-button'),
+              onPressed: onRetry,
+              child: const Text('Thử lại'),
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

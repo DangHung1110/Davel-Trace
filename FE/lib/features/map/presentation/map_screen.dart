@@ -341,12 +341,14 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
             ),
           ),
           Positioned(
-            left: 8,
-            right: 8,
-            bottom: 8,
+            left: 14,
+            right: 14,
+            bottom: Mvp3Breakpoints.isDesktop(MediaQuery.sizeOf(context).width)
+                ? 16
+                : 86,
             child: PointerInterceptor(
               child: _ActiveTripCard(
-                maxHeight: constraints.maxHeight * .4,
+                maxHeight: constraints.maxHeight * .36,
                 nextStop: nextStop,
                 stopCount: widget.stops.length,
                 isPlaying: _isPlaying,
@@ -365,66 +367,63 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _tripHeader() => PointerInterceptor(
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        color: AppColors.surface.withValues(alpha: 0.97),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.outline),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x1F0F172A),
-            blurRadius: 16,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(16),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          key: const Key('open-map-replan-button'),
-          onTap: widget.onOpenItinerary,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-            child: Row(
-              children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: AppColors.sand,
-                    borderRadius: BorderRadius.circular(11),
-                  ),
-                  alignment: Alignment.center,
-                  child: const Icon(
-                    Icons.arrow_back_rounded,
-                    color: AppColors.primary,
-                    size: 18,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    widget.tripTitle ?? 'Chọn chuyến đi để xem lịch trình',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: AppColors.ink,
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.1,
+  Widget _tripHeader() {
+    final t = context.mvp3;
+    return PointerInterceptor(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: t.forestSurface,
+          borderRadius: BorderRadius.circular(Mvp3Radii.full),
+          border: Border.all(color: t.forestStroke, width: 1.5),
+          boxShadow: t.forestTactileShadow,
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(Mvp3Radii.full),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: const Key('open-map-replan-button'),
+            onTap: widget.onOpenItinerary,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: Row(
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: t.forestSoft,
+                      shape: BoxShape.circle,
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      Icons.arrow_back_rounded,
+                      color: t.forestText,
+                      size: 18,
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      widget.tripTitle ?? 'Chọn chuyến đi để xem lịch trình',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: t.ink,
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.1,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 
   Widget _mapControls(BuildContext context, double width) {
     final status = Column(
@@ -572,6 +571,7 @@ class _ActiveTripCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.mvp3;
     final details = [
       if (nextStop?.time.trim().isNotEmpty ?? false) nextStop!.time,
       if ((nextStop?.durationMinutes ?? 0) > 0)
@@ -579,35 +579,18 @@ class _ActiveTripCard extends StatelessWidget {
     ].join(' · ');
     return Container(
       constraints: BoxConstraints(maxHeight: maxHeight),
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.outline),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x240F172A),
-            blurRadius: 22,
-            offset: Offset(0, 8),
-          ),
-        ],
+        color: t.forestSurface,
+        borderRadius: BorderRadius.circular(Mvp3Radii.md),
+        border: Border.all(color: t.forestStroke, width: 1.5),
+        boxShadow: t.forestTactileShadow,
       ),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: 10),
-                decoration: BoxDecoration(
-                  color: AppColors.outlineStrong,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
-            ),
             if (stopCount == 0) ...[
               Text(
                 isDraft
@@ -637,15 +620,17 @@ class _ActiveTripCard extends StatelessWidget {
               Row(
                 children: [
                   Container(
-                    width: 44,
-                    height: 44,
+                    width: 46,
+                    height: 46,
                     decoration: BoxDecoration(
-                      color: AppColors.sand,
-                      borderRadius: BorderRadius.circular(13),
+                      color: t.forest,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: t.forestStroke, width: 1.5),
+                      boxShadow: t.forestTactileShadow,
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.place_rounded,
-                      color: AppColors.primary,
+                      color: t.onForest,
                       size: 22,
                     ),
                   ),
@@ -656,16 +641,20 @@ class _ActiveTripCard extends StatelessWidget {
                       children: [
                         Text(
                           '$stopCount điểm dừng · Điểm đầu tiên',
-                          style: Theme.of(context).textTheme.bodySmall,
+                          style: TextStyle(
+                            color: t.forestText,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                         const SizedBox(height: 1),
                         Text(
                           nextStop?.title ?? 'Chưa có điểm dừng trên bản đồ',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: AppColors.ink,
-                            fontSize: 15.5,
+                          style: TextStyle(
+                            color: t.ink,
+                            fontSize: 16,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -673,8 +662,9 @@ class _ActiveTripCard extends StatelessWidget {
                           Text(
                             details,
                             style: AppTheme.numeric(
-                              Theme.of(context).textTheme.bodySmall?.copyWith(
-                                color: AppColors.primary,
+                              TextStyle(
+                                color: t.forestMuted,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
@@ -685,9 +675,9 @@ class _ActiveTripCard extends StatelessWidget {
                   IconButton(
                     tooltip: isDraft ? 'Quay lại phương án' : 'Xem chuyến đi',
                     onPressed: onOpenPoi,
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.chevron_right_rounded,
-                      color: AppColors.subtle,
+                      color: t.forestMuted,
                     ),
                   ),
                 ],
@@ -700,23 +690,29 @@ class _ActiveTripCard extends StatelessWidget {
                   children: [
                     FilledButton.icon(
                       key: const Key('play-car-button'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: t.forest,
+                        foregroundColor: t.onForest,
+                        minimumSize: const Size(0, 40),
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                      ),
                       onPressed: onPlay,
                       icon: Icon(
                         isPlaying
                             ? Icons.directions_car_filled_rounded
                             : Icons.play_arrow_rounded,
-                        size: 19,
+                        size: 18,
                       ),
                       label: Text(
-                        isPlaying ? 'Đang mô phỏng' : 'Mô phỏng tuyến',
+                        isPlaying ? 'Đang phát' : 'Phát thứ tự điểm',
                       ),
                     ),
                     if (isPlaying)
                       IconButton.filledTonal(
                         tooltip: 'Tạm dừng',
                         style: IconButton.styleFrom(
-                          backgroundColor: AppColors.surfaceLow,
-                          foregroundColor: AppColors.primaryDark,
+                          backgroundColor: t.forestSoft,
+                          foregroundColor: t.forestText,
                         ),
                         onPressed: onPause,
                         icon: const Icon(Icons.pause_rounded),
@@ -724,8 +720,8 @@ class _ActiveTripCard extends StatelessWidget {
                     IconButton.filledTonal(
                       tooltip: 'Đặt lại mô phỏng',
                       style: IconButton.styleFrom(
-                        backgroundColor: AppColors.surfaceLow,
-                        foregroundColor: AppColors.primaryDark,
+                        backgroundColor: t.forestSoft,
+                        foregroundColor: t.forestText,
                       ),
                       onPressed: onReset,
                       icon: const Icon(Icons.restart_alt_rounded),
@@ -746,40 +742,37 @@ class _MapPill extends StatelessWidget {
   final IconData icon;
   final String label;
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-    decoration: BoxDecoration(
-      color: AppColors.surface.withValues(alpha: 0.96),
-      borderRadius: BorderRadius.circular(999),
-      border: Border.all(color: AppColors.outline),
-      boxShadow: const [
-        BoxShadow(
-          color: Color(0x1C0F172A),
-          blurRadius: 10,
-          offset: Offset(0, 3),
-        ),
-      ],
-    ),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, color: AppColors.primary, size: 15),
-        const SizedBox(width: 6),
-        Flexible(
-          child: Text(
-            label,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: AppColors.ink,
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
+  Widget build(BuildContext context) {
+    final t = context.mvp3;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(
+        color: t.forestSurface,
+        borderRadius: BorderRadius.circular(Mvp3Radii.full),
+        border: Border.all(color: t.forestStroke, width: 1.5),
+        boxShadow: t.forestTactileShadow,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: t.forestText, size: 15),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: t.ink,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }
 
 class _RoundMapButton extends StatelessWidget {
@@ -793,18 +786,20 @@ class _RoundMapButton extends StatelessWidget {
   final String tooltip;
   final VoidCallback? onPressed;
   @override
-  Widget build(BuildContext context) => IconButton.filled(
-    tooltip: tooltip,
-    onPressed: onPressed,
-    style: IconButton.styleFrom(
-      backgroundColor: AppColors.surface,
-      disabledBackgroundColor: AppColors.surface.withValues(alpha: 0.9),
-      foregroundColor: AppColors.primary,
-      disabledForegroundColor: AppColors.subtle,
-      side: const BorderSide(color: AppColors.outline),
-      shadowColor: const Color(0x240F172A),
-      elevation: 3,
-    ),
-    icon: Icon(icon, size: 19),
-  );
+  Widget build(BuildContext context) {
+    final t = context.mvp3;
+    return IconButton.filled(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      style: IconButton.styleFrom(
+        backgroundColor: t.forestSurface,
+        disabledBackgroundColor: t.forestSurface.withValues(alpha: 0.9),
+        foregroundColor: t.forestText,
+        disabledForegroundColor: t.forestMuted,
+        side: BorderSide(color: t.forestStroke, width: 1.5),
+        elevation: 2,
+      ),
+      icon: Icon(icon, size: 19),
+    );
+  }
 }
