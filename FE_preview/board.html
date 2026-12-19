@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Davel Trace · Design Board</title>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="./board.css">
+</head>
+<body>
+  <header>
+    <div class="bar">
+      <strong class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="13" fill="currentColor"/><path d="m8 29 9-19q2-4 5 0l10 19-12-6z" fill="#fff"/><path d="m20 23 2-13 10 19z" fill="#95dcc6"/></svg>Davel Trace</strong>
+      <nav id="views" aria-label="Chế độ xem"></nav>
+      <div id="theme" class="switch"></div>
+    </div>
+    <div class="bar tools">
+      <div id="filters"></div>
+      <div id="devices" class="switch"></div>
+      <div id="zoom"></div>
+    </div>
+  </header>
+  <main></main>
+  <dialog aria-label="Xem chi tiết thiết kế">
+    <div class="bar"><strong id="name"></strong><div id="review"></div></div>
+    <div id="stage"></div>
+    <div id="notes">
+      <input id="note" aria-label="Góp ý cho màn hình này" placeholder="Góp ý cho màn này…">
+      <button data-key="copy">Sao chép</button>
+    </div>
+  </dialog>
+  <script src="./board.js"></script>
+</body>
+</html>

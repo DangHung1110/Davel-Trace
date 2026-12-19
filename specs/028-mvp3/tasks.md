@@ -1,0 +1,9 @@
+# Implementation
+
+- T1 Map styles, catalog selection and live camera.
+- T2 Artboards and independent mobile layouts.
+- T3 Component kit and review tools.
+- T4 Verify projection, responsive layout, both legacy boards and byte ranges.
+
+- T5 Add artwork for POIs and render map lighting by time and weather.
+- T6 Check theme pairing, label collisions, keyboard and marker projection.

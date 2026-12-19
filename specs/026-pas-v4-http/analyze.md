@@ -1,0 +1,3 @@
+# Pre-implementation analysis
+
+No blocking ambiguity: task specifies model, budget, replan, default-off and evaluation requirements. POST /v1/itinerary already defaults to the three profiles and needs no Postgres. A loaded model alone is insufficient for budget reduction: actual nontrivial region/scoring must succeed. Context must be established inside profile threads; lifecycle replan suppression must be captured before those threads. Quality/latency criteria and GPS synthetic provenance will be frozen before evaluation. Converge requires full tests, parity and complete measured report; paused/failed evaluations must be reported without invented results.
