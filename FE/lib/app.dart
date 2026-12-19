@@ -54,6 +54,18 @@ class _DavelTraceAppState extends State<DavelTraceApp> {
     return ThemeMode.light;
   }
 
+  bool get _demoPreviewRequested =>
+      Uri.base.queryParameters['demo'] == '1';
+
+  int _resolveInitialTab() {
+    return switch (Uri.base.queryParameters['tab']?.toLowerCase()) {
+      'map' => 1,
+      'expenses' || 'spending' => 2,
+      'account' || 'profile' => 3,
+      _ => 0,
+    };
+  }
+
   @override
   void initState() {
     super.initState();
@@ -68,7 +80,8 @@ class _DavelTraceAppState extends State<DavelTraceApp> {
     }
     _state = AppState(widget.repository ?? DemoManagementRepository());
     _state.initialize();
-    if (widget.repository == null || widget.authController != null) {
+    if (!_demoPreviewRequested &&
+        (widget.repository == null || widget.authController != null)) {
       if (widget.authController != null) {
         _auth = widget.authController;
       } else {
@@ -152,7 +165,13 @@ class _DavelTraceAppState extends State<DavelTraceApp> {
         darkTheme: AppTheme.dark,
         themeMode: _themeController.mode,
         home: _auth == null
-            ? _Root(state: _state)
+            ? _Root(
+                state: _state,
+                initialTab: _demoPreviewRequested ? _resolveInitialTab() : 0,
+                initialTripDetail:
+                    _demoPreviewRequested &&
+                    Uri.base.queryParameters['detail'] == '1',
+              )
             : AuthGate(
                 controller: _auth!,
                 authenticatedChild: _liveState == null
@@ -166,14 +185,28 @@ class _DavelTraceAppState extends State<DavelTraceApp> {
 }
 
 class _Root extends StatelessWidget {
-  const _Root({required this.state, this.auth, this.api});
+  const _Root({
+    required this.state,
+    this.auth,
+    this.api,
+    this.initialTab = 0,
+    this.initialTripDetail = false,
+  });
   final AppState state;
   final AuthController? auth;
   final ApiClient? api;
+  final int initialTab;
+  final bool initialTripDetail;
 
   @override
   Widget build(BuildContext context) {
-    final content = MainShell(state: state, auth: auth, api: api);
+    final content = MainShell(
+      state: state,
+      auth: auth,
+      api: api,
+      initialTab: initialTab,
+      initialTripDetail: initialTripDetail,
+    );
     return AsyncStateView(
       loading: state.isLoading,
       error: state.profiles.isEmpty && auth?.status != AuthStatus.authenticated

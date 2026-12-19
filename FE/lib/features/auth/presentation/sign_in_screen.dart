@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../shared/widgets/field_cover.dart';
+import '../../../shared/widgets/mvp3_components.dart';
 import '../../../shared/widgets/surface_card.dart';
 import '../../../theme/app_theme.dart';
 import '../application/auth_controller.dart';
@@ -47,27 +48,22 @@ class _SignInScreenState extends State<SignInScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final m2 = context.mvp2Map;
     final t = context.mvp3;
     final text = Theme.of(context).textTheme;
-    return Scaffold(
-      backgroundColor: t.ground,
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 440),
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
-              children: [
-                const FieldCover(
-                  compact: true,
-                  title: 'Davel Trace',
-                  description: 'Lập lịch và khám phá Đà Nẵng.',
-                ),
-                const SizedBox(height: 18),
-                SurfaceCard(
-                  elevated: true,
-                  radius: Mvp3Radii.panel,
-                  padding: const EdgeInsets.fromLTRB(20, 22, 20, 16),
+    final formColumn = ListView(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+      children: [
+        const FieldCover(
+          compact: true,
+          title: 'Davel Trace',
+          description: 'Lập lịch và khám phá Đà Nẵng.',
+        ),
+        const SizedBox(height: 18),
+        SurfaceCard(
+          elevated: true,
+          radius: Mvp3Radii.panel,
+          padding: const EdgeInsets.fromLTRB(20, 22, 20, 16),
                   child: AutofillGroup(
                     child: Form(
                       key: _form,
@@ -215,8 +211,98 @@ class _SignInScreenState extends State<SignInScreen> {
                   ),
                 ),
               ],
-            ),
-          ),
+            );
+
+    return Scaffold(
+      backgroundColor: m2.bg,
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            if (!Mvp3Breakpoints.isDesktop(constraints.maxWidth)) {
+              return Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 440),
+                  child: formColumn,
+                ),
+              );
+            }
+            return Padding(
+              padding: const EdgeInsets.all(Mvp3Spacing.desktopPadding),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1120),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(
+                        width: 440,
+                        child: SurfaceCard(
+                          elevated: true,
+                          radius: Mvp3Radii.panel,
+                          padding: EdgeInsets.zero,
+                          child: formColumn,
+                        ),
+                      ),
+                      const SizedBox(width: Mvp3Spacing.desktopGap),
+                      Expanded(
+                        child: SurfaceCard(
+                          elevated: true,
+                          radius: Mvp3Radii.panel,
+                          padding: const EdgeInsets.all(24),
+                          child: ListView(
+                            children: const [
+                              Mvp3TripCoverCard(
+                                title: 'Đà Nẵng',
+                                subtitle: 'Lịch trình mẫu · 3 ngày 2 đêm',
+                                height: 180,
+                              ),
+                              SizedBox(height: 12),
+                              Mvp3SectionHeading(
+                                title: 'Gợi ý trong ngày',
+                                trailingText: '5 điểm dừng',
+                              ),
+                              Mvp3StopRow(
+                                index: 1,
+                                timeText: '07:30',
+                                title: 'Chợ Hàn',
+                                subtitle: 'Ăn sáng · 40 phút',
+                                active: true,
+                              ),
+                              Mvp3StopRow(
+                                index: 2,
+                                timeText: '08:20',
+                                title: 'Nhà thờ Chính tòa',
+                                subtitle: 'Tham quan · 25 phút',
+                              ),
+                              Mvp3StopRow(
+                                index: 3,
+                                timeText: '09:00',
+                                title: 'Bảo tàng Chăm',
+                                subtitle: 'Tham quan · 1 giờ',
+                              ),
+                              Mvp3StopRow(
+                                index: 4,
+                                timeText: '10:15',
+                                title: 'Cầu Rồng',
+                                subtitle: 'Chụp ảnh · 15 phút',
+                              ),
+                              Mvp3StopRow(
+                                index: 5,
+                                timeText: '10:45',
+                                title: 'Biển Mỹ Khê',
+                                subtitle: 'Tắm biển · 1 giờ',
+                                showConnector: false,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
         ),
       ),
     );

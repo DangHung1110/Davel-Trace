@@ -24,19 +24,15 @@ class SurfaceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = context.mvp3;
-    final bg = color ?? t.paper;
-    final isPaper = bg == t.paper || color == null;
+    final m2 = context.mvp2Map;
+    final bg = color ?? m2.surface;
     final resolvedBorder =
-        borderColor ?? (isPaper && !elevated ? t.line : Colors.transparent);
+        borderColor ?? (elevated ? m2.borderTactile : m2.border);
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(radius),
       side: resolvedBorder == Colors.transparent
           ? BorderSide.none
-          : BorderSide(
-              color: resolvedBorder,
-              width: borderColor != null && borderColor != t.line ? 1.5 : 1,
-            ),
+          : BorderSide(color: resolvedBorder, width: 1.5),
     );
     final inner = Padding(padding: padding, child: child);
     final material = Material(
@@ -55,7 +51,7 @@ class SurfaceCard extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(radius),
-        boxShadow: t.cardShadow,
+        boxShadow: m2.tactileShadow,
       ),
       child: material,
     );

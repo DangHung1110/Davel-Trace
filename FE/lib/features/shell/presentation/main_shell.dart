@@ -15,20 +15,29 @@ import '../../management/domain/models.dart';
 import '../../map/map.dart';
 
 class MainShell extends StatefulWidget {
-  const MainShell({super.key, required this.state, this.auth, this.api});
+  const MainShell({
+    super.key,
+    required this.state,
+    this.auth,
+    this.api,
+    this.initialTab = 0,
+    this.initialTripDetail = false,
+  });
   final AppState state;
   final AuthController? auth;
   final ApiClient? api;
+  final int initialTab;
+  final bool initialTripDetail;
 
   @override
   State<MainShell> createState() => _MainShellState();
 }
 
 class _MainShellState extends State<MainShell> {
-  int _selectedIndex = 0;
-  int _tripDetailRequest = 0;
+  late int _selectedIndex = widget.initialTab;
+  late int _tripDetailRequest = widget.initialTripDetail ? 1 : 0;
   int _tripCollectionRequest = 0;
-  final Set<int> _visited = {0};
+  late final Set<int> _visited = {0, widget.initialTab};
   bool _showManualRoute = false;
   Set<String> _groupTripIds = const {};
 
@@ -36,6 +45,11 @@ class _MainShellState extends State<MainShell> {
   void initState() {
     super.initState();
     unawaited(_loadGroupTripIds());
+    if (widget.initialTab == 1) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.state.loadRoutePreview();
+      });
+    }
   }
 
   @override
@@ -429,16 +443,16 @@ class _DesktopPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = context.mvp3;
+    final m2 = context.mvp2Map;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: t.paper,
+        color: m2.surface,
         borderRadius: BorderRadius.circular(Mvp3Radii.panel),
-        border: Border.all(color: t.line),
-        boxShadow: t.cardShadow,
+        border: Border.all(color: m2.borderTactile, width: 1.5),
+        boxShadow: m2.tactileShadow,
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(Mvp3Radii.panel),
+        borderRadius: BorderRadius.circular(Mvp3Radii.panel - 1.5),
         child: child,
       ),
     );
@@ -1168,17 +1182,26 @@ class _PhoneBottomBar extends StatelessWidget {
           ),
           Tooltip(
             message: 'Lập lịch AI',
-            child: Material(
+            child: GestureDetector(
               key: const Key('quick-plan-tab'),
-              color: t.accent,
-              shape: const CircleBorder(),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: onCenterAction,
-                child: SizedBox(
-                  width: 50,
-                  height: 50,
-                  child: Icon(Icons.add_rounded, size: 26, color: t.onAccent),
+              onTap: onCenterAction,
+              child: Container(
+                width: 50,
+                height: 50,
+                decoration: BoxDecoration(
+                  color: context.mvp2Map.primary,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: context.mvp2Map.borderTactile,
+                    width: 2,
+                  ),
+                  boxShadow: context.mvp2Map.tactileShadow,
+                ),
+                alignment: Alignment.center,
+                child: Icon(
+                  Icons.auto_awesome_rounded,
+                  size: 22,
+                  color: context.mvp2Map.primaryInk,
                 ),
               ),
             ),

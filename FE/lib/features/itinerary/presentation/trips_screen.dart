@@ -57,7 +57,7 @@ class TripsScreen extends StatefulWidget {
 }
 
 class _TripsScreenState extends State<TripsScreen> {
-  bool _detail = false;
+  late bool _detail = widget.detailRequest > 0;
 
   @override
   void didUpdateWidget(covariant TripsScreen oldWidget) {

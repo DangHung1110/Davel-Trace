@@ -764,7 +764,6 @@ class _Mvp2PillGroup extends StatelessWidget {
 
 class _Mvp2PillAction extends StatelessWidget {
   const _Mvp2PillAction({
-    super.key,
     required this.tooltip,
     required this.onTap,
     required this.child,
