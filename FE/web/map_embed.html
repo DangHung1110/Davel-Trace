@@ -467,7 +467,7 @@
       }
 
       function setTilt(tilt3d) {
-        if (!map || !mapReady) return;
+        if (!map) return;
         map.easeTo({ pitch: tilt3d ? 58 : 0, duration: 500 });
       }
 
@@ -688,7 +688,12 @@
       function resetRoute() {
         cancelAnimationFrame(animationId);
         animationProgress = 0;
-        if (routeCoordinates.length) createCar(routeCoordinates[0]);
+        if (routeCoordinates.length) {
+          createCar(routeCoordinates[0]);
+          fitRoute(routeCoordinates);
+        } else if (stopMarkers.length) {
+          fitRoute(stopMarkers.map((m) => [m.getLngLat().lng, m.getLngLat().lat]));
+        }
       }
 
       function setUserLocation(latitude, longitude, { follow = false, recenter = false } = {}) {
@@ -798,9 +803,9 @@
           } else if (message?.type === "setTilt") {
             setTilt(message.tilt3d !== false);
           } else if (message?.type === "zoomIn") {
-            if (map && mapReady) map.zoomIn();
+            if (map) map.zoomIn({ duration: 280 });
           } else if (message?.type === "zoomOut") {
-            if (map && mapReady) map.zoomOut();
+            if (map) map.zoomOut({ duration: 280 });
           }
         } catch (error) {
           console.error("Invalid Flutter map message", error);
@@ -837,6 +842,7 @@
             bearing: -24,
             antialias: true,
             maxPitch: 80,
+            attributionControl: false,
             renderWorldCopies: false,
             maxBounds: [
               [107.75, 15.8],
@@ -851,11 +857,6 @@
             }
           });
 
-          map.addControl(
-            new maplibregl.NavigationControl({ visualizePitch: true }),
-            "bottom-right",
-          );
-          map.addControl(new maplibregl.FullscreenControl(), "bottom-right");
           map.on("dragstart", releaseUserCamera);
           map.on("zoomstart", releaseUserCamera);
 

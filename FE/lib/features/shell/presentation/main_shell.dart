@@ -938,7 +938,7 @@ class _PhoneNavTab extends StatelessWidget {
   }
 }
 
-/// Phone floating Forest Tactile 5-item dock on Map screen (`.page-0 footer`).
+/// Phone floating MVP 3 5-item dock on Map screen (matches Image 3 bottom bar).
 class _PhoneFloatingMapDock extends StatelessWidget {
   const _PhoneFloatingMapDock({
     required this.selectedIndex,
@@ -961,11 +961,11 @@ class _PhoneFloatingMapDock extends StatelessWidget {
         children: [
           Container(
             height: Mvp3Spacing.mapDockHeight,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
             decoration: BoxDecoration(
-              color: t.forestSurface,
+              color: t.paper.withValues(alpha: 0.96),
               borderRadius: BorderRadius.circular(Mvp3Radii.full),
-              border: Border.all(color: t.forestStroke, width: 1.5),
+              border: Border.all(color: t.line),
               boxShadow: t.dockShadow,
             ),
             child: Row(
@@ -1004,26 +1004,22 @@ class _PhoneFloatingMapDock extends StatelessWidget {
             ),
           ),
           Positioned(
-            bottom: 12,
+            bottom: 8,
             child: Tooltip(
               message: 'Lập lịch AI',
-              child: GestureDetector(
+              child: Material(
                 key: const Key('quick-plan-tab'),
-                onTap: onCenterAction,
-                child: Container(
-                  width: 52,
-                  height: 52,
-                  decoration: BoxDecoration(
-                    color: t.forest,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: t.forestStroke, width: 2),
-                    boxShadow: t.forestTactileShadow,
-                  ),
-                  alignment: Alignment.center,
-                  child: Icon(
-                    Icons.auto_awesome_rounded,
-                    size: 22,
-                    color: t.onForest,
+                color: t.accent,
+                shape: const CircleBorder(),
+                elevation: 4,
+                shadowColor: t.accent.withValues(alpha: 0.35),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: onCenterAction,
+                  child: SizedBox(
+                    width: 52,
+                    height: 52,
+                    child: Icon(Icons.add_rounded, size: 26, color: t.onAccent),
                   ),
                 ),
               ),
@@ -1054,16 +1050,20 @@ class _DockIcon extends StatelessWidget {
     final t = context.mvp3;
     return Tooltip(
       message: tooltip,
-      child: InkResponse(
-        onTap: onTap,
-        radius: 22,
-        child: SizedBox(
-          width: 42,
-          height: 42,
-          child: Icon(
-            icon,
-            size: 20,
-            color: active ? t.forest : t.forestMuted,
+      child: Material(
+        color: active ? t.soft : Colors.transparent,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            width: 40,
+            height: 40,
+            child: Icon(
+              icon,
+              size: 20,
+              color: active ? t.accent : t.muted,
+            ),
           ),
         ),
       ),
