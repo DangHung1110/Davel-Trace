@@ -3,24 +3,31 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'app_state.dart';
+import 'core/networking/api_client.dart';
+import 'core/offline/secure_offline_persistence.dart';
+import 'features/auth/application/auth_controller.dart';
+import 'features/auth/data/http_auth_repository.dart';
+import 'features/auth/presentation/auth_gate.dart';
 import 'features/management/data/demo_management_repository.dart';
 import 'features/management/data/management_repository.dart';
 import 'features/management/data/offline_management_repository.dart';
-import 'features/auth/application/auth_controller.dart';
-import 'features/auth/presentation/auth_gate.dart';
-import 'features/auth/data/http_auth_repository.dart';
 import 'features/planning/data/planning_repository.dart';
-import 'core/networking/api_client.dart';
-import 'core/offline/secure_offline_persistence.dart';
 import 'features/shell/presentation/main_shell.dart';
 import 'shared/widgets/async_state_view.dart';
-import 'shared/widgets/mobile_frame.dart';
 import 'theme/app_theme.dart';
 
 class DavelTraceApp extends StatefulWidget {
-  const DavelTraceApp({super.key, this.repository, this.authController});
+  const DavelTraceApp({
+    super.key,
+    this.repository,
+    this.authController,
+    this.themeController,
+    this.initialThemeMode,
+  });
   final ManagementRepository? repository;
   final AuthController? authController;
+  final ThemeController? themeController;
+  final ThemeMode? initialThemeMode;
 
   @override
   State<DavelTraceApp> createState() => _DavelTraceAppState();
@@ -28,6 +35,8 @@ class DavelTraceApp extends StatefulWidget {
 
 class _DavelTraceAppState extends State<DavelTraceApp> {
   late final AppState _state;
+  late final ThemeController _themeController;
+  late final bool _ownsThemeController;
   AppState? _liveState;
   bool _liveStarted = false;
   AuthController? _auth;
@@ -37,9 +46,26 @@ class _DavelTraceAppState extends State<DavelTraceApp> {
   final _navigatorKey = GlobalKey<NavigatorState>();
   AuthStatus? _previousAuthStatus;
 
+  ThemeMode _resolveInitialThemeMode() {
+    if (widget.initialThemeMode != null) return widget.initialThemeMode!;
+    final themeParam = Uri.base.queryParameters['theme']?.toLowerCase();
+    final toneParam = Uri.base.queryParameters['tone']?.toLowerCase();
+    if (themeParam == 'dark' || toneParam == 'b') return ThemeMode.dark;
+    return ThemeMode.light;
+  }
+
   @override
   void initState() {
     super.initState();
+    _ownsThemeController = widget.themeController == null;
+    _themeController =
+        widget.themeController ??
+        ThemeController(initialMode: _resolveInitialThemeMode());
+    if (widget.initialThemeMode == null &&
+        !Uri.base.queryParameters.containsKey('theme') &&
+        !Uri.base.queryParameters.containsKey('tone')) {
+      unawaited(_themeController.load());
+    }
     _state = AppState(widget.repository ?? DemoManagementRepository());
     _state.initialize();
     if (widget.repository == null || widget.authController != null) {
@@ -109,27 +135,32 @@ class _DavelTraceAppState extends State<DavelTraceApp> {
     _liveState?.dispose();
     _auth?.removeListener(_syncAuthenticatedState);
     _auth?.dispose();
+    if (_ownsThemeController) _themeController.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: Listenable.merge([_state, ?_liveState]),
-    builder: (context, _) => MaterialApp(
-      title: 'Davel Trace',
-      navigatorKey: _navigatorKey,
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.light,
-      builder: (context, child) => MobileFrame(child: child!),
-      home: _auth == null
-          ? _Root(state: _state)
-          : AuthGate(
-              controller: _auth!,
-              authenticatedChild: _liveState == null
-                  ? _Root(state: _state, auth: _auth)
-                  : _Root(state: _liveState!, auth: _auth, api: _liveApi),
-              child: _Root(state: _state, auth: _auth),
-            ),
+  Widget build(BuildContext context) => ThemeControllerScope(
+    controller: _themeController,
+    child: AnimatedBuilder(
+      animation: Listenable.merge([_state, _themeController, ?_liveState]),
+      builder: (context, _) => MaterialApp(
+        title: 'Davel Trace',
+        navigatorKey: _navigatorKey,
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light,
+        darkTheme: AppTheme.dark,
+        themeMode: _themeController.mode,
+        home: _auth == null
+            ? _Root(state: _state)
+            : AuthGate(
+                controller: _auth!,
+                authenticatedChild: _liveState == null
+                    ? _Root(state: _state, auth: _auth)
+                    : _Root(state: _liveState!, auth: _auth, api: _liveApi),
+                child: _Root(state: _state, auth: _auth),
+              ),
+      ),
     ),
   );
 }

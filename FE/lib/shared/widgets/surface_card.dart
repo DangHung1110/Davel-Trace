@@ -7,8 +7,8 @@ class SurfaceCard extends StatelessWidget {
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(16),
-    this.color = AppColors.surface,
-    this.radius = 16,
+    this.color,
+    this.radius = Mvp3Radii.lg,
     this.borderColor,
     this.onTap,
     this.elevated = false,
@@ -16,7 +16,7 @@ class SurfaceCard extends StatelessWidget {
 
   final Widget child;
   final EdgeInsetsGeometry padding;
-  final Color color;
+  final Color? color;
   final double radius;
   final Color? borderColor;
   final VoidCallback? onTap;
@@ -24,24 +24,23 @@ class SurfaceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isWhite = color == AppColors.surface;
+    final t = context.mvp3;
+    final bg = color ?? t.paper;
+    final isPaper = bg == t.paper || color == null;
     final resolvedBorder =
-        borderColor ??
-        (isWhite && !elevated ? AppColors.outline : Colors.transparent);
+        borderColor ?? (isPaper && !elevated ? t.line : Colors.transparent);
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(radius),
       side: resolvedBorder == Colors.transparent
           ? BorderSide.none
           : BorderSide(
               color: resolvedBorder,
-              width: borderColor != null && borderColor != AppColors.outline
-                  ? 1.5
-                  : 1,
+              width: borderColor != null && borderColor != t.line ? 1.5 : 1,
             ),
     );
     final inner = Padding(padding: padding, child: child);
     final material = Material(
-      color: color,
+      color: bg,
       shape: shape,
       clipBehavior: Clip.antiAlias,
       child: onTap == null
@@ -56,26 +55,20 @@ class SurfaceCard extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(radius),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x0B0F172A),
-            blurRadius: 12,
-            offset: Offset(0, 3),
-          ),
-        ],
+        boxShadow: t.cardShadow,
       ),
       child: material,
     );
   }
 }
 
-/// Deep coastal ocean summary card used for financial and trip hero overviews.
+/// Emerald-bay hero summary card matching MVP 3 tone A / tone B.
 class HeroBannerCard extends StatelessWidget {
   const HeroBannerCard({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.all(18),
-    this.radius = 20,
+    this.padding = const EdgeInsets.all(20),
+    this.radius = Mvp3Radii.budget,
   });
 
   final Widget child;
@@ -84,56 +77,22 @@ class HeroBannerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.mvp3;
+    final start = t.isDark ? Mvp3Primitives.softDark : Mvp3Primitives.inkLight;
+    final end = t.isDark ? Mvp3Primitives.paperDark : Mvp3Primitives.accentLight;
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(radius),
-        gradient: const LinearGradient(
+        gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [AppColors.primaryDark, AppColors.primary],
+          colors: [start, end],
         ),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x1C0C4A6E),
-            blurRadius: 16,
-            offset: Offset(0, 6),
-          ),
-        ],
+        border: t.isDark ? Border.all(color: t.line) : null,
+        boxShadow: t.cardShadow,
       ),
       clipBehavior: Clip.antiAlias,
-      child: Stack(
-        children: [
-          Positioned(
-            right: -28,
-            top: -36,
-            child: IgnorePointer(
-              child: Container(
-                width: 140,
-                height: 140,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.white.withValues(alpha: 0.08),
-                ),
-              ),
-            ),
-          ),
-          Positioned(
-            left: -24,
-            bottom: -44,
-            child: IgnorePointer(
-              child: Container(
-                width: 112,
-                height: 112,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.white.withValues(alpha: 0.05),
-                ),
-              ),
-            ),
-          ),
-          Padding(padding: padding, child: child),
-        ],
-      ),
+      child: Padding(padding: padding, child: child),
     );
   }
 }
@@ -183,28 +142,31 @@ class StatusPill extends StatelessWidget {
     super.key,
     required this.label,
     this.icon,
-    this.background = AppColors.surfaceLow,
-    this.foreground = AppColors.ink,
+    this.background,
+    this.foreground,
   });
 
   final String label;
   final IconData? icon;
-  final Color background;
-  final Color foreground;
+  final Color? background;
+  final Color? foreground;
 
   @override
   Widget build(BuildContext context) {
+    final t = context.mvp3;
+    final bg = background ?? t.soft;
+    final fg = foreground ?? t.accent;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
       decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(999),
+        color: bg,
+        borderRadius: BorderRadius.circular(Mvp3Radii.full),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
-            Icon(icon, size: 13.5, color: foreground),
+            Icon(icon, size: 13.5, color: fg),
             const SizedBox(width: 5),
           ],
           Flexible(
@@ -213,7 +175,7 @@ class StatusPill extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: foreground,
+                color: fg,
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
                 height: 1.2,
@@ -226,41 +188,44 @@ class StatusPill extends StatelessWidget {
   }
 }
 
-/// Rounded icon container used across grouped list rows and cards.
+/// Circular icon badge matching `.tone` in FE_preview/mvp3/ui.css.
 class IconBadge extends StatelessWidget {
   const IconBadge({
     super.key,
     required this.icon,
-    this.background = AppColors.sand,
-    this.foreground = AppColors.primary,
-    this.size = 40,
-    this.iconSize = 20,
-    this.radius = 12,
+    this.background,
+    this.foreground,
+    this.size = 42,
+    this.iconSize = 19,
+    this.radius = 999,
   });
 
   final IconData icon;
-  final Color background;
-  final Color foreground;
+  final Color? background;
+  final Color? foreground;
   final double size;
   final double iconSize;
   final double radius;
 
   @override
   Widget build(BuildContext context) {
+    final t = context.mvp3;
+    final bg = background ?? t.soft;
+    final fg = foreground ?? t.accent;
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: background,
+        color: bg,
         borderRadius: BorderRadius.circular(radius),
       ),
       alignment: Alignment.center,
-      child: Icon(icon, size: iconSize, color: foreground),
+      child: Icon(icon, size: iconSize, color: fg),
     );
   }
 }
 
-/// Grouped inset container (iOS HIG / Airbnb settings aesthetic) wrapping rows.
+/// Grouped container wrapping rows with MVP 3 hairline dividers.
 class GroupedSettingsCard extends StatelessWidget {
   const GroupedSettingsCard({super.key, required this.children});
 
@@ -268,13 +233,12 @@ class GroupedSettingsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.mvp3;
     final spaced = <Widget>[];
     for (var i = 0; i < children.length; i++) {
       spaced.add(children[i]);
       if (i < children.length - 1) {
-        spaced.add(
-          const Divider(height: 1, indent: 68, color: AppColors.outline),
-        );
+        spaced.add(Divider(height: 1, indent: 68, color: t.line));
       }
     }
     return SurfaceCard(
@@ -292,8 +256,8 @@ class GroupedActionRow extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.onTap,
-    this.iconBackground = AppColors.surfaceLow,
-    this.iconColor = AppColors.primary,
+    this.iconBackground,
+    this.iconColor,
     this.trailing,
     this.showChevron = true,
   });
@@ -302,30 +266,31 @@ class GroupedActionRow extends StatelessWidget {
   final String title;
   final String? subtitle;
   final VoidCallback? onTap;
-  final Color iconBackground;
-  final Color iconColor;
+  final Color? iconBackground;
+  final Color? iconColor;
   final Widget? trailing;
   final bool showChevron;
 
   @override
   Widget build(BuildContext context) {
+    final t = context.mvp3;
     final text = Theme.of(context).textTheme;
     return InkWell(
       onTap: onTap,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 60),
+        constraints: const BoxConstraints(minHeight: Mvp3Spacing.rowMinHeight),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           child: Row(
             children: [
               IconBadge(
                 icon: icon,
-                background: iconBackground,
-                foreground: iconColor,
-                size: 40,
-                iconSize: 20,
+                background: iconBackground ?? t.soft,
+                foreground: iconColor ?? t.accent,
+                size: 42,
+                iconSize: 19,
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -334,15 +299,15 @@ class GroupedActionRow extends StatelessWidget {
                     Text(
                       title,
                       style: text.titleSmall?.copyWith(
-                        fontSize: 15,
-                        color: AppColors.ink,
+                        fontSize: 15.5,
+                        color: t.ink,
                       ),
                     ),
                     if (subtitle != null && subtitle!.isNotEmpty) ...[
                       const SizedBox(height: 2),
                       Text(
                         subtitle!,
-                        style: text.bodySmall?.copyWith(color: AppColors.muted),
+                        style: text.bodySmall?.copyWith(color: t.muted),
                       ),
                     ],
                   ],
@@ -351,11 +316,7 @@ class GroupedActionRow extends StatelessWidget {
               if (trailing != null) ...[const SizedBox(width: 8), trailing!],
               if (showChevron) ...[
                 const SizedBox(width: 6),
-                const Icon(
-                  Icons.chevron_right_rounded,
-                  size: 20,
-                  color: AppColors.subtle,
-                ),
+                Icon(Icons.chevron_right_rounded, size: 20, color: t.muted),
               ],
             ],
           ),
@@ -365,7 +326,7 @@ class GroupedActionRow extends StatelessWidget {
   }
 }
 
-/// Crisp avatar circle showing user initials with a calm coastal tint.
+/// Crisp avatar circle showing user initials with MVP 3 tone palettes (.t0..t3).
 class AvatarInitials extends StatelessWidget {
   const AvatarInitials({
     super.key,
@@ -379,14 +340,6 @@ class AvatarInitials extends StatelessWidget {
   final double size;
   final Color? background;
   final Color? foreground;
-
-  static const _palettes = [
-    (Color(0xFFE0F2FE), Color(0xFF0369A1)),
-    (Color(0xFFCCFBF1), Color(0xFF0F766E)),
-    (Color(0xFFFFEDD5), Color(0xFFC2410C)),
-    (Color(0xFFEDE9FE), Color(0xFF6D28D9)),
-    (Color(0xFFD1FAE5), Color(0xFF047857)),
-  ];
 
   String _initials(String raw) {
     final trimmed = raw.trim();
@@ -406,20 +359,21 @@ class AvatarInitials extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.mvp3;
     final hash = label.codeUnits.fold<int>(0, (acc, c) => acc + c);
-    final (autoBg, autoFg) = _palettes[hash % _palettes.length];
+    final tone = t.toneAt(hash);
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: background ?? autoBg,
+        color: background ?? tone.background,
         shape: BoxShape.circle,
       ),
       alignment: Alignment.center,
       child: Text(
         _initials(label),
         style: TextStyle(
-          color: foreground ?? autoFg,
+          color: foreground ?? tone.foreground,
           fontSize: size * 0.36,
           fontWeight: FontWeight.w700,
           letterSpacing: -0.2,
@@ -434,7 +388,7 @@ class StickyBottomBar extends StatelessWidget {
   const StickyBottomBar({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.fromLTRB(16, 10, 16, 12),
+    this.padding = const EdgeInsets.fromLTRB(20, 10, 20, 14),
   });
 
   final Widget child;
@@ -442,17 +396,11 @@ class StickyBottomBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.mvp3;
     return Container(
-      decoration: const BoxDecoration(
-        color: AppColors.surface,
-        border: Border(top: BorderSide(color: AppColors.outline)),
-        boxShadow: [
-          BoxShadow(
-            color: Color(0x0A0F172A),
-            blurRadius: 12,
-            offset: Offset(0, -3),
-          ),
-        ],
+      decoration: BoxDecoration(
+        color: t.paper,
+        border: Border(top: BorderSide(color: t.line)),
       ),
       child: SafeArea(
         top: false,
