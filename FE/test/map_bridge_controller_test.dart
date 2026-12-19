@@ -78,4 +78,34 @@ void main() {
     expect(sent[sent.length - 2]['stops'], isEmpty);
     expect(sent.last['type'], 'clearUserLocation');
   });
+
+  test('atmosphere and tilt deduplicate and flush on ready', () {
+    final sent = <Map<String, dynamic>>[];
+    final bridge = MapBridgeController(sent.add);
+    bridge.updateAtmosphere(tone: 'dusk', rain: true);
+    bridge.updateTilt(false);
+    expect(sent, isEmpty);
+
+    bridge.markReady();
+    expect(
+      sent.where((m) => m['type'] == 'setAtmosphere').single,
+      {'type': 'setAtmosphere', 'tone': 'dusk', 'rain': true},
+    );
+    expect(
+      sent.where((m) => m['type'] == 'setTilt').single,
+      {'type': 'setTilt', 'tilt3d': false},
+    );
+
+    // Identical updates are ignored.
+    bridge.updateAtmosphere(tone: 'dusk', rain: true);
+    bridge.updateTilt(false);
+    expect(sent.where((m) => m['type'] == 'setAtmosphere'), hasLength(1));
+    expect(sent.where((m) => m['type'] == 'setTilt'), hasLength(1));
+
+    // Changed updates are forwarded immediately.
+    bridge.updateAtmosphere(tone: 'b', rain: false);
+    bridge.updateTilt(true);
+    expect(sent.where((m) => m['type'] == 'setAtmosphere'), hasLength(2));
+    expect(sent.where((m) => m['type'] == 'setTilt'), hasLength(2));
+  });
 }

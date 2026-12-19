@@ -30,6 +30,9 @@ class MapCanvas extends StatefulWidget {
     this.onMapError,
     this.onMapReady,
     this.onCoverageChanged,
+    this.mapTone = 'a',
+    this.rain = false,
+    this.tilt3d = true,
   });
 
   final List<MapStop> stops;
@@ -45,6 +48,9 @@ class MapCanvas extends StatefulWidget {
   final VoidCallback? onUserPan, onMapReady;
   final ValueChanged<String>? onMapError;
   final ValueChanged<bool>? onCoverageChanged;
+  final String mapTone;
+  final bool rain;
+  final bool tilt3d;
 
   @override
   State<MapCanvas> createState() => _MapCanvasState();
@@ -62,6 +68,8 @@ class _MapCanvasState extends State<MapCanvas> {
     path: 'map_embed.html',
     queryParameters: {
       'api': ApiConfig.baseUrl,
+      'tone': widget.mapTone,
+      'rain': widget.rain ? '1' : '0',
       if (retry > 0) 'retry': '$retry',
     },
   ).toString();
@@ -95,6 +103,8 @@ class _MapCanvasState extends State<MapCanvas> {
         web.window.location.origin.toJS,
       );
     });
+    _bridge.updateAtmosphere(tone: widget.mapTone, rain: widget.rain);
+    _bridge.updateTilt(widget.tilt3d);
     _bridge.updateTrip(widget.stops, widget.routeRevision, widget.routePreview);
     _bridge.updateLocation(
       widget.userLocation,
@@ -143,6 +153,8 @@ class _MapCanvasState extends State<MapCanvas> {
       _iframe.src = _frameUrl(widget.reloadRequest);
       _watchLoading();
     }
+    _bridge.updateAtmosphere(tone: widget.mapTone, rain: widget.rain);
+    _bridge.updateTilt(widget.tilt3d);
     _bridge.updateTrip(widget.stops, widget.routeRevision, widget.routePreview);
     if (widget.playRequest != oldWidget.playRequest) {
       _bridge.command('playRoute');

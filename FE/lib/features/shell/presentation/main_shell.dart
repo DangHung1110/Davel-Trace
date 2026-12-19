@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:pointer_interceptor/pointer_interceptor.dart';
 
 import '../../../app_state.dart';
 import '../../../core/networking/api_client.dart';
@@ -418,14 +419,16 @@ class _MainShellState extends State<MainShell> {
                     left: 14,
                     right: 14,
                     bottom: 14,
-                    child: _PhoneFloatingMapDock(
-                      selectedIndex: _selectedIndex,
-                      onSelect: (index) {
-                        HapticFeedback.selectionClick();
-                        if (index == 0) _tripCollectionRequest++;
-                        _select(index);
-                      },
-                      onCenterAction: _openQuickPlanning,
+                    child: PointerInterceptor(
+                      child: _PhoneFloatingMapDock(
+                        selectedIndex: _selectedIndex,
+                        onSelect: (index) {
+                          HapticFeedback.selectionClick();
+                          if (index == 0) _tripCollectionRequest++;
+                          _select(index);
+                        },
+                        onCenterAction: _openQuickPlanning,
+                      ),
                     ),
                   ),
               ],

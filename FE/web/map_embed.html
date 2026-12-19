@@ -14,14 +14,11 @@
       crossorigin="anonymous"
     ></script>
     <script src="https://unpkg.com/pmtiles@4.5.0/dist/pmtiles.js"></script>
-    <script
-      src="https://unpkg.com/@protomaps/basemaps@5/dist/basemaps.js"
-      crossorigin="anonymous"
-    ></script>
     <style>
       html,
       body,
-      #map {
+      #map,
+      #shower {
         width: 100%;
         height: 100%;
         margin: 0;
@@ -29,8 +26,39 @@
       }
 
       body {
-        background: #dce8ef;
+        background: #edece6;
         font-family: Inter, system-ui, sans-serif;
+      }
+
+      #shower {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        z-index: 1;
+      }
+
+      .rain #shower {
+        background: #24557926;
+      }
+
+      .rain #shower::after {
+        content: "";
+        position: absolute;
+        inset: -200px;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='180'%3E%3Cpath d='M27 15l-3 9m88 10-5 15m26 48-4 12M55 62l-5 15M82 150l-3 9M9 120l-4 12' fill='none' stroke='white' stroke-width='1.2' opacity='.56'/%3E%3C/svg%3E");
+        animation: fall 0.52s linear infinite;
+      }
+
+      @keyframes fall {
+        to {
+          transform: translate(-60px, 180px);
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .rain #shower::after {
+          animation: none;
+        }
       }
 
       #status {
@@ -133,6 +161,7 @@
   </head>
   <body>
     <div id="map"></div>
+    <div id="shower" aria-hidden="true"></div>
     <div id="status">Đang mở bản đồ Đà Nẵng…</div>
 
     <script>
@@ -153,6 +182,295 @@
       let followUserLocation = false;
       const animationDuration = 26000;
 
+      const PALETTES = {
+        // land, water, parks, small roads, main roads, roofs, text, text halo
+        a: ["#edece6", "#b9deef", "#b6ddbc", "#fffefa", "#b8c7dc", "#f7f3ea", "#475669", "#fffef9"],
+        noon: ["#efeee2", "#80d4e9", "#96d4a3", "#ffffff", "#bac7ce", "#fff9e6", "#384a5c", "#ffffff"],
+        dusk: ["#dfb7a1", "#839fbc", "#8caa89", "#f1d4b7", "#aa8382", "#ffe1c2", "#523d49", "#ffebce"],
+        b: ["#19323c", "#0c2737", "#234b45", "#304f59", "#587882", "#466974", "#d1ebef", "#122e37"],
+      };
+      const POI_KINDS = ["museum", "park", "cafe", "hotel", "restaurant", "hospital", "parking"];
+      const POI_SYMBOLS = {
+        cafe: ["#955026", "M4 8h13v5q0 5-5 5H9q-5 0-5-5z M17 9h2q5 3-2 6 M3 21h16 M8 3v2m5-2v2"],
+        restaurant: ["#ce5d0c", "M5 3v6q3 4 6 0V3M8 3v18M18 21V3q-5 3-4 11h4"],
+        hotel: ["#4058bc", "M3 20V5M3 16h18v4-7q0-3-3-3h-6v6M3 13h9M9 9a2 2 0 1 1-4 0 2 2 0 1 1 4 0"],
+        hospital: ["#da344b", "M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z"],
+        parking: ["#1563ce", "M8 20V4h5a5 5 0 0 1 0 10H8"],
+        park: ["#208751", "M12 2 5 11h3l-5 6h18l-5-6h3zM12 17v5"],
+        museum: ["#b42269", "M2 9 12 3l10 6ZM5 12v6m5-6v6m4-6v6m5-6v6M3 21h18"],
+      };
+
+      const initialQuery = new URLSearchParams(window.location.search);
+      let currentTone = Object.prototype.hasOwnProperty.call(PALETTES, initialQuery.get("tone"))
+        ? initialQuery.get("tone")
+        : initialQuery.get("theme") === "dark"
+          ? "b"
+          : "a";
+      let currentRain = initialQuery.get("rain") === "1";
+
+      function buildSprite(kind) {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 64;
+        const ctx = canvas.getContext("2d");
+        ctx.scale(2, 2);
+        ctx.beginPath();
+        if (kind === "lamp") {
+          const light = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+          for (const [r, c] of [
+            [0, "#fffbd4"],
+            [0.09, "#ffe995"],
+            [0.19, "#ffc050b0"],
+            [0.48, "#ffa63745"],
+            [1, "#ff982000"],
+          ]) {
+            light.addColorStop(r, c);
+          }
+          ctx.fillStyle = light;
+          ctx.fillRect(0, 0, 32, 32);
+        } else if (POI_SYMBOLS[kind]) {
+          const [fill, path] = POI_SYMBOLS[kind];
+          ctx.arc(16, 16, 14, 0, 2 * Math.PI);
+          ctx.fillStyle = fill;
+          ctx.fill();
+          ctx.strokeStyle = "#ffffff";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.translate(6, 6);
+          ctx.scale(20 / 24, 20 / 24);
+          ctx.lineCap = ctx.lineJoin = "round";
+          ctx.lineWidth = 2.4;
+          ctx.stroke(new Path2D(path));
+        }
+        return ctx.getImageData(0, 0, 64, 64);
+      }
+
+      function lightConfig(key, rain) {
+        const az = { a: 85, noon: 170, dusk: 260, b: 225 };
+        return {
+          anchor: "map",
+          position: [1.5, az[key] ?? 85, key === "noon" ? 20 : 52],
+          color: rain
+            ? "#d0e5f1"
+            : key === "dusk"
+              ? "#ffcc94"
+              : key === "b"
+                ? "#b3e6ff"
+                : "#fffdf6",
+          intensity: rain ? 0.23 : 0.39,
+        };
+      }
+
+      function buildStyle(archiveUrl, key, rain) {
+        const [land, water, park, street, road, roof, ink, halo] = PALETTES[key] || PALETTES.a;
+        const evening = key === "b" || key === "dusk";
+        const major = ["in", "kind", "highway", "major_road", "medium_road"];
+        const layer = (id, type, src, paint, extra = {}) => ({
+          id,
+          type,
+          source: "protomaps",
+          "source-layer": src,
+          paint,
+          ...extra,
+        });
+        const width = (lo, hi) => ["interpolate", ["linear"], ["zoom"], 12, lo, 17, hi];
+        return {
+          version: 8,
+          light: lightConfig(key, rain),
+          glyphs:
+            "https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf",
+          sources: {
+            protomaps: {
+              type: "vector",
+              url: `pmtiles://${archiveUrl.toString()}`,
+              attribution:
+                '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+            },
+          },
+          layers: [
+            { id: "ground", type: "background", paint: { "background-color": land } },
+            layer(
+              "garden",
+              "fill",
+              "landuse",
+              { "fill-color": park },
+              {
+                filter: [
+                  "in",
+                  "kind",
+                  "park",
+                  "grass",
+                  "garden",
+                  "forest",
+                  "wood",
+                  "nature_reserve",
+                  "recreation_ground",
+                ],
+              },
+            ),
+            layer("water", "fill", "water", { "fill-color": water }),
+            layer("streets", "line", "roads", {
+              "line-color": street,
+              "line-width": width(0.4, 8),
+            }),
+            layer(
+              "roads",
+              "line",
+              "roads",
+              { "line-color": road, "line-width": width(1.2, 14) },
+              { filter: major },
+            ),
+            layer(
+              "lit-roads",
+              "line",
+              "roads",
+              {
+                "line-color": "#ffae52",
+                "line-blur": 6,
+                "line-width": width(2, 15),
+                "line-opacity": evening ? 0.36 : 0,
+              },
+              { minzoom: 13, filter: major },
+            ),
+            layer(
+              "lights",
+              "symbol",
+              "roads",
+              { "icon-opacity": key === "b" ? 1 : key === "dusk" ? 0.72 : 0 },
+              {
+                minzoom: 14,
+                filter: major,
+                layout: {
+                  "symbol-placement": "line",
+                  "symbol-spacing": 42,
+                  "icon-image": "lamp",
+                  "icon-size": width(0.35, 0.95),
+                  "icon-allow-overlap": true,
+                  "icon-ignore-placement": true,
+                  visibility: evening ? "visible" : "none",
+                },
+              },
+            ),
+            layer(
+              "buildings",
+              "fill-extrusion",
+              "buildings",
+              {
+                "fill-extrusion-color": roof,
+                "fill-extrusion-height": ["coalesce", ["get", "height"], 8],
+                "fill-extrusion-base": ["to-number", ["get", "min_height"], 0],
+                "fill-extrusion-opacity": 0.97,
+              },
+              { minzoom: 14, filter: ["in", "kind", "building", "building_part"] },
+            ),
+            layer(
+              "street-names",
+              "symbol",
+              "roads",
+              {
+                "text-color": ink,
+                "text-halo-color": halo,
+                "text-halo-width": 1.5,
+              },
+              {
+                minzoom: 14,
+                layout: {
+                  "symbol-placement": "line",
+                  "text-field": ["get", "name"],
+                  "text-font": ["Noto Sans Regular"],
+                  "text-size": 11,
+                  "symbol-spacing": 310,
+                },
+              },
+            ),
+            layer(
+              "places",
+              "symbol",
+              "pois",
+              {
+                "text-color": ink,
+                "text-halo-color": halo,
+                "text-halo-width": 1.7,
+              },
+              {
+                minzoom: 14,
+                filter: ["in", "kind", ...POI_KINDS],
+                layout: {
+                  "icon-image": ["get", "kind"],
+                  "icon-size": width(0.45, 0.78),
+                  "icon-padding": 9,
+                  "text-field": ["get", "name"],
+                  "text-font": ["Noto Sans Regular"],
+                  "text-size": 11,
+                  "text-padding": 7,
+                  "text-offset": [0, 1.35],
+                  "text-anchor": "top",
+                  "text-max-width": 8,
+                  "text-optional": true,
+                  "symbol-sort-key": [
+                    "match",
+                    ["get", "kind"],
+                    "museum",
+                    1,
+                    "hospital",
+                    2,
+                    "park",
+                    3,
+                    4,
+                  ],
+                },
+              },
+            ),
+          ],
+        };
+      }
+
+      function applyAtmosphere(tone, rain) {
+        const key = Object.prototype.hasOwnProperty.call(PALETTES, tone) ? tone : "a";
+        currentTone = key;
+        currentRain = Boolean(rain);
+        const [land, water, park, street, road, roof, ink, halo] = PALETTES[key];
+        const evening = key === "b" || key === "dusk";
+
+        document.documentElement.classList.toggle("rain", currentRain);
+        document.body.style.background = land;
+
+        if (!map || !mapReady) return;
+
+        map.setLight(lightConfig(key, currentRain));
+        if (map.getLayer("ground")) map.setPaintProperty("ground", "background-color", land);
+        if (map.getLayer("garden")) map.setPaintProperty("garden", "fill-color", park);
+        if (map.getLayer("water")) map.setPaintProperty("water", "fill-color", water);
+        if (map.getLayer("streets")) map.setPaintProperty("streets", "line-color", street);
+        if (map.getLayer("roads")) map.setPaintProperty("roads", "line-color", road);
+        if (map.getLayer("lit-roads")) {
+          map.setPaintProperty("lit-roads", "line-opacity", evening ? 0.36 : 0);
+        }
+        if (map.getLayer("lights")) {
+          map.setPaintProperty(
+            "lights",
+            "icon-opacity",
+            key === "b" ? 1 : key === "dusk" ? 0.72 : 0,
+          );
+          map.setLayoutProperty("lights", "visibility", evening ? "visible" : "none");
+        }
+        if (map.getLayer("buildings")) {
+          map.setPaintProperty("buildings", "fill-extrusion-color", roof);
+        }
+        if (map.getLayer("street-names")) {
+          map.setPaintProperty("street-names", "text-color", ink);
+          map.setPaintProperty("street-names", "text-halo-color", halo);
+        }
+        if (map.getLayer("places")) {
+          map.setPaintProperty("places", "text-color", ink);
+          map.setPaintProperty("places", "text-halo-color", halo);
+        }
+      }
+
+      function setTilt(tilt3d) {
+        if (!map || !mapReady) return;
+        map.easeTo({ pitch: tilt3d ? 58 : 0, duration: 500 });
+      }
+
       function notifyParent(type, values = {}) {
         window.parent.postMessage(JSON.stringify({ type, ...values }), window.location.origin);
       }
@@ -162,66 +480,6 @@
         statusElement.style.color = "#c43d4b";
         statusElement.hidden = false;
         notifyParent("mapError");
-      }
-
-      function add3DBuildings(map) {
-        if (map.getLayer("davel-3d-buildings")) return;
-
-        const layers = map.getStyle().layers || [];
-        const firstLabel = layers.find(
-          (layer) =>
-            layer.type === "symbol" &&
-            layer.layout &&
-            layer.layout["text-field"],
-        );
-
-        map.addLayer(
-          {
-            id: "davel-3d-buildings",
-            source: "protomaps",
-            "source-layer": "buildings",
-            type: "fill-extrusion",
-            minzoom: 14,
-            filter: [
-              "any",
-              ["==", ["get", "kind"], "building"],
-              ["==", ["get", "kind"], "building_part"],
-            ],
-            paint: {
-              "fill-extrusion-color": [
-                "interpolate",
-                ["linear"],
-                ["coalesce", ["get", "height"], 8],
-                0,
-                "#d8dee6",
-                45,
-                "#aab8c8",
-                120,
-                "#8295aa",
-              ],
-              "fill-extrusion-height": [
-                "interpolate",
-                ["linear"],
-                ["zoom"],
-                14,
-                0,
-                14.4,
-                ["coalesce", ["get", "height"], 8],
-              ],
-              "fill-extrusion-base": [
-                "interpolate",
-                ["linear"],
-                ["zoom"],
-                14,
-                0,
-                14.4,
-                ["coalesce", ["get", "min_height"], 0],
-              ],
-              "fill-extrusion-opacity": 0.88,
-            },
-          },
-          firstLabel ? firstLabel.id : undefined,
-        );
       }
 
       function parseInitialTrip() {
@@ -535,6 +793,10 @@
               { follow: message.follow === true, recenter: message.recenter === true });
           } else if (message?.type === "clearUserLocation") {
             clearUserLocation();
+          } else if (message?.type === "setAtmosphere") {
+            applyAtmosphere(message.tone, message.rain === true);
+          } else if (message?.type === "setTilt") {
+            setTilt(message.tilt3d !== false);
           }
         } catch (error) {
           console.error("Invalid Flutter map message", error);
@@ -560,34 +822,29 @@
           const protocol = new pmtiles.Protocol({ metadata: true });
           maplibregl.addProtocol("pmtiles", protocol.tile);
 
+          document.documentElement.classList.toggle("rain", currentRain);
+          document.body.style.background = (PALETTES[currentTone] || PALETTES.a)[0];
+
           map = new maplibregl.Map({
             container: "map",
             center: [108.2215, 16.0722],
             zoom: 15.4,
-            pitch: 62,
+            pitch: 58,
             bearing: -24,
             antialias: true,
             maxPitch: 80,
-            style: {
-              version: 8,
-              glyphs:
-                "https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf",
-              sprite:
-                "https://protomaps.github.io/basemaps-assets/sprites/v4/light",
-              sources: {
-                protomaps: {
-                  type: "vector",
-                  url: `pmtiles://${archiveUrl.toString()}`,
-                  attribution:
-                    '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-                },
-              },
-              layers: basemaps.layers(
-                "protomaps",
-                basemaps.namedFlavor("light"),
-                { lang: "vi" },
-              ),
-            },
+            renderWorldCopies: false,
+            maxBounds: [
+              [107.75, 15.8],
+              [108.55, 16.35],
+            ],
+            style: buildStyle(archiveUrl, currentTone, currentRain),
+          });
+
+          map.on("styleimagemissing", ({ id }) => {
+            if ((id === "lamp" || POI_KINDS.includes(id)) && !map.hasImage(id)) {
+              map.addImage(id, buildSprite(id), { pixelRatio: 2 });
+            }
           });
 
           map.addControl(
@@ -599,9 +856,8 @@
           map.on("zoomstart", releaseUserCamera);
 
           map.on("load", () => {
-            try { add3DBuildings(map); }
-            catch (error) { console.warn("3D buildings unavailable", error); }
             mapReady = true;
+            applyAtmosphere(currentTone, currentRain);
             statusElement.hidden = !mapLoadFailed;
             const initialTrip = parseInitialTrip();
             const trip = pendingTrip || initialTrip;

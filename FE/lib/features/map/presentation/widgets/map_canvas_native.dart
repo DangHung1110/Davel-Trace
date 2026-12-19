@@ -27,6 +27,9 @@ class MapCanvas extends StatefulWidget {
     this.onMapError,
     this.onMapReady,
     this.onCoverageChanged,
+    this.mapTone = 'a',
+    this.rain = false,
+    this.tilt3d = true,
   });
 
   final List<MapStop> stops;
@@ -43,6 +46,9 @@ class MapCanvas extends StatefulWidget {
   final ValueChanged<String>? onMapError;
   final VoidCallback? onMapReady;
   final ValueChanged<bool>? onCoverageChanged;
+  final String mapTone;
+  final bool rain;
+  final bool tilt3d;
 
   @override
   State<MapCanvas> createState() => _MapCanvasState();

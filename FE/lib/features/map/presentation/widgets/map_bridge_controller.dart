@@ -12,6 +12,9 @@ class MapBridgeController {
   String? _tripSignature;
   Map<String, dynamic>? _trip;
   Map<String, dynamic> _location = {'type': 'clearUserLocation'};
+  String? _atmosphereSignature;
+  Map<String, dynamic>? _atmosphere;
+  bool? _tilt3d;
 
   void updateTrip(List<MapStop> stops, int revision, RoutePreviewData? route) {
     final trip = <String, dynamic>{
@@ -57,8 +60,29 @@ class MapBridgeController {
     }
   }
 
+  void updateAtmosphere({required String tone, required bool rain}) {
+    final next = <String, dynamic>{
+      'type': 'setAtmosphere',
+      'tone': tone,
+      'rain': rain,
+    };
+    final signature = '$tone:$rain';
+    if (signature == _atmosphereSignature) return;
+    _atmosphereSignature = signature;
+    _atmosphere = next;
+    if (ready) send(next);
+  }
+
+  void updateTilt(bool tilt3d) {
+    if (_tilt3d == tilt3d) return;
+    _tilt3d = tilt3d;
+    if (ready) send({'type': 'setTilt', 'tilt3d': tilt3d});
+  }
+
   void markReady() {
     ready = true;
+    if (_atmosphere case final atmosphere?) send(atmosphere);
+    if (_tilt3d case final tilt3d?) send({'type': 'setTilt', 'tilt3d': tilt3d});
     if (_trip case final trip?) send(trip);
     send(_location);
     _location = {..._location, 'recenter': false};

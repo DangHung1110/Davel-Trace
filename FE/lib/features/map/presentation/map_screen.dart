@@ -49,6 +49,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   String _selectedCategory = 'all';
   bool _showRouteInfo = true;
   bool _tilt3d = true;
+  String? _toneOverride;
+  bool _rain = false;
   MapLocation? _userLocation;
   String? _locationMessage;
   bool _trackingRequested = false;
@@ -318,6 +320,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         : (widget.stops.isNotEmpty ? widget.stops.first : null);
     final lastStop = visibleStops.length >= 2 ? visibleStops.last : null;
     final isDesktop = Mvp3Breakpoints.isDesktop(MediaQuery.sizeOf(context).width);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final effectiveTone = _toneOverride ?? (isDark ? 'b' : 'a');
 
     return LayoutBuilder(
       builder: (context, constraints) => Stack(
@@ -335,6 +339,9 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
               followUser: _followUser,
               onUserPan: _releaseCamera,
               reloadRequest: _reloadMapRequest,
+              mapTone: effectiveTone,
+              rain: _rain,
+              tilt3d: _tilt3d,
               onMapError: (message) {
                 if (mounted && _mapError != message) {
                   setState(() => _mapError = message);
@@ -368,6 +375,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                     _tripHeader(),
                     const SizedBox(height: 8),
                     _categoryChips(m2),
+                    const SizedBox(height: 6),
+                    _atmosphereChips(m2, effectiveTone),
                     if (_showRouteInfo ||
                         _locationMessage != null ||
                         _userLocation != null) ...[
@@ -386,7 +395,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           // MVP2 Right-side Map Control Stack (info, 3D, reset, locate)
           Positioned(
             right: 12,
-            top: isDesktop ? 12 : 114,
+            top: isDesktop ? 12 : 148,
             child: PointerInterceptor(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -667,38 +676,138 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _mapStatusPills() => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      if (widget.stops.length > 1)
-        _MapPill(
-          icon: switch (_displayRoute?.quality) {
-            'road_route' => Icons.route_rounded,
-            'matrix_estimate' => Icons.straighten_rounded,
-            'interpolated' => Icons.linear_scale_rounded,
-            _ => Icons.offline_bolt_outlined,
-          },
-          label: switch (_displayRoute?.quality) {
-            'road_route' =>
-              'Tuyến đường · ${(_displayRoute!.distanceM / 1000).toStringAsFixed(1)} km',
-            'matrix_estimate' || 'interpolated' => 'Đường nối minh họa',
-            _ => 'Chưa có tuyến',
-          },
+  Widget _atmosphereChips(Mvp2MapTokens m2, String effectiveTone) {
+    final tones = [
+      ('a', 'Sáng', Icons.wb_twilight_rounded),
+      ('noon', 'Trưa', Icons.wb_sunny_rounded),
+      ('dusk', 'Chiều', Icons.nights_stay_outlined),
+      ('b', 'Tối', Icons.dark_mode_rounded),
+    ];
+    return PointerInterceptor(
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final (toneKey, label, icon) in tones)
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: Material(
+                  color: effectiveTone == toneKey ? m2.primary : m2.surface,
+                  shape: StadiumBorder(
+                    side: BorderSide(color: m2.borderTactile, width: 1.5),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    key: Key('map-tone-$toneKey'),
+                    onTap: () => setState(() => _toneOverride = toneKey),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            icon,
+                            size: 13,
+                            color: effectiveTone == toneKey
+                                ? m2.primaryInk
+                                : m2.inkMuted,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            label,
+                            style: TextStyle(
+                              color: effectiveTone == toneKey
+                                  ? m2.primaryInk
+                                  : m2.ink,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            Material(
+              color: _rain ? const Color(0xFF236998) : m2.surface,
+              shape: StadiumBorder(
+                side: BorderSide(color: m2.borderTactile, width: 1.5),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                key: const Key('map-rain-toggle'),
+                onTap: () => setState(() => _rain = !_rain),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 4,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.water_drop_rounded,
+                        size: 13,
+                        color: _rain ? Colors.white : const Color(0xFF2175AA),
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Mưa',
+                        style: TextStyle(
+                          color: _rain ? Colors.white : m2.ink,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
-      if (_locationMessage != null || _userLocation != null)
-        Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Semantics(
-            liveRegion: true,
-            child: _MapPill(
-              icon: _userLocation == null
-                  ? Icons.location_disabled_outlined
-                  : Icons.gps_fixed,
-              label: _locationMessage ?? _gpsLabel,
+      ),
+    );
+  }
+
+  Widget _mapStatusPills() => PointerInterceptor(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (widget.stops.length > 1)
+          _MapPill(
+            icon: switch (_displayRoute?.quality) {
+              'road_route' => Icons.route_rounded,
+              'matrix_estimate' => Icons.straighten_rounded,
+              'interpolated' => Icons.linear_scale_rounded,
+              _ => Icons.offline_bolt_outlined,
+            },
+            label: switch (_displayRoute?.quality) {
+              'road_route' =>
+                'Tuyến đường · ${(_displayRoute!.distanceM / 1000).toStringAsFixed(1)} km',
+              'matrix_estimate' || 'interpolated' => 'Đường nối minh họa',
+              _ => 'Chưa có tuyến',
+            },
+          ),
+        if (_locationMessage != null || _userLocation != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Semantics(
+              liveRegion: true,
+              child: _MapPill(
+                icon: _userLocation == null
+                    ? Icons.location_disabled_outlined
+                    : Icons.gps_fixed,
+                label: _locationMessage ?? _gpsLabel,
+              ),
             ),
           ),
-        ),
-    ],
+      ],
+    ),
   );
 
   Widget _mapNotice() => PointerInterceptor(
