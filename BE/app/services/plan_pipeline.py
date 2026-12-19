@@ -282,13 +282,13 @@ def solve_prepared(prepared, profile="balanced", *, workers=1, timeout_s=60,
         several = day_trip is not trip
         day_ranked = [r for r in prepared["ranked"] if r.get("poi_id") not in used]
         scope = contextlib.nullcontext()
-        if os.environ.get("DAVEL_PAS_MODE", "").strip():
-            from BE.app.services import hint_phase1
+        from BE.app.services import hint_phase1
+        if hint_phase1.enabled():
             if not hint_phase1.has_context():
                 scope = hint_phase1.context(
                     str(trip.get("trip_id") or ""), day_trip, day_ranked,
                     prepared["allowed_by_id"], prepared["cells"], root_trip=trip,
-                    profile=prepared.get("profile") or trip.get("profile") or {})
+                    profile=prepared.get("profile") or trip.get("profile") or {}, plan_type=profile)
         with scope:
             return dict(builder(profile=profile, trip=day_trip,
                 ranked=day_ranked,
