@@ -200,7 +200,8 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                       ],
                       Mvp3BudgetCard(
                         caption: 'Đã chi · ${trip.title}',
-                        spentText: moneyVnd(summary.spentVnd).replaceAll(' đ', ''),
+                        spentText: moneyVnd(summary.spentVnd),
+                        unit: '',
                         remainingText: summary.remainingVnd >= 0
                             ? 'Còn ${moneyVnd(summary.remainingVnd)}'
                             : 'Vượt ${moneyVnd(summary.remainingVnd.abs())}',
