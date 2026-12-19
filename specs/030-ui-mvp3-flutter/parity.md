@@ -49,4 +49,12 @@ Component kit: `FE/lib/shared/widgets/mvp3_components.dart` + `FE/lib/shared/wid
 | 33 | F6 · Hồ sơ | Tiếp tục với Google | `FE/lib/features/auth/presentation/google_continue_button.dart` | **done** | Preserves Google OAuth popup flow with MVP 3 outline pill button. |
 
 ## Screenshot Comparison & Mismatches (`E:\davel_ui_mvp3\screens\`)
-*(Populated after running Playwright capture at `390×844` and `1440×900`, Light + Dark.)*
+- Captured headless Chrome pairs at `390×844` and `1440×900` (Light + Dark) for both the MVP 3 board (`http://127.0.0.1:5517/FE_preview/board-mvp3.html`) and Flutter web build (`http://127.0.0.1:5600/`):
+  - `board_screens_390x844_{light,dark}.png`, `board_screens_1440x900_{light,dark}.png`
+  - `flutter_390x844_{light,dark}.png`, `flutter_1440x900_{light,dark}.png`
+- **Visual audit findings & fixes:**
+  - Fixed: `SignInScreen` demo-entry card (`Xem thử chuyến đi mẫu`) previously used hardcoded light `AppColors.surfaceLow` in Dark mode; switched to `t.paper` / `t.soft` / `t.accent`.
+  - Known remaining visual diffs (listed as `partial` above):
+    1. In-screen phone `ItineraryScreen` stop rows and `Group*` subscreens inherit the MVP 3 theme/palette/buttons but retain their existing card layout until individual subscreen refactors.
+    2. `SignInScreen` desktop view centers the 440px form card on `t.ground` rather than splitting into a 2-column form + preview side pane.
+    3. Map search A→B bar and map pin-drop picker remain deferred to dedicated map feature stories (no fabricated GPS/POI data).

@@ -171,8 +171,9 @@ class _SignInScreenState extends State<SignInScreen> {
                 ),
                 const SizedBox(height: 14),
                 SurfaceCard(
-                  color: AppColors.surfaceLow,
-                  radius: 16,
+                  color: t.paper,
+                  borderColor: t.line,
+                  radius: Mvp3Radii.md,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 14,
                     vertical: 12,
@@ -180,13 +181,12 @@ class _SignInScreenState extends State<SignInScreen> {
                   onTap: widget.controller.continueDemo,
                   child: Row(
                     children: [
-                      const IconBadge(
+                      IconBadge(
                         icon: Icons.explore_outlined,
-                        background: AppColors.surface,
-                        foreground: AppColors.primary,
-                        size: 38,
+                        background: t.soft,
+                        foreground: t.accent,
+                        size: 40,
                         iconSize: 20,
-                        radius: 11,
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -195,22 +195,20 @@ class _SignInScreenState extends State<SignInScreen> {
                           children: [
                             Text(
                               'Xem thử chuyến đi mẫu',
-                              style: text.titleSmall?.copyWith(
-                                color: AppColors.primary,
-                              ),
+                              style: text.titleSmall?.copyWith(color: t.accent),
                             ),
                             const SizedBox(height: 2),
                             Text(
                               'Thay đổi khi xem thử chỉ lưu trên thiết bị này.',
-                              style: text.bodySmall,
+                              style: text.bodySmall?.copyWith(color: t.muted),
                             ),
                           ],
                         ),
                       ),
                       const SizedBox(width: 6),
-                      const Icon(
+                      Icon(
                         Icons.chevron_right_rounded,
-                        color: AppColors.subtle,
+                        color: t.muted,
                         size: 20,
                       ),
                     ],
