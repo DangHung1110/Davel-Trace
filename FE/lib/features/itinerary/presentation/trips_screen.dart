@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../app_state.dart';
 import '../../../shared/widgets/app_header.dart';
+import '../../../shared/widgets/mvp3_components.dart';
 import '../../../shared/widgets/surface_card.dart';
 import '../../../theme/app_theme.dart';
 import '../../management/domain/models.dart';
@@ -113,92 +114,104 @@ class _TripsScreenState extends State<TripsScreen> {
         ),
       );
     }
+    final t = context.mvp3;
     final text = Theme.of(context).textTheme;
-    return Column(
-      children: [
-        const AppHeader(section: 'Davel Trace'),
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: state.refresh,
-            child: CustomScrollView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              slivers: [
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
-                  sliver: SliverToBoxAdapter(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                'Chuyến đi của bạn',
-                                style: text.headlineMedium,
-                              ),
-                            ),
-                            if (state.trips.isNotEmpty)
-                              StatusPill(
-                                label: '${state.trips.length} chuyến',
-                                background: AppColors.surfaceLow,
-                                foreground: AppColors.muted,
-                              ),
-                          ],
-                        ),
-                        if (state.isDemoManagement) ...[
-                          const SizedBox(height: 10),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 9,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.warningSoft,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: const Color(0xFFFDE68A),
-                              ),
-                            ),
-                            child: const Row(
-                              children: [
-                                Icon(
-                                  Icons.info_outline_rounded,
-                                  size: 16,
-                                  color: AppColors.warning,
+    return ColoredBox(
+      color: t.paper,
+      child: Column(
+        children: [
+          const AppHeader(section: 'Davel Trace', showThemeToggle: true),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: state.refresh,
+              child: CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
+                    sliver: SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Chuyến đi của bạn',
+                                  style: text.headlineMedium,
                                 ),
-                                SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    'Bạn đang xem thử. Thay đổi chỉ lưu trên thiết bị này.',
-                                    key: Key('trip-demo-notice'),
-                                    style: TextStyle(
-                                      color: AppColors.warning,
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w500,
+                              ),
+                              if (state.trips.isNotEmpty)
+                                StatusPill(
+                                  label: '${state.trips.length} chuyến',
+                                  background: t.ground,
+                                  foreground: t.muted,
+                                ),
+                            ],
+                          ),
+                          if (state.isDemoManagement) ...[
+                            const SizedBox(height: 10),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 9,
+                              ),
+                              decoration: BoxDecoration(
+                                color: t.toneAt(3).background,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.info_outline_rounded,
+                                    size: 16,
+                                    color: t.toneAt(3).foreground,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Bạn đang xem thử. Thay đổi chỉ lưu trên thiết bị này.',
+                                      key: const Key('trip-demo-notice'),
+                                      style: TextStyle(
+                                        color: t.toneAt(3).foreground,
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w500,
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
-                          ),
+                          ],
+                          if (state.activeTrip case final featured?) ...[
+                            const SizedBox(height: 16),
+                            Mvp3TripCoverCard(
+                              title: featured.title,
+                              subtitle:
+                                  '${featured.startDate.day} – ${featured.endDate.day} thg ${featured.endDate.month}, ${featured.endDate.year} · ${featured.travelers} người',
+                              height: Mvp3Spacing.tripCoverHeight,
+                              onTap: state.isMutating || state.isPlanning
+                                  ? null
+                                  : () => _open(featured),
+                            ),
+                          ],
+                          if (widget.onOpenGroups != null) ...[
+                            const SizedBox(height: 16),
+                            _GroupEntry(onTap: widget.onOpenGroups!),
+                          ],
+                          if (state.trips.isNotEmpty) ...[
+                            const SizedBox(height: 22),
+                            SectionHeader(
+                              title: widget.onOpenGroups == null
+                                  ? 'Chuyến đã lưu'
+                                  : 'Chuyến do bạn tạo',
+                            ),
+                          ],
                         ],
-                        if (widget.onOpenGroups != null) ...[
-                          const SizedBox(height: 16),
-                          _GroupEntry(onTap: widget.onOpenGroups!),
-                        ],
-                        if (state.trips.isNotEmpty) ...[
-                          const SizedBox(height: 22),
-                          SectionHeader(
-                            title: widget.onOpenGroups == null
-                                ? 'Chuyến đã lưu'
-                                : 'Chuyến do bạn tạo',
-                          ),
-                        ],
-                      ],
+                      ),
                     ),
                   ),
-                ),
                 if (state.trips.isEmpty)
                   SliverPadding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -281,6 +294,7 @@ class _TripsScreenState extends State<TripsScreen> {
           ),
         ),
       ],
+    ),
     );
   }
 }

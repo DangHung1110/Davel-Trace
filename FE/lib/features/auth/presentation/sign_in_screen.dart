@@ -47,15 +47,16 @@ class _SignInScreenState extends State<SignInScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.mvp3;
     final text = Theme.of(context).textTheme;
     return Scaffold(
-      backgroundColor: AppColors.canvas,
+      backgroundColor: t.ground,
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 440),
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(18, 18, 18, 24),
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
               children: [
                 const FieldCover(
                   compact: true,
@@ -65,8 +66,8 @@ class _SignInScreenState extends State<SignInScreen> {
                 const SizedBox(height: 18),
                 SurfaceCard(
                   elevated: true,
-                  radius: 20,
-                  padding: const EdgeInsets.fromLTRB(18, 20, 18, 14),
+                  radius: Mvp3Radii.panel,
+                  padding: const EdgeInsets.fromLTRB(20, 22, 20, 16),
                   child: AutofillGroup(
                     child: Form(
                       key: _form,
