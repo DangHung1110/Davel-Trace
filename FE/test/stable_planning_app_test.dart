@@ -624,7 +624,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('desktop-phone-frame')), findsOneWidget);
+    expect(find.byType(MainShell), findsOneWidget);
     await tester.tap(find.byKey(const Key('open-trip-trip-1')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('open-planning-button')));

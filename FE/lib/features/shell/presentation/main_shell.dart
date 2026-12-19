@@ -287,6 +287,7 @@ class _MainShellState extends State<MainShell> {
                     : Mvp3Spacing.desktopSectionWidth)
               : null;
           return Scaffold(
+            key: const Key('desktop-shell'),
             backgroundColor: t.ground,
             body: SafeArea(
               child: Padding(
@@ -351,39 +352,20 @@ class _MainShellState extends State<MainShell> {
         }
 
         // Phone / narrow viewport (< 960px): exact MVP 3 mobile chrome
+        // Keep a single Stack tree so switching to/from Map preserves
+        // IndexedStack state (e.g., TripsScreen._detail).
         final isMap = _selectedIndex == 1;
         return Scaffold(
+          key: const Key('phone-shell'),
           backgroundColor: t.paper,
           body: SafeArea(
-            child: isMap
-                ? Stack(
-                    children: [
-                      Column(
-                        children: [
-                          statusBanners,
-                          Expanded(child: pages),
-                        ],
-                      ),
-                      Positioned(
-                        left: 14,
-                        right: 14,
-                        bottom: 14,
-                        child: _PhoneFloatingMapDock(
-                          selectedIndex: _selectedIndex,
-                          onSelect: (index) {
-                            HapticFeedback.selectionClick();
-                            if (index == 0) _tripCollectionRequest++;
-                            _select(index);
-                          },
-                          onCenterAction: _openQuickPlanning,
-                        ),
-                      ),
-                    ],
-                  )
-                : Column(
-                    children: [
-                      statusBanners,
-                      Expanded(child: pages),
+            child: Stack(
+              children: [
+                Column(
+                  children: [
+                    statusBanners,
+                    Expanded(child: pages),
+                    if (!isMap)
                       _PhoneBottomBar(
                         selectedIndex: _selectedIndex,
                         onSelect: (index) {
@@ -393,8 +375,25 @@ class _MainShellState extends State<MainShell> {
                         },
                         onCenterAction: _openQuickPlanning,
                       ),
-                    ],
+                  ],
+                ),
+                if (isMap)
+                  Positioned(
+                    left: 14,
+                    right: 14,
+                    bottom: 14,
+                    child: _PhoneFloatingMapDock(
+                      selectedIndex: _selectedIndex,
+                      onSelect: (index) {
+                        HapticFeedback.selectionClick();
+                        if (index == 0) _tripCollectionRequest++;
+                        _select(index);
+                      },
+                      onCenterAction: _openQuickPlanning,
+                    ),
                   ),
+              ],
+            ),
           ),
         );
       },
@@ -807,7 +806,8 @@ class _PhoneBottomBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.mvp3;
     return Container(
-      height: Mvp3Spacing.standardNavHeight,
+      key: const Key('phone-bottom-bar'),
+      constraints: const BoxConstraints(minHeight: Mvp3Spacing.standardNavHeight),
       decoration: BoxDecoration(
         color: t.paper,
         border: Border(top: BorderSide(color: t.line)),

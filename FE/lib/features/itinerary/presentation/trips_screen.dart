@@ -187,6 +187,7 @@ class _TripsScreenState extends State<TripsScreen> {
                           if (state.activeTrip case final featured?) ...[
                             const SizedBox(height: 16),
                             Mvp3TripCoverCard(
+                              key: Key('open-trip-${featured.id}'),
                               title: featured.title,
                               subtitle:
                                   '${featured.startDate.day} – ${featured.endDate.day} thg ${featured.endDate.month}, ${featured.endDate.year} · ${featured.travelers} người',
@@ -200,7 +201,9 @@ class _TripsScreenState extends State<TripsScreen> {
                             const SizedBox(height: 16),
                             _GroupEntry(onTap: widget.onOpenGroups!),
                           ],
-                          if (state.trips.isNotEmpty) ...[
+                          if (state.trips
+                              .where((trip) => trip.id != state.activeTrip?.id)
+                              .isNotEmpty) ...[
                             const SizedBox(height: 22),
                             SectionHeader(
                               title: widget.onOpenGroups == null
@@ -246,11 +249,16 @@ class _TripsScreenState extends State<TripsScreen> {
                     ),
                   ),
                 SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
                   sliver: SliverList.builder(
-                    itemCount: state.trips.length,
+                    itemCount: state.trips
+                        .where((trip) => trip.id != state.activeTrip?.id)
+                        .length,
                     itemBuilder: (context, index) {
-                      final trip = state.trips[index];
+                      final otherTrips = state.trips
+                          .where((trip) => trip.id != state.activeTrip?.id)
+                          .toList();
+                      final trip = otherTrips[index];
                       return Padding(
                         key: ValueKey(trip.id),
                         padding: const EdgeInsets.only(bottom: 12),

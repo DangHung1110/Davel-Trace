@@ -48,7 +48,7 @@ class AsyncStateView extends StatelessWidget {
               children: [
                 Mvp3StateNotice(
                   icon: Icons.error_outline_rounded,
-                  message: 'Không tải được chuyến đi',
+                  message: 'Chưa tải được chuyến đi',
                   detail: error,
                   isError: true,
                 ),

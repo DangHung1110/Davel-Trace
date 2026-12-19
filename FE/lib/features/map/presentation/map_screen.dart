@@ -704,7 +704,7 @@ class _ActiveTripCard extends StatelessWidget {
                         size: 18,
                       ),
                       label: Text(
-                        isPlaying ? 'Đang phát' : 'Phát thứ tự điểm',
+                        isPlaying ? 'Đang mô phỏng' : 'Mô phỏng tuyến',
                       ),
                     ),
                     if (isPlaying)
