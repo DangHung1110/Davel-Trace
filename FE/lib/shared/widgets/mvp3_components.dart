@@ -458,7 +458,10 @@ class Mvp3TripCoverCard extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: largeText ? 0 : height),
+            constraints: BoxConstraints(
+              minWidth: double.infinity,
+              minHeight: largeText ? 0 : height,
+            ),
             child: Stack(
               children: [
                 Positioned.fill(
