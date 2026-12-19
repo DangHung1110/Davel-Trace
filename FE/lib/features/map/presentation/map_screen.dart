@@ -59,6 +59,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   bool _appResumed = true;
   int _trackingGeneration = 0;
   StreamSubscription<MapLocationResult>? _positions;
+  Timer? _statusDismissTimer;
   Future<void> _cancellation = Future<void>.value();
   late RoutePreviewData? _displayRoute = _routeForDisplay();
 
@@ -195,6 +196,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
 
   void _endTracking(String message) {
     _cancelPositions();
+    _statusDismissTimer?.cancel();
     setState(() {
       _trackingRequested = false;
       _followUser = false;
@@ -202,15 +204,26 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       _locationMessage = message;
       _outsideMapCoverage = false;
     });
+    if (message == 'Đã tắt GPS trực tiếp.') {
+      _statusDismissTimer = Timer(const Duration(seconds: 3), () {
+        if (mounted &&
+            !_trackingRequested &&
+            _locationMessage == 'Đã tắt GPS trực tiếp.') {
+          setState(() => _locationMessage = null);
+        }
+      });
+    }
   }
 
   void _toggleTracking() {
     if (_trackingRequested) {
       _endTracking('Đã tắt GPS trực tiếp.');
     } else {
+      _statusDismissTimer?.cancel();
       setState(() {
         _trackingRequested = true;
         _followUser = true;
+        _locationMessage = null;
       });
       unawaited(_startTracking());
     }
@@ -236,7 +249,13 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _appResumed = state == AppLifecycleState.resumed;
+    // On web, clicking into the embedded MapLibre iframe blurs the parent window
+    // (AppLifecycleState.inactive) while the map is still visible and active.
+    _appResumed = kIsWeb
+        ? state != AppLifecycleState.paused &&
+              state != AppLifecycleState.hidden &&
+              state != AppLifecycleState.detached
+        : state == AppLifecycleState.resumed;
     if (_canTrack) {
       unawaited(_startTracking());
     } else {
@@ -292,6 +311,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _statusDismissTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _cancelPositions();
     super.dispose();
@@ -437,28 +457,40 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                         ),
                       ),
                       if (!widget.isDraft)
-                        SizedBox(
-                          key: const Key('follow-user-button'),
-                          width: 42,
-                          height: 42,
-                          child: IconButton(
-                            tooltip: _userLocation == null
-                                ? 'Bật GPS ở thanh trên để định vị'
-                                : 'Về vị trí của tôi',
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints.tightFor(
-                              width: 42,
-                              height: 42,
-                            ),
-                            onPressed: _userLocation == null ? null : _recenter,
-                            icon: Icon(
-                              _followUser
-                                  ? Icons.near_me_rounded
-                                  : Icons.near_me_outlined,
-                              size: 18,
-                              color: _userLocation == null
-                                  ? t.muted.withValues(alpha: 0.45)
-                                  : t.accent,
+                        Material(
+                          color: _trackingRequested
+                              ? t.soft
+                              : Colors.transparent,
+                          child: SizedBox(
+                            key: const Key('follow-user-button'),
+                            width: 42,
+                            height: 42,
+                            child: IconButton(
+                              tooltip: _userLocation != null
+                                  ? 'Về vị trí của tôi'
+                                  : _trackingRequested
+                                  ? 'Đang xác định vị trí…'
+                                  : 'Bật GPS & về vị trí của tôi',
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints.tightFor(
+                                width: 42,
+                                height: 42,
+                              ),
+                              onPressed: _userLocation != null
+                                  ? _recenter
+                                  : (_trackingRequested
+                                        ? null
+                                        : _toggleTracking),
+                              icon: Icon(
+                                _followUser
+                                    ? Icons.near_me_rounded
+                                    : Icons.near_me_outlined,
+                                size: 18,
+                                color: _trackingRequested ||
+                                        _userLocation != null
+                                    ? t.accent
+                                    : t.ink,
+                              ),
                             ),
                           ),
                         ),

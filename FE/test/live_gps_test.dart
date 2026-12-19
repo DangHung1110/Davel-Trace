@@ -287,7 +287,7 @@ void main() {
       of: find.byKey(const Key('follow-user-button')),
       matching: find.byType(IconButton),
     );
-    expect(tester.widget<IconButton>(recenter).onPressed, isNull);
+    expect(tester.widget<IconButton>(recenter).onPressed, isNotNull);
     await tester.tap(find.byKey(const Key('locate-user-button')));
     await _pumpGPS(tester);
     provider.emit(16.05);
