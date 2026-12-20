@@ -145,16 +145,15 @@ class _MainShellState extends State<MainShell> {
       );
       await Navigator.of(context).push<void>(
         MaterialPageRoute(
-          builder: (_) => GroupTripScreen(
-            repository: GroupRepository(
-              ApiClient(client: sample, baseUrl: 'https://sample.invalid'),
-            ),
-            tripId: 'sample',
-            openExpensesOnStart: expenses,
-            onOpenPlanning: () async {},
+          builder: (_) => GroupTripsScreen(
+            api: ApiClient(client: sample, baseUrl: 'https://sample.invalid'),
+            ownedTrips: const [],
+            sample: true,
+            openExpensesOnSelection: expenses,
+            openPlanning: (_) async {},
             onSignIn: widget.auth?.status == AuthStatus.demo
                 ? () {
-                    Navigator.of(context).pop();
+                    Navigator.of(context).popUntil((route) => route.isFirst);
                     widget.auth?.leaveDemo();
                   }
                 : null,

@@ -20,6 +20,13 @@ class GroupRepository {
   Future<List<Json>> list() async =>
       jsonObjects(jsonObject(await api.get(_base))['items']);
 
+  Future<String?> cover(String trip) async =>
+      jsonObject(await api.get('$_base/$trip/cover'))['jpeg'] as String?;
+
+  Future<void> setCover(String trip, String? jpeg, {String? preset}) async {
+    await api.put('$_base/$trip/cover', body: {'jpeg': jpeg, 'preset': preset});
+  }
+
   Future<Json> enable(String trip) async =>
       jsonObject(await api.put('$_base/$trip'));
 

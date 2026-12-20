@@ -11,6 +11,7 @@ import '../../../theme/app_theme.dart';
 import '../../management/domain/models.dart';
 import '../data/group_repository.dart';
 import 'group_chat_screen.dart';
+import 'group_banner.dart';
 import 'group_expenses_screen.dart';
 import 'group_people_screen.dart';
 import 'group_plans_screen.dart';
@@ -27,6 +28,8 @@ class GroupTripsScreen extends StatefulWidget {
     this.createTrip,
     this.editTrip,
     this.openExpensesOnSelection = false,
+    this.sample = false,
+    this.onSignIn,
   });
 
   final ApiClient api;
@@ -36,6 +39,8 @@ class GroupTripsScreen extends StatefulWidget {
   final Future<Trip?> Function()? createTrip;
   final Future<void> Function(String tripId)? editTrip;
   final bool openExpensesOnSelection;
+  final bool sample;
+  final VoidCallback? onSignIn;
 
   @override
   State<GroupTripsScreen> createState() => _GroupTripsScreenState();
@@ -66,6 +71,7 @@ class _GroupTripsScreenState extends State<GroupTripsScreen> {
           repository: _repository,
           tripId: tripId,
           initial: initial,
+          onSignIn: widget.onSignIn,
           openExpensesOnStart: widget.openExpensesOnSelection,
           onOpenPlanning: () => widget.openPlanning(tripId),
           onOpenReplan: widget.openReplan == null
@@ -215,124 +221,54 @@ class _GroupTripsScreenState extends State<GroupTripsScreen> {
                 ],
                 for (final trip in groups)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: SurfaceCard(
-                      elevated: true,
-                      radius: 18,
-                      padding: EdgeInsets.zero,
-                      child: InkWell(
-                        key: ValueKey('open-group-${trip['trip_id']}'),
-                        onTap: _opening
-                            ? null
-                            : () => _openGuarded(
-                                () => _open(textField(trip, 'trip_id')),
-                              ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const IconBadge(
-                                    icon: Icons.groups_rounded,
-                                    background: AppColors.tertiarySoft,
-                                    foreground: AppColors.tertiary,
-                                    size: 42,
-                                    iconSize: 21,
-                                    radius: 13,
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          textField(trip, 'title'),
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .titleMedium
-                                              ?.copyWith(
-                                                fontSize: 16,
-                                                fontWeight: FontWeight.w700,
-                                              ),
-                                        ),
-                                        const SizedBox(height: 3),
-                                        Text(
-                                          groupDateRange(trip),
-                                          style: AppTheme.numeric(
-                                            Theme.of(context)
-                                                .textTheme
-                                                .bodySmall,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const Icon(
-                                    Icons.chevron_right_rounded,
-                                    color: AppColors.subtle,
-                                    size: 22,
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 12),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 6,
-                                children: [
-                                  StatusPill(
-                                    icon: Icons.badge_outlined,
-                                    label: groupRole(trip),
-                                    background: AppColors.sand,
-                                    foreground: AppColors.primaryDark,
-                                  ),
-                                  StatusPill(
-                                    icon: Icons.people_outline_rounded,
-                                    label: '${_partySize(trip)} người đi',
-                                    background: AppColors.surfaceLow,
-                                    foreground: AppColors.muted,
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: GroupBanner(
+                      key: ValueKey("open-group-${trip['trip_id']}"),
+                      trip: trip,
+                      repository: _repository,
+                      subtitle:
+                          '${groupDateRange(trip)} · ${_partySize(trip)} người đi · ${groupRole(trip)}',
+                      onTap: _opening
+                          ? null
+                          : () => _openGuarded(
+                              () => _open(textField(trip, 'trip_id')),
+                            ),
                     ),
                   ),
               ],
             ),
           ),
         ),
-        bottomNavigationBar: GroupActions(
-          children: [
-            FilledButton.icon(
-              key: const Key('create-group-trip'),
-              onPressed: _opening
-                  ? null
-                  : canCreate
-                  ? () => _openGuarded(_create)
-                  : () => _openGuarded(() => _convert(groups)),
-              icon: const Icon(Icons.add),
-              label: Text(canCreate ? 'Tạo chuyến nhóm' : 'Dùng chuyến đã tạo'),
-            ),
-            OutlinedButton(
-              key: const Key('join-group-trip'),
-              onPressed: _opening ? null : () => _openGuarded(_join),
-              child: const Text('Nhập mã tham gia'),
-            ),
-            if (canCreate && widget.ownedTrips.isNotEmpty)
-              TextButton(
-                onPressed: _opening
-                    ? null
-                    : () => _openGuarded(() => _convert(groups)),
-                child: const Text('Dùng chuyến đã tạo'),
+        bottomNavigationBar: widget.sample
+            ? null
+            : GroupActions(
+                children: [
+                  FilledButton.icon(
+                    key: const Key('create-group-trip'),
+                    onPressed: _opening
+                        ? null
+                        : canCreate
+                        ? () => _openGuarded(_create)
+                        : () => _openGuarded(() => _convert(groups)),
+                    icon: const Icon(Icons.add),
+                    label: Text(
+                      canCreate ? 'Tạo chuyến nhóm' : 'Dùng chuyến đã tạo',
+                    ),
+                  ),
+                  OutlinedButton(
+                    key: const Key('join-group-trip'),
+                    onPressed: _opening ? null : () => _openGuarded(_join),
+                    child: const Text('Nhập mã tham gia'),
+                  ),
+                  if (canCreate && widget.ownedTrips.isNotEmpty)
+                    TextButton(
+                      onPressed: _opening
+                          ? null
+                          : () => _openGuarded(() => _convert(groups)),
+                      child: const Text('Dùng chuyến đã tạo'),
+                    ),
+                ],
               ),
-          ],
-        ),
       );
     },
   );
@@ -631,8 +567,15 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
                         if (_group.failure case String failure)
                           GroupProblem(message: failure, onRetry: _refresh),
                         if (detail != null) ...[
-                          Mvp3TripCoverCard(
-                            title: textField(detail, 'title'),
+                          GroupBanner(
+                            trip: detail,
+                            repository: widget.repository,
+                            onChanged:
+                                _group.canEdit &&
+                                    (_group.isLeader ||
+                                        detail['sample'] == true)
+                                ? _refresh
+                                : null,
                             subtitle:
                                 '${groupDateRange(detail)} · ${_partySize(detail)} người đi · ${groupRole(detail)}',
                             memberInitials: groupInitials(_group),

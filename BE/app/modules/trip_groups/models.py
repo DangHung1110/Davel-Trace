@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    LargeBinary,
     String,
     UniqueConstraint,
     Uuid,
@@ -29,6 +30,8 @@ class TripGroupModel(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now
     )
+    cover_id: Mapped[str | None] = mapped_column(String(36))
+    cover_jpeg: Mapped[bytes | None] = mapped_column(LargeBinary(), deferred=True)
     pinned_message_id: Mapped[UUID | None] = mapped_column(Uuid())
 
 

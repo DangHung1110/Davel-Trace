@@ -439,6 +439,8 @@ class Mvp3TripCoverCard extends StatelessWidget {
     required this.subtitle,
     this.height = Mvp3Spacing.tripCoverHeight,
     this.memberInitials = const [],
+    this.cover,
+    this.shadeCover = true,
     this.onTap,
     this.onFacesTap,
     this.topAction,
@@ -448,6 +450,8 @@ class Mvp3TripCoverCard extends StatelessWidget {
   final String subtitle;
   final double height;
   final List<String> memberInitials;
+  final Widget? cover;
+  final bool shadeCover;
   final VoidCallback? onTap;
   final VoidCallback? onFacesTap;
   final Widget? topAction;
@@ -469,7 +473,7 @@ class Mvp3TripCoverCard extends StatelessWidget {
             child: Stack(
               children: [
                 Positioned.fill(
-                  child: Image.asset(
+                  child: cover ?? Image.asset(
                     'assets/images/da-nang-bridge.jpg',
                     fit: BoxFit.cover,
                     alignment: Alignment.center,
@@ -477,7 +481,7 @@ class Mvp3TripCoverCard extends StatelessWidget {
                     errorBuilder: (_, _, _) => const SizedBox.shrink(),
                   ),
                 ),
-                const Positioned.fill(
+                if (shadeCover) const Positioned.fill(
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
@@ -1292,7 +1296,7 @@ class Mvp3VoteOptionTile extends StatelessWidget {
             constraints: const BoxConstraints(
               minHeight: Mvp3Spacing.voteOptionMinHeight,
             ),
-            decoration: BoxDecoration(
+            foregroundDecoration: BoxDecoration(
               borderRadius: BorderRadius.circular(Mvp3Radii.sm),
               border: selected
                   ? Border.all(color: t.accent, width: 1.5)

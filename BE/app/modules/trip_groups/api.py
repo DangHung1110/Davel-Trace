@@ -19,6 +19,11 @@ class Body(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
+class CoverBody(Body):
+    preset: Literal["my-khe", "son-tra", "dragon-bridge"] | None = None
+    jpeg: str | None = Field(max_length=350000)
+
+
 class JoinBody(Body):
     code: str = Field(min_length=16, max_length=128)
     display_name: str | None = Field(default=None, min_length=1, max_length=120)
@@ -98,6 +103,17 @@ def enable(trip_id: UUID, current: Actor):
 @router.get("/{trip_id}")
 def group(trip_id: UUID, current: Actor):
     return TripGroupService().detail(current.account_id, trip_id)
+
+
+@router.get("/{trip_id}/cover")
+def cover(trip_id: UUID, current: Actor, response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
+    return TripGroupService().cover(current.account_id, trip_id)
+
+
+@router.put("/{trip_id}/cover")
+def set_cover(trip_id: UUID, body: CoverBody, current: Actor):
+    return TripGroupService().set_cover(current.account_id, trip_id, body.jpeg, body.preset)
 
 
 @router.post("/{trip_id}/invites", status_code=201)

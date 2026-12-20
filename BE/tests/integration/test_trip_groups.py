@@ -7,6 +7,7 @@ from BE.app.db.base import Base
 from BE.app.core.config import AppMode, Settings
 from BE.app.db.models import AccountModel, TravelerProfileModel, TripModel
 from BE.app.db.session import get_engine, session_scope
+from BE.app.modules.identity import provider_models  # noqa: F401 - register identity tables
 from BE.app.modules.identity.service import IdentityError
 from BE.app.modules.identity.domain import Principal
 from BE.app.modules.trip_groups import api as group_api
@@ -572,3 +573,27 @@ def test_purge_accounts_cleans_group_membership_suggestions_and_votes(group, mon
         not row["active"] and row["display_name"] == "Tài khoản đã xóa"
         for row in detail["members"]
     )
+
+
+def test_cover_is_private_and_only_leader_can_replace_it(group):
+    import base64
+    from pathlib import Path
+
+    service, trip, leader, member, outsider = group
+    service.join(member, service.create_invite(leader, trip)["code"], None)
+    photo = Path(__file__).parents[3] / "FE/assets/images/interest-coffee.jpg"
+    jpeg = base64.b64encode(photo.read_bytes()).decode()
+    with pytest.raises(IdentityError):
+        service.set_cover(member, trip, jpeg)
+    with pytest.raises(IdentityError):
+        service.set_cover(leader, trip, "bad")
+    saved = service.set_cover(leader, trip, jpeg)
+    assert saved["cover_id"] == service.list(member)["items"][0]["cover_id"]
+    assert service.detail(member, trip)["cover_id"] == saved["cover_id"]
+    assert service.cover(member, trip)["jpeg"] == jpeg
+    with pytest.raises(IdentityError):
+        service.cover(outsider, trip)
+    service.set_cover(leader, trip, None, "son-tra")
+    assert service.list(member)["items"][0]["cover_id"] == "son-tra"
+    service.set_cover(leader, trip, None)
+    assert service.cover(member, trip)["jpeg"] is None

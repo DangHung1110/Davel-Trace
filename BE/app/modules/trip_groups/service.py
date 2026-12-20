@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import hashlib
+import base64
 import secrets
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import delete, func, select, tuple_
 
@@ -371,7 +372,7 @@ def _role(trip: TripModel, member: GroupMemberModel) -> str:
     return "guest" if member.is_guest else "member"
 
 
-def _summary(trip: TripModel, member: GroupMemberModel, attendee_count: int) -> dict:
+def _summary(trip: TripModel, member: GroupMemberModel, attendee_count: int, cover_id: str | None) -> dict:
     return {
         "trip_id": str(trip.trip_id),
         "title": trip.title,
@@ -379,6 +380,7 @@ def _summary(trip: TripModel, member: GroupMemberModel, attendee_count: int) -> 
         "end_date": trip.end_date.isoformat(),
         "traveler_count": trip.traveler_count,
         "attendee_count": attendee_count,
+        "cover_id": cover_id,
         "role": _role(trip, member),
         "read_only": trip.lifecycle_state != "available",
     }
@@ -405,7 +407,7 @@ def _detail(session, trip: TripModel, actor: GroupMemberModel) -> dict:
         if item.kind == "place" and item.poi_id:
             supporters[item.poi_id].update({item.member_id, *votes.get(item.id, ())})
     return {
-        **_summary(trip, actor, sum(member.active for member in members)),
+        **_summary(trip, actor, sum(member.active for member in members), group.cover_id if group else None),
         "member_id": str(actor.id),
         "pinned_meeting": _message_public(pinned, pinned_author)
         if pinned is not None and pinned.trip_id == trip.trip_id else None,
@@ -495,7 +497,8 @@ class TripGroupService:
                 func.count(GroupMemberModel.id).label("count"),
             ).where(GroupMemberModel.active.is_(True)).group_by(GroupMemberModel.trip_id).subquery()
             rows = session.execute(
-                select(TripModel, GroupMemberModel, attendees.c.count)
+                select(TripModel, GroupMemberModel, attendees.c.count, TripGroupModel.cover_id)
+                .join(TripGroupModel, TripGroupModel.trip_id == TripModel.trip_id)
                 .join(
                     GroupMemberModel,
                     GroupMemberModel.trip_id == TripModel.trip_id,
@@ -508,7 +511,7 @@ class TripGroupService:
                 )
                 .order_by(TripModel.start_date.desc(), TripModel.trip_id)
             )
-            return {"items": [_summary(trip, member, count) for trip, member, count in rows]}
+            return {"items": [_summary(*row) for row in rows]}
 
     def enable(self, account_id: UUID, trip_id: UUID) -> dict:
         with session_scope(self.database_url) as session:
@@ -533,6 +536,30 @@ class TripGroupService:
         with session_scope(self.database_url) as session:
             trip = _trip(session, trip_id)
             return _detail(session, trip, _require_actor(session, account_id, trip))
+
+    def cover(self, account_id: UUID, trip_id: UUID) -> dict:
+        with session_scope(self.database_url) as session:
+            require_trip_group(session, account_id, trip_id)
+            data = session.get(TripGroupModel, trip_id).cover_jpeg
+            return {"jpeg": base64.b64encode(data).decode("ascii") if data else None}
+
+    def set_cover(self, account_id: UUID, trip_id: UUID, jpeg: str | None, preset: str | None = None) -> dict:
+        with session_scope(self.database_url) as session:
+            trip = require_trip_group(session, account_id, trip_id, leader=True, lock=True)
+            _require_writable(trip)
+            group = session.get(TripGroupModel, trip_id)
+            data = None
+            if jpeg is not None:
+                try:
+                    data = base64.b64decode(jpeg, validate=True)
+                except ValueError:
+                    raise _invalid("Ảnh không hợp lệ.") from None
+                if (len(data) > 262144 or not data.startswith(bytes.fromhex("ffd8ff"))
+                        or not data.endswith(bytes.fromhex("ffd9"))):
+                    raise _invalid("Chọn ảnh JPEG tối đa 256 KB.")
+            group.cover_jpeg = data
+            group.cover_id = str(uuid4()) if data else preset
+            return {"cover_id": group.cover_id}
 
     def create_invite(self, account_id: UUID, trip_id: UUID) -> dict:
         with session_scope(self.database_url) as session:

@@ -9,6 +9,42 @@ import 'package:flutter/services.dart';
 
 void main() {
   test(
+    'Group covers and expenses stay with the selected sample trip',
+    () async {
+      final sample = SampleGroupClient();
+      addTearDown(sample.close);
+      final repo = GroupRepository(
+        ApiClient(client: sample, baseUrl: 'https://sample.invalid'),
+      );
+      expect((await repo.list()).map((e) => e['trip_id']), [
+        'sample',
+        'coast',
+        'food',
+      ]);
+      await repo.setCover('food', null, preset: 'son-tra');
+      expect((await repo.list()).last['cover_id'], 'son-tra');
+      await repo.setCover('sample', 'aGVsbG8=');
+      expect(await repo.cover('sample'), 'aGVsbG8=');
+      expect(await repo.cover('coast'), isNull);
+      await repo.setCover('sample', null);
+      expect(await repo.cover('sample'), isNull);
+      expect((await repo.get('food'))['cover_id'], 'son-tra');
+      final before = await repo.get('coast');
+      await repo.createExpense('sample', {
+        'kind': 'expense',
+        'payer_id': 'an',
+        'member_ids': ['an', 'mi'],
+        'amount_vnd': 4321,
+      }, 'separate');
+      expect((await repo.get('coast'))['spent_vnd'], before['spent_vnd']);
+      expect(
+        (await repo.get('sample'))['spent_vnd'],
+        isNot(before['spent_vnd']),
+      );
+    },
+  );
+
+  test(
     'Demo ledger recomputes exact shares, corrections and session isolation',
     () async {
       final sample = SampleGroupClient();

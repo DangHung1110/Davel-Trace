@@ -11,8 +11,45 @@ import 'split_shares.dart';
 class SampleGroupClient extends http.BaseClient {
   static const names = ['Minh An', 'Thảo Vy', 'Hà Mi', 'Quốc Đạt'];
   static const ids = ['an', 'vy', 'mi', 'dat'];
-  SampleGroupClient({DemoManagementRepository? catalog, this.interests})
-    : catalog = catalog ?? DemoManagementRepository();
+  SampleGroupClient({
+    DemoManagementRepository? catalog,
+    this.interests,
+    this.tripId = 'sample',
+  }) : catalog = catalog ?? DemoManagementRepository() {
+    _detail['trip_id'] = tripId;
+    if (tripId == 'coast') {
+      _detail.addAll({
+        'title': 'Cuối tuần ở Mỹ Khê',
+        'start_date': '2026-05-09',
+        'end_date': '2026-05-10',
+      });
+    }
+    if (tripId == 'food') {
+      _detail.addAll({
+        'title': 'Ăn gì ở Đà Nẵng?',
+        'start_date': '2026-06-13',
+        'end_date': '2026-06-13',
+      });
+    }
+  }
+  final String tripId;
+  String? _cover;
+  late final _others = [
+    for (final id in ['coast', 'food'])
+      SampleGroupClient(catalog: catalog, interests: interests, tripId: id),
+  ];
+  Json get _summary => {
+    for (final key in [
+      'trip_id',
+      'title',
+      'start_date',
+      'end_date',
+      'traveler_count',
+      'role',
+      'cover_id',
+    ])
+      key: _detail[key],
+  };
   final DemoManagementRepository catalog;
   final List<String> Function()? interests;
   int _serial = 0;
@@ -137,7 +174,7 @@ class SampleGroupClient extends http.BaseClient {
     ],
   };
 
-  static const _base = '/v1/trip-groups/sample';
+  String get _base => '/v1/trip-groups/$tripId';
   List<Json> get _suggestions => jsonObjects(_detail['suggestions']);
   List<Json> get _messages => jsonObjects(_chat['items']);
 
@@ -185,7 +222,19 @@ class SampleGroupClient extends http.BaseClient {
         orElse: () => throw const FormatException('Không tìm thấy điểm mẫu.'),
       );
     }
-    if (!path.startsWith(_base)) {
+    if (tripId == 'sample') {
+      if (path == '/v1/trip-groups' && method == 'GET') {
+        return {
+          'items': [_summary, for (final trip in _others) trip._summary],
+        };
+      }
+      for (final trip in _others) {
+        if (path == trip._base || path.startsWith('${trip._base}/')) {
+          return trip._handle(request, body);
+        }
+      }
+    }
+    if (path != _base && !path.startsWith('$_base/')) {
       throw const FormatException('Ngoài phạm vi chuyến mẫu.');
     }
     final route = path.substring(_base.length);
@@ -194,6 +243,12 @@ class SampleGroupClient extends http.BaseClient {
     switch ('$method $route') {
       case 'GET ':
         return _detail;
+      case 'GET /cover':
+        return {'jpeg': _cover};
+      case 'PUT /cover':
+        _cover = body['jpeg'] as String?;
+        _detail['cover_id'] = body['preset'] ?? (_cover == null ? null : _id);
+        return {'cover_id': _detail['cover_id']};
       case 'GET /plans':
         return _plans;
       case 'GET /chat':
