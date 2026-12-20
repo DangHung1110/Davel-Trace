@@ -11,6 +11,8 @@ import '../../../theme/app_theme.dart';
 import '../../auth/auth.dart';
 import '../../expenses/expenses.dart';
 import '../../groups/groups.dart';
+import '../../groups/data/sample_group.dart';
+import '../../management/data/demo_management_repository.dart';
 import '../../itinerary/itinerary.dart';
 import '../../management/domain/models.dart';
 import '../../map/map.dart';
@@ -114,28 +116,30 @@ class _MainShellState extends State<MainShell> {
   Future<void> _openGroups({bool expenses = false}) async {
     final api = widget.api;
     if (api == null) {
-      final auth = widget.auth;
-      if (auth?.status != AuthStatus.demo) return;
-      final signIn = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Đi cùng gia đình và bạn bè'),
-          content: const Text(
-            'Đăng nhập để tạo chuyến nhóm hoặc tham gia bằng mã mời.',
+      if (widget.state.repository is! DemoManagementRepository) return;
+      final sample = SampleGroupClient();
+      try {
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute(
+            builder: (_) => GroupTripScreen(
+              repository: GroupRepository(
+                ApiClient(client: sample, baseUrl: 'https://sample.invalid'),
+              ),
+              tripId: 'sample',
+              openExpensesOnStart: expenses,
+              onOpenPlanning: () async {},
+              onSignIn: widget.auth?.status == AuthStatus.demo
+                  ? () {
+                      Navigator.of(context).pop();
+                      widget.auth?.leaveDemo();
+                    }
+                  : null,
+            ),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Quay lại'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Đăng nhập'),
-            ),
-          ],
-        ),
-      );
-      if (mounted && signIn == true) auth!.leaveDemo();
+        );
+      } finally {
+        sample.close();
+      }
       return;
     }
     final state = widget.state;
@@ -226,7 +230,11 @@ class _MainShellState extends State<MainShell> {
       children: [
         TripsScreen(
           state: state,
-          onOpenGroups: widget.auth == null ? null : _openGroups,
+          onOpenGroups:
+              widget.auth == null &&
+                  state.repository is! DemoManagementRepository
+              ? null
+              : _openGroups,
           groupTripIds: _groupTripIds,
           onOpenMap: () => _select(1),
           onOpenManualMap: () => _select(1, manualRoute: true),
@@ -258,7 +266,9 @@ class _MainShellState extends State<MainShell> {
           const SizedBox.shrink(),
         ExpensesScreen(
           state: state,
-          onOpenGroupExpenses: widget.auth == null
+          onOpenGroupExpenses:
+              widget.auth == null &&
+                  state.repository is! DemoManagementRepository
               ? null
               : () => _openGroups(expenses: true),
           onOpenTrips: () {
@@ -312,7 +322,9 @@ class _MainShellState extends State<MainShell> {
                   children: [
                     _DesktopSidebar(
                       selectedIndex: _selectedIndex,
-                      hasGroups: widget.auth != null,
+                      hasGroups:
+                          widget.auth != null ||
+                          state.repository is DemoManagementRepository,
                       onSelect: (index) {
                         HapticFeedback.selectionClick();
                         if (index == 0) _tripCollectionRequest++;
@@ -704,6 +716,9 @@ class _DesktopContextPane extends StatelessWidget {
     final s = trip.startDate;
     final e = trip.endDate;
     final days = (e.difference(s).inDays + 1).clamp(1, 365);
+    if (days == 1 && selectedIndex != 1) {
+      return '${s.day} thg ${s.month}, ${s.year} · ${trip.travelers} người';
+    }
     final nights = (days - 1).clamp(0, 364);
     return '${s.day} – ${e.day} thg ${e.month}, ${e.year} · $days ngày $nights đêm';
   }
@@ -782,7 +797,7 @@ class _DesktopContextPane extends StatelessWidget {
                   timeText: _hhmm(activities[i].startAt),
                   title: activities[i].title,
                   subtitle: [
-                    activities[i].category,
+                    selectedIndex == 1 ? activities[i].category : poiTypeLabel(activities[i].category),
                     if (activities[i].endAt
                             .difference(activities[i].startAt)
                             .inMinutes >

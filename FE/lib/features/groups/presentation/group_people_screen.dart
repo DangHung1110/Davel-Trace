@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
 import 'package:flutter/services.dart';
 
 import '../../../shared/widgets/surface_card.dart';
@@ -220,6 +221,7 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
             .where((person) => person['id'] == group.memberId)
             .firstOrNull;
         return Scaffold(
+          backgroundColor: context.mvp3.paper,
           appBar: AppBar(title: const Text('Thành viên')),
           body: SafeArea(
             bottom: false,
@@ -232,30 +234,47 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
                   if (group.failure case String failure)
                     GroupProblem(message: failure, onRetry: _refresh),
                   if (group.detail != null) ...[
-                    SectionHeader(
-                      title: 'Người đi cùng',
-                      subtitle: 'Người đi thực tế được tính theo thông tin chuyến đi, kể cả người chưa tham gia app.',
-                      trailing: StatusPill(
-                        label: '${group.members.length} người',
-                        background: AppColors.sand,
-                        foreground: AppColors.primaryDark,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Người đi cùng',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                        ),
+                        Text(
+                          '${group.members.length} người',
+                          style: TextStyle(color: context.mvp3.muted),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Người đi thực tế được tính theo thông tin chuyến đi, kể cả người chưa tham gia app.',
+                      style: TextStyle(
+                        color: context.mvp3.muted,
+                        fontSize: 13,
+                        height: 1.5,
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    GroupedSettingsCard(
+                    const SizedBox(height: 14),
+                    Column(
                       children: [
-                        for (final person in group.members)
+                        for (final (i, person) in group.members.indexed)
                           Padding(
                             key: ValueKey('group-member-${person['id']}'),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 12,
-                            ),
+                            padding: const EdgeInsets.symmetric(vertical: 12),
                             child: Row(
                               children: [
                                 AvatarInitials(
                                   label: textField(person, 'display_name'),
-                                  size: 40,
+                                  size: 42,
+                                  background: context.mvp3
+                                      .toneAt(i % 4)
+                                      .background,
+                                  foreground: context.mvp3
+                                      .toneAt(i % 4)
+                                      .foreground,
                                 ),
                                 const SizedBox(width: 12),
                                 Expanded(
@@ -271,27 +290,12 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
                                             ?.copyWith(fontSize: 15),
                                       ),
                                       const SizedBox(height: 4),
-                                      StatusPill(
-                                        label:
-                                            '${groupRole(person)}${person['id'] == group.memberId ? ' · Bạn' : ''}',
-                                        background:
-                                            const {
-                                              'leader',
-                                              'owner',
-                                            }.contains(person['role'])
-                                            ? AppColors.sand
-                                            : person['is_guest'] == true
-                                            ? AppColors.warningSoft
-                                            : AppColors.surfaceLow,
-                                        foreground:
-                                            const {
-                                              'leader',
-                                              'owner',
-                                            }.contains(person['role'])
-                                            ? AppColors.primaryDark
-                                            : person['is_guest'] == true
-                                            ? AppColors.warning
-                                            : AppColors.muted,
+                                      Text(
+                                        '${groupRole(person)}${person['id'] == group.memberId ? ' · Bạn' : ''}',
+                                        style: TextStyle(
+                                          color: context.mvp3.muted,
+                                          fontSize: 13,
+                                        ),
                                       ),
                                     ],
                                   ),
@@ -352,7 +356,7 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
                               ),
                           ],
                         ),
-                    ] else if (me != null) ...[
+                    ] else if (me != null && group.canEdit) ...[
                       const SizedBox(height: 20),
                       SizedBox(
                         width: double.infinity,

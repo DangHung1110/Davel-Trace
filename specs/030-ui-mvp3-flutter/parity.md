@@ -1,5 +1,7 @@
 # Round 2 Mixed Design Board (MVP 2 Map + MVP 3 Rest, Unified Forest Tactile Material) → Flutter Parity (`specs/030-ui-mvp3-flutter/parity.md`)
 
+> See [Round 3 updates](remaining-screens.md) for the subsequent non-map implementation and demo access. The table below records the earlier audit.
+
 - **Tag rollback point:** `ui-round1` at `5d5d31c` (local tag, not pushed).
 - **Source of truth:**
   - **MVP 2 (`FE_preview/board-mvp2.html|css|js`):** All F1 Map/Route screens + Forest Tactile material (`1.5px` dark borders, `0 2px 0` hard tactile shadow, pill controls, raised center FAB, monospace tabular numerals).

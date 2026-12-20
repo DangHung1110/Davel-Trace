@@ -54,6 +54,21 @@ String groupRole(Json item) => switch (item['role']) {
   _ => item['is_guest'] == true ? 'Khách đi cùng' : 'Thành viên',
 };
 
+List<String> groupInitials(GroupState group) => [
+  for (final member in group.members)
+    if (textField(member, 'display_name').trim().isNotEmpty)
+      textField(
+        member,
+        'display_name',
+      ).trim().split(RegExp(r'\s+')).last.characters.first.toUpperCase(),
+];
+
+double voteShare(Json round, Json plan) {
+  final total = jsonObjects(round['alternatives'])
+      .fold<int>(0, (sum, p) => sum + integerField(p, 'vote_count'));
+  return total == 0 ? 0 : integerField(plan, 'vote_count') / total;
+}
+
 class GroupState extends ChangeNotifier {
   GroupState(this.repository, this.tripId, [Json? initial]) : detail = initial;
 
@@ -275,13 +290,13 @@ class GroupStatus extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Icon(icon, color: AppColors.primary, size: 19),
+      Icon(icon, color: context.mvp3.accent, size: 19),
       const SizedBox(width: 8),
       Expanded(
         child: Text(
           text,
           style: Theme.of(context).textTheme.bodySmall
-              ?.copyWith(color: AppColors.muted),
+              ?.copyWith(color: context.mvp3.muted),
         ),
       ),
     ],

@@ -3,6 +3,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../../shared/widgets/mvp3_components.dart';
+
 import '../../../core/errors/api_exception.dart';
 import '../../../core/observability/correlation_id.dart';
 import '../../../shared/widgets/surface_card.dart';
@@ -394,10 +396,11 @@ class _GroupPlansScreenState extends State<GroupPlansScreen> {
                           padding: const EdgeInsets.only(bottom: 12),
                           child: _PlanOption(
                             plan: alternative,
+                            share: voteShare(round, alternative),
                             chosen: alternative['id'] == chosen,
                             onOpen: () => _details(
                               alternative,
-                              title: _planName(alternative),
+                              title: groupPlanName(alternative),
                               active: false,
                             ),
                             onVote: _busy || !group.canEdit
@@ -478,7 +481,7 @@ class _GroupPlansScreenState extends State<GroupPlansScreen> {
   }
 }
 
-String _planName(Json plan) {
+String groupPlanName(Json plan) {
   final profile = textField(plan, 'profile');
   final rank = integerField(plan, 'rank');
   return _profiles[profile] ??
@@ -491,12 +494,14 @@ String _distance(Json plan) =>
 class _PlanOption extends StatelessWidget {
   const _PlanOption({
     required this.plan,
+    required this.share,
     required this.chosen,
     required this.onOpen,
     this.onVote,
     this.onAccept,
   });
   final Json plan;
+  final double share;
   final bool chosen;
   final VoidCallback onOpen;
   final VoidCallback? onVote;
@@ -508,9 +513,9 @@ class _PlanOption extends StatelessWidget {
     final activities = jsonObjects(plan['activities']);
     final costs = integerField(plan, 'total_cost_vnd');
     return SurfaceCard(
-      elevated: true,
+      elevated: false,
       radius: 18,
-      borderColor: chosen ? AppColors.primary : AppColors.outline,
+      borderColor: chosen ? context.mvp3.accent : context.mvp3.line,
       padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -527,10 +532,12 @@ class _PlanOption extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          _planName(plan),
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700),
+                        Mvp3VoteOptionTile(
+                          label: groupPlanName(plan),
+                          votes: integerField(plan, 'vote_count'),
+                          fraction: share,
+                          selected: chosen,
+                          onTap: onOpen,
                         ),
                         const SizedBox(height: 6),
                         Wrap(
@@ -569,14 +576,16 @@ class _PlanOption extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 10),
-          _PlanActions(
-            id: id,
-            count: integerField(plan, 'vote_count'),
-            chosen: chosen,
-            onVote: onVote,
-            onAccept: onAccept,
-          ),
+          if (onVote != null || onAccept != null) ...[
+            const SizedBox(height: 10),
+            _PlanActions(
+              id: id,
+              count: integerField(plan, 'vote_count'),
+              chosen: chosen,
+              onVote: onVote,
+              onAccept: onAccept,
+            ),
+          ],
         ],
       ),
     );
@@ -721,7 +730,7 @@ class _GroupPlanDetail extends StatelessWidget {
                 child: Text(priority),
               ),
             const SizedBox(height: 12),
-            if (!active)
+            if (!active && (onVote != null || onAccept != null))
               _PlanActions(
                 id: textField(plan, 'id'),
                 count: integerField(plan, 'vote_count'),

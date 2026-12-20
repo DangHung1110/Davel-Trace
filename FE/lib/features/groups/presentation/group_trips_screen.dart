@@ -3,6 +3,8 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import '../../../shared/widgets/mvp3_components.dart';
+
 import '../../../core/networking/api_client.dart';
 import '../../../shared/widgets/surface_card.dart';
 import '../../../theme/app_theme.dart';
@@ -445,6 +447,7 @@ class GroupTripScreen extends StatefulWidget {
     this.onOpenReplan,
     this.onEditTrip,
     this.initial,
+    this.onSignIn,
     this.openExpensesOnStart = false,
   });
 
@@ -454,6 +457,7 @@ class GroupTripScreen extends StatefulWidget {
   final Future<void> Function()? onOpenReplan;
   final Future<void> Function()? onEditTrip;
   final Json? initial;
+  final VoidCallback? onSignIn;
   final bool openExpensesOnStart;
 
   @override
@@ -570,9 +574,15 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
         final options = jsonObjects(round['alternatives']).length;
         final active = jsonObject(_plans?['active']);
         return Scaffold(
+          backgroundColor: context.mvp3.paper,
           appBar: AppBar(
             title: const Text('Chuyến nhóm'),
             actions: [
+              if (widget.onSignIn != null)
+                TextButton(
+                  onPressed: widget.onSignIn,
+                  child: const Text('Đăng nhập'),
+                ),
               IconButton(
                 onPressed: _refresh,
                 tooltip: 'Cập nhật chuyến nhóm',
@@ -589,106 +599,70 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
                       physics: const AlwaysScrollableScrollPhysics(),
                       padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
                       children: [
+                        if (detail?['sample'] == true)
+                          const Padding(
+                            padding: EdgeInsets.only(bottom: 12),
+                            child: GroupStatus(
+                              icon: Icons.visibility_outlined,
+                              text: 'Chuyến đi mẫu · Chỉ xem',
+                            ),
+                          ),
                         if (_group.failure case String failure)
                           GroupProblem(message: failure, onRetry: _refresh),
                         if (detail != null) ...[
-                          HeroBannerCard(
-                            radius: 20,
-                            padding: const EdgeInsets.all(18),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  textField(detail, 'title'),
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .headlineMedium
-                                      ?.copyWith(
-                                        color: Colors.white,
-                                        fontSize: 22,
-                                        height: 1.25,
-                                      ),
-                                ),
-                                const SizedBox(height: 10),
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 6,
-                                  children: [
-                                    StatusPill(
-                                      icon: Icons.calendar_today_rounded,
-                                      label: groupDateRange(detail),
-                                      background: Colors.white.withValues(
-                                        alpha: 0.16,
-                                      ),
-                                      foreground: Colors.white,
-                                    ),
-                                    StatusPill(
-                                      icon: Icons.people_outline_rounded,
-                                      label:
-                                          '${_partySize(detail)} người đi · ${groupRole(detail)}',
-                                      background: Colors.white.withValues(
-                                        alpha: 0.16,
-                                      ),
-                                      foreground: Colors.white,
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 16),
-                                Container(
-                                  height: 1,
-                                  color: Colors.white.withValues(alpha: 0.16),
-                                ),
-                                const SizedBox(height: 14),
-                                Text(
-                                  options > 0
-                                      ? 'Có phương án để góp ý'
-                                      : active.isNotEmpty
-                                      ? 'Lịch chung đã chốt'
-                                      : 'Cùng chuẩn bị lịch',
-                                  style: Theme.of(context).textTheme.titleMedium
-                                      ?.copyWith(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  options > 0
-                                      ? '$options phương án đang mở để cả nhóm xem và bình chọn.'
-                                      : active.isNotEmpty
-                                      ? 'Xem các điểm dừng và lộ trình của nhóm.'
-                                      : _group.isLeader
-                                      ? 'Mời mọi người góp ý rồi tạo lịch cho cả chuyến.'
-                                      : 'Gửi điểm bạn muốn ghé để nhóm trưởng đưa vào lịch.',
-                                  style: Theme.of(context).textTheme.bodySmall
-                                      ?.copyWith(
-                                        color: Colors.white.withValues(
-                                          alpha: 0.88,
-                                        ),
-                                      ),
-                                ),
-                                const SizedBox(height: 14),
-                                SizedBox(
-                                  width: double.infinity,
-                                  child: FilledButton.icon(
-                                    key: const Key('open-group-plans'),
-                                    style: FilledButton.styleFrom(
-                                      backgroundColor: Colors.white,
-                                      foregroundColor: AppColors.primaryDark,
-                                    ),
-                                    onPressed: () => _open(_plansScreen()),
-                                    icon: const Icon(
-                                      Icons.event_note_rounded,
-                                      size: 18,
-                                    ),
-                                    label: Text(
-                                      active.isNotEmpty || options > 0
-                                          ? 'Xem lịch và phương án'
-                                          : 'Mở lịch chung',
-                                    ),
-                                  ),
-                                ),
-                              ],
+                          Mvp3TripCoverCard(
+                            title: textField(detail, 'title'),
+                            subtitle:
+                                '${groupDateRange(detail)} · ${_partySize(detail)} người đi · ${groupRole(detail)}',
+                            memberInitials: groupInitials(_group),
+                            onFacesTap: () =>
+                                _open(GroupPeopleScreen(group: _group)),
+                          ),
+                          const SizedBox(height: 20),
+                          Text(
+                            options > 0
+                                ? 'Bình chọn lịch trình'
+                                : active.isNotEmpty
+                                ? 'Lịch chung đã chốt'
+                                : 'Cùng chuẩn bị lịch',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            options > 0
+                                ? 'Xem chi tiết $options phương án trước khi chọn.'
+                                : active.isNotEmpty
+                                ? 'Xem các điểm dừng và lộ trình của nhóm.'
+                                : _group.isLeader
+                                ? 'Mời mọi người góp ý rồi tạo lịch cho cả chuyến.'
+                                : 'Gửi điểm bạn muốn ghé để nhóm trưởng đưa vào lịch.',
+                            style: TextStyle(color: context.mvp3.muted),
+                          ),
+                          const SizedBox(height: 12),
+                          for (final plan in jsonObjects(round['alternatives']))
+                            Mvp3VoteOptionTile(
+                              label: groupPlanName(plan),
+                              votes: integerField(plan, 'vote_count'),
+                              fraction: voteShare(round, plan),
+                              selected:
+                                  round['my_vote'] != null &&
+                                  round['my_vote'] == plan['id'],
+                              onTap: () => _open(_plansScreen()),
+                            ),
+                          SizedBox(
+                            width: double.infinity,
+                            child: FilledButton.icon(
+                              key: const Key('open-group-plans'),
+                              onPressed: () => _open(_plansScreen()),
+                              icon: const Icon(
+                                Icons.event_note_rounded,
+                                size: 18,
+                              ),
+                              label: Text(
+                                active.isNotEmpty || options > 0
+                                    ? 'Xem lịch và phương án'
+                                    : 'Mở lịch chung',
+                              ),
                             ),
                           ),
                           const SizedBox(height: 20),

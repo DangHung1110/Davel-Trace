@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../../shared/widgets/mvp3_components.dart';
+
 import '../../../core/errors/api_exception.dart';
 import '../../../shared/widgets/surface_card.dart';
 import '../../../theme/app_theme.dart';
@@ -231,9 +233,13 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
     final readOnly = !group.canEdit;
     final pinned = jsonObject(group.detail?['pinned_meeting']);
     return Scaffold(
+      backgroundColor: context.mvp3.paper,
       appBar: AppBar(
         title: const Text('Trò chuyện'),
         actions: [
+          if (groupInitials(group).isNotEmpty &&
+              MediaQuery.sizeOf(context).width >= 370)
+            Mvp3AvatarStack(initials: groupInitials(group)),
           IconButton(
             tooltip: 'Tải lại tin nhắn',
             onPressed: _refresh,
@@ -296,19 +302,19 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                             IconButton(
                               tooltip: 'Bỏ ghim điểm hẹn',
                               onPressed: _pinning ? null : () => _pin(null),
-                              icon: const Icon(
+                              icon: Icon(
                                 Icons.close_rounded,
                                 size: 20,
-                                color: AppColors.subtle,
+                                color: context.mvp3.muted,
                               ),
                             )
                           else
-                            const Padding(
-                              padding: EdgeInsets.only(right: 6),
+                            Padding(
+                              padding: const EdgeInsets.only(right: 6),
                               child: Icon(
                                 Icons.chevron_right_rounded,
                                 size: 20,
-                                color: AppColors.subtle,
+                                color: context.mvp3.muted,
                               ),
                             ),
                         ],
@@ -582,23 +588,13 @@ class _ChatMessage extends StatelessWidget {
     final senderName = isMine ? 'Bạn' : textField(item, 'display_name').trim();
     final bubble = DecoratedBox(
       decoration: BoxDecoration(
-        color: isMine ? AppColors.primary : AppColors.surface,
+        color: isMine ? context.mvp3.soft : context.mvp3.ground,
         borderRadius: BorderRadius.only(
           topLeft: const Radius.circular(18),
           topRight: const Radius.circular(18),
           bottomLeft: Radius.circular(isMine ? 18 : 5),
           bottomRight: Radius.circular(isMine ? 5 : 18),
         ),
-        border: isMine ? null : Border.all(color: AppColors.outline),
-        boxShadow: isMine
-            ? null
-            : const [
-                BoxShadow(
-                  color: Color(0x0A0F172A),
-                  blurRadius: 8,
-                  offset: Offset(0, 2),
-                ),
-              ],
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
@@ -610,38 +606,28 @@ class _ChatMessage extends StatelessWidget {
                 margin: const EdgeInsets.only(bottom: 7),
                 padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
                 decoration: BoxDecoration(
-                  color: isMine
-                      ? Colors.white.withValues(alpha: 0.14)
-                      : AppColors.surfaceLow,
+                  color: context.mvp3.paper,
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text(
                   'Trả lời · ${textField(reply, 'text')}',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: isMine
-                        ? Colors.white.withValues(alpha: 0.88)
-                        : AppColors.muted,
-                  ),
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: context.mvp3.muted),
                 ),
               ),
             if (message.isNotEmpty)
               Text(
                 message,
-                style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                  fontSize: 14.5,
-                  color: isMine ? Colors.white : AppColors.ink,
-                ),
+                style: Theme.of(context).textTheme.bodyLarge
+                    ?.copyWith(fontSize: 14.5, color: context.mvp3.ink),
               ),
             if (place.isNotEmpty) ...[
-              if (message.isNotEmpty) const SizedBox(height: 8),
               TextButton.icon(
                 style: TextButton.styleFrom(
-                  backgroundColor: isMine
-                      ? Colors.white.withValues(alpha: 0.18)
-                      : AppColors.sand,
-                  foregroundColor: isMine ? Colors.white : AppColors.primary,
+                  backgroundColor: context.mvp3.paper,
+                  foregroundColor: context.mvp3.accent,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 11,
                     vertical: 6,
@@ -699,7 +685,7 @@ class _ChatMessage extends StatelessWidget {
                           style: AppTheme.numeric(
                             Theme.of(context).textTheme.bodySmall?.copyWith(
                               fontSize: 11.5,
-                              color: AppColors.subtle,
+                              color: context.mvp3.muted,
                             ),
                           ),
                         ),
@@ -709,7 +695,7 @@ class _ChatMessage extends StatelessWidget {
                           tooltip: 'Tùy chọn tin nhắn',
                           padding: EdgeInsets.zero,
                           iconSize: 18,
-                          iconColor: AppColors.subtle,
+                          iconColor: context.mvp3.muted,
                           onSelected: (value) => value == 'reply'
                               ? onReply?.call()
                               : onPin?.call(),

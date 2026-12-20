@@ -441,6 +441,7 @@ class Mvp3TripCoverCard extends StatelessWidget {
     this.memberInitials = const [],
     this.onTap,
     this.onFacesTap,
+    this.topAction,
   });
 
   final String title;
@@ -449,6 +450,7 @@ class Mvp3TripCoverCard extends StatelessWidget {
   final List<String> memberInitials;
   final VoidCallback? onTap;
   final VoidCallback? onFacesTap;
+  final Widget? topAction;
 
   @override
   Widget build(BuildContext context) {
@@ -497,7 +499,9 @@ class Mvp3TripCoverCard extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (memberInitials.isNotEmpty)
+                      if (topAction != null)
+                        Align(alignment: Alignment.centerRight, child: topAction)
+                      else if (memberInitials.isNotEmpty)
                         Align(
                           alignment: Alignment.centerRight,
                           child: Mvp3AvatarStack(
@@ -507,7 +511,7 @@ class Mvp3TripCoverCard extends StatelessWidget {
                         )
                       else
                         SizedBox(height: largeText ? 12 : (height * 0.36).clamp(32, 72)),
-                      if (memberInitials.isNotEmpty)
+                      if (memberInitials.isNotEmpty || topAction != null)
                         SizedBox(height: largeText ? 12 : (height * 0.2).clamp(20, 48)),
                       Text(
                         title,

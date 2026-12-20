@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../../shared/widgets/mvp3_components.dart';
+import 'planning_steps.dart';
+
 import '../../../app_state.dart';
 import '../../../core/errors/api_exception.dart';
 import '../../../core/networking/api_client.dart';
@@ -157,8 +160,65 @@ class ItineraryScreen extends StatelessWidget {
     final itinerary = state.itinerary;
     final dayActivities = state.activitiesForSelectedDay;
     final savedPlan = state.savedPlanForSelectedDay;
+    final tripActions = trip == null
+        ? const SizedBox.shrink()
+        : Material(
+            color: MediaQuery.sizeOf(context).width >= 1160
+                ? const Color(0xff006954)
+                : Colors.black45,
+            borderRadius: BorderRadius.circular(32),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  key: const Key('open-trip-map-button'),
+                  tooltip: 'Mở bản đồ lịch đã lưu',
+                  onPressed: onOpenMap,
+                  style: IconButton.styleFrom(
+                    backgroundColor: Colors.white.withValues(alpha: 0.18),
+                    foregroundColor: Colors.white,
+                  ),
+                  icon: const Icon(Icons.map_rounded, size: 20),
+                ),
+                PopupMenuButton<String>(
+                  enabled: !state.isMutating && !state.isPlanning,
+                  tooltip: 'Tùy chọn chuyến đi',
+                  iconColor: Colors.white,
+                  onSelected: (value) {
+                    if (value == 'edit') {
+                      _tripEditor(context, trip: trip);
+                    }
+                    if (value == 'delete') {
+                      _deleteTrip(context);
+                    }
+                    if (value == 'archive') {
+                      _archiveTrip(context);
+                    }
+                    if (value == 'clear') {
+                      _runAction(context, state.clearActiveTrip);
+                    }
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'edit', child: Text('Sửa chuyến đi')),
+                    PopupMenuItem(
+                      value: 'clear',
+                      child: Text('Bỏ chọn chuyến đang dùng'),
+                    ),
+                    PopupMenuItem(
+                      value: 'archive',
+                      child: Text('Lưu trữ chuyến đi'),
+                    ),
+                    PopupMenuItem(
+                      value: 'delete',
+                      child: Text('Xóa chuyến đi'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
     return ColoredBox(
-      color: AppColors.canvas,
+      color: context.mvp3.paper,
       child: Column(
         children: [
           AppHeader(
@@ -181,148 +241,46 @@ class ItineraryScreen extends StatelessWidget {
                     child: ListView(
                       padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
                       children: [
-                        HeroBannerCard(
-                          radius: 20,
-                          padding: const EdgeInsets.fromLTRB(16, 14, 10, 16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                        if (MediaQuery.sizeOf(context).width >= 1160)
+                          Row(
                             children: [
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(
-                                    child: Padding(
-                                      padding: const EdgeInsets.only(top: 2),
-                                      child: Text(
-                                        trip.title,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .titleLarge
-                                            ?.copyWith(
-                                              color: Colors.white,
-                                              fontSize: 20,
-                                              height: 1.25,
-                                            ),
-                                      ),
-                                    ),
-                                  ),
-                                  IconButton(
-                                    key: const Key('open-trip-map-button'),
-                                    tooltip: 'Mở bản đồ lịch đã lưu',
-                                    onPressed: onOpenMap,
-                                    style: IconButton.styleFrom(
-                                      backgroundColor: Colors.white.withValues(
-                                        alpha: 0.18,
-                                      ),
-                                      foregroundColor: Colors.white,
-                                    ),
-                                    icon: const Icon(
-                                      Icons.map_rounded,
-                                      size: 20,
-                                    ),
-                                  ),
-                                  PopupMenuButton<String>(
-                                    enabled:
-                                        !state.isMutating && !state.isPlanning,
-                                    tooltip: 'Tùy chọn chuyến đi',
-                                    iconColor: Colors.white,
-                                    onSelected: (value) {
-                                      if (value == 'edit') {
-                                        _tripEditor(context, trip: trip);
-                                      }
-                                      if (value == 'delete') {
-                                        _deleteTrip(context);
-                                      }
-                                      if (value == 'archive') {
-                                        _archiveTrip(context);
-                                      }
-                                      if (value == 'clear') {
-                                        _runAction(
-                                          context,
-                                          state.clearActiveTrip,
-                                        );
-                                      }
-                                    },
-                                    itemBuilder: (_) => const [
-                                      PopupMenuItem(
-                                        value: 'edit',
-                                        child: Text('Sửa chuyến đi'),
-                                      ),
-                                      PopupMenuItem(
-                                        value: 'clear',
-                                        child: Text('Bỏ chọn chuyến đang dùng'),
-                                      ),
-                                      PopupMenuItem(
-                                        value: 'archive',
-                                        child: Text('Lưu trữ chuyến đi'),
-                                      ),
-                                      PopupMenuItem(
-                                        value: 'delete',
-                                        child: Text('Xóa chuyến đi'),
-                                      ),
-                                    ],
-                                  ),
-                                ],
+                              Expanded(
+                                child: Text(
+                                  trip.title,
+                                  style: Theme.of(context).textTheme.titleLarge,
+                                ),
                               ),
-                              const SizedBox(height: 10),
-                              Row(
-                                children: [
-                                  Icon(
-                                    Icons.calendar_today_rounded,
-                                    size: 14,
-                                    color: Colors.white.withValues(alpha: 0.85),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Expanded(
-                                    child: Text(
-                                      '${_shortDate(trip.startDate)} đến ${_shortDate(trip.endDate)}',
-                                      style: AppTheme.numeric(
-                                        Theme.of(context).textTheme.bodyMedium
-                                            ?.copyWith(
-                                              color: Colors.white.withValues(
-                                                alpha: 0.94,
-                                              ),
-                                              fontWeight: FontWeight.w500,
-                                            ),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 10),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 6,
-                                children: [
-                                  StatusPill(
-                                    icon: Icons.schedule_rounded,
-                                    label:
-                                        '${trip.dayStart.substring(0, 5)}–${trip.dayEnd.substring(0, 5)}',
-                                    background: Colors.white.withValues(
-                                      alpha: 0.16,
-                                    ),
-                                    foreground: Colors.white,
-                                  ),
-                                  StatusPill(
-                                    icon: Icons.people_outline_rounded,
-                                    label: '${trip.travelers} người',
-                                    background: Colors.white.withValues(
-                                      alpha: 0.16,
-                                    ),
-                                    foreground: Colors.white,
-                                  ),
-                                  StatusPill(
-                                    icon: Icons.payments_outlined,
-                                    label: moneyVnd(trip.budgetVnd),
-                                    background: Colors.white.withValues(
-                                      alpha: 0.16,
-                                    ),
-                                    foreground: Colors.white,
-                                  ),
-                                ],
-                              ),
+                              const SizedBox(width: 8),
+                              tripActions,
                             ],
+                          )
+                        else
+                          Mvp3TripCoverCard(
+                            title: trip.title,
+                            subtitle:
+                                '${_shortDate(trip.startDate)}${trip.startDate == trip.endDate ? '' : ' đến ${_shortDate(trip.endDate)}'} · ${trip.travelers} người',
+                            height: 186,
+                            topAction: tripActions,
                           ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            StatusPill(
+                              icon: Icons.schedule_rounded,
+                              label:
+                                  '${trip.dayStart.substring(0, 5)}–${trip.dayEnd.substring(0, 5)}',
+                              background: context.mvp3.soft,
+                              foreground: context.mvp3.accent,
+                            ),
+                            StatusPill(
+                              icon: Icons.payments_outlined,
+                              label: moneyVnd(trip.budgetVnd),
+                              background: context.mvp3.ground,
+                              foreground: context.mvp3.ink,
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 14),
                         LayoutBuilder(
@@ -600,62 +558,103 @@ class PlanningScreen extends StatelessWidget {
       builder: (context, _) => ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
         children: [
-          Text(
-            state.activeTrip?.title ?? 'Chuyến đi',
-            style: Theme.of(context).textTheme.headlineMedium,
-          ),
-          const SizedBox(height: 4),
-          Text(
-            groupApi == null
-                ? 'Lịch trình chỉ thay đổi khi bạn xác nhận một phương án.'
-                : 'Cả nhóm sẽ nhận được phương án để xem và bình chọn. Bạn chốt lịch khi đã sẵn sàng.',
-          ),
-          if (groupApi != null)
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton.icon(
-                onPressed: state.isPlanning
-                    ? null
-                    : () => Navigator.of(context).maybePop(),
-                icon: const Icon(Icons.arrow_back),
-                label: const Text('Quay lại Lịch nhóm'),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PlanningSteps(
+                step:
+                    state.isPlanning ||
+                        state.isInterpreting ||
+                        state.aiProposal != null
+                    ? 2
+                    : state.planAlternatives.isNotEmpty
+                    ? 3
+                    : 1,
               ),
-            ),
-          const SizedBox(height: 12),
-          if (groupApi == null)
-            SurfaceCard(
-              padding: EdgeInsets.zero,
-              child: GroupedActionRow(
-                key: const Key('planning-preferences-button'),
-                icon: Icons.tune_rounded,
-                iconBackground: AppColors.sand,
-                iconColor: AppColors.primary,
-                title: 'Sở thích du lịch',
-                onTap: state.isPlanning
-                    ? null
-                    : () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => Scaffold(
-                            appBar: AppBar(
-                              title: const Text('Sở thích du lịch'),
-                            ),
-                            body: AnimatedBuilder(
-                              animation: state,
-                              builder: (_, _) => ProfileScreen(
-                                state: state,
-                                showHeader: false,
+              if (state.isPlanning || state.isInterpreting) ...[
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    state.isInterpreting
+                        ? 'Đang đọc mong muốn của bạn'
+                        : 'Đang xếp lịch trình',
+                    style: Theme.of(context).textTheme.headlineSmall,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                LinearProgressIndicator(
+                  color: context.mvp3.accent,
+                  backgroundColor: context.mvp3.soft,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                const SizedBox(height: 18),
+              ] else if (!state.isDemoManagement &&
+                  state.planAlternatives.isEmpty &&
+                  state.aiProposal == null) ...[
+                Text(
+                  'Bạn muốn đi đâu ở Đà Nẵng?',
+                  style: Theme.of(context).textTheme.headlineMedium,
+                ),
+                const SizedBox(height: 8),
+              ],
+              Text(
+                state.activeTrip?.title ?? 'Chuyến đi',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                groupApi == null
+                    ? 'Lịch trình chỉ thay đổi khi bạn xác nhận một phương án.'
+                    : 'Cả nhóm sẽ nhận được phương án để xem và bình chọn. Bạn chốt lịch khi đã sẵn sàng.',
+              ),
+              if (groupApi != null)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    onPressed: state.isPlanning
+                        ? null
+                        : () => Navigator.of(context).maybePop(),
+                    icon: const Icon(Icons.arrow_back),
+                    label: const Text('Quay lại Lịch nhóm'),
+                  ),
+                ),
+              const SizedBox(height: 12),
+              if (groupApi == null)
+                SurfaceCard(
+                  padding: EdgeInsets.zero,
+                  child: GroupedActionRow(
+                    key: const Key('planning-preferences-button'),
+                    icon: Icons.tune_rounded,
+                    iconBackground: AppColors.sand,
+                    iconColor: AppColors.primary,
+                    title: 'Sở thích du lịch',
+                    onTap: state.isPlanning
+                        ? null
+                        : () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => Scaffold(
+                                appBar: AppBar(
+                                  title: const Text('Sở thích du lịch'),
+                                ),
+                                body: AnimatedBuilder(
+                                  animation: state,
+                                  builder: (_, _) => ProfileScreen(
+                                    state: state,
+                                    showHeader: false,
+                                  ),
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      ),
+                  ),
+                ),
+              const SizedBox(height: 8),
+              _PlanningPanel(
+                state: state,
+                groupApi: groupApi,
+                startWithPrompt: startWithPrompt,
               ),
-            ),
-          const SizedBox(height: 8),
-          _PlanningPanel(
-            state: state,
-            groupApi: groupApi,
-            startWithPrompt: startWithPrompt,
+            ],
           ),
         ],
       ),
@@ -863,6 +862,19 @@ class _PlanningPanelState extends State<_PlanningPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (!state.isDemoManagement) const SizedBox(height: 12),
+        if (!state.isDemoManagement)
+          FilledButton.icon(
+            key: const Key('request-ai-interpretation'),
+            onPressed: busy ? null : () => _interpret(context),
+            icon: const Icon(Icons.chat_bubble_outline),
+            label: Text(
+              state.isInterpreting
+                  ? 'AI đang diễn giải…'
+                  : 'Nhập mong muốn với AI',
+            ),
+          ),
+        if (!state.isDemoManagement) const SizedBox(height: 12),
         if (!state.isDemoManagement && state.activeTrip != null) ...[
           SurfaceCard(
             padding: EdgeInsets.zero,
@@ -1038,7 +1050,7 @@ class _PlanningPanelState extends State<_PlanningPanel> {
             ),
           ),
         if (!state.isDemoManagement)
-          FilledButton(
+          OutlinedButton(
             key: const Key('request-plan-button'),
             onPressed: busy
                 ? null
@@ -1049,18 +1061,6 @@ class _PlanningPanelState extends State<_PlanningPanel> {
                   : widget.groupApi == null
                   ? 'Lập từ thông tin đã lưu'
                   : 'Tạo phương án để nhóm xem',
-            ),
-          ),
-        if (!state.isDemoManagement) const SizedBox(height: 4),
-        if (!state.isDemoManagement)
-          OutlinedButton.icon(
-            key: const Key('request-ai-interpretation'),
-            onPressed: busy ? null : () => _interpret(context),
-            icon: const Icon(Icons.chat_bubble_outline),
-            label: Text(
-              state.isInterpreting
-                  ? 'AI đang diễn giải…'
-                  : 'Nhập mong muốn với AI',
             ),
           ),
         if (state.aiMessage != null) ...[
@@ -1734,128 +1734,23 @@ class _PlannedStopTimelineRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final (badgeBg, badgeFg, catIcon) = _categoryVisual();
-    final timeLabel = endTime.isNotEmpty && startTime.isNotEmpty
-        ? '$startTime – $endTime'
-        : startTime;
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            width: 34,
-            child: Column(
-              children: [
-                const SizedBox(height: 12),
-                Container(
-                  width: 26,
-                  height: 26,
-                  decoration: BoxDecoration(
-                    color: badgeFg,
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: badgeFg.withValues(alpha: 0.24),
-                        blurRadius: 6,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    '${index + 1}',
-                    style: AppTheme.numeric(
-                      const TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ),
-                if (!isLast)
-                  Expanded(
-                    child: Container(
-                      width: 2,
-                      margin: const EdgeInsets.symmetric(vertical: 4),
-                      decoration: BoxDecoration(
-                        color: AppColors.outlineStrong,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Padding(
-              padding: EdgeInsets.only(bottom: isLast ? 4 : 10),
-              child: SurfaceCard(
-                elevated: true,
-                radius: 16,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 12,
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (timeLabel.isNotEmpty || dwellMinutes != null) ...[
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 4,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                if (timeLabel.isNotEmpty)
-                                  Text(
-                                    timeLabel,
-                                    style: AppTheme.numeric(
-                                      text.labelMedium?.copyWith(
-                                        color: badgeFg,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ),
-                                if (dwellMinutes != null && dwellMinutes! > 0)
-                                  Text(
-                                    '· dừng $dwellMinutes phút',
-                                    style: AppTheme.numeric(text.bodySmall),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                          ],
-                          Text(
-                            name,
-                            style: text.titleSmall?.copyWith(
-                              fontSize: 15,
-                              color: AppColors.ink,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    IconBadge(
-                      icon: catIcon,
-                      background: badgeBg,
-                      foreground: badgeFg,
-                      size: 36,
-                      iconSize: 18,
-                      radius: 11,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
+    final (bg, fg, icon) = _categoryVisual();
+    return Mvp3StopRow(
+      index: index + 1,
+      active: index == 0,
+      showConnector: !isLast,
+      timeText: startTime,
+      title: name,
+      subtitle: [
+        if (endTime.isNotEmpty) 'Đến $endTime',
+        if (dwellMinutes != null) 'Dừng $dwellMinutes phút',
+      ].join(' · '),
+      trailing: IconBadge(
+        icon: icon,
+        background: bg,
+        foreground: fg,
+        size: 34,
+        iconSize: 17,
       ),
     );
   }
@@ -1910,17 +1805,10 @@ class _ActivityTile extends StatelessWidget {
   final VoidCallback? onMoveDown;
   final ValueChanged<String> onStatus;
 
-  (Color, Color) _catColors(String category) => switch (category) {
-    'food' => (AppColors.secondarySoft, AppColors.secondary),
-    'transport' => (AppColors.tertiarySoft, AppColors.tertiary),
-    'ticket' => (const Color(0xFFF3E8FF), const Color(0xFF7E22CE)),
-    _ => (AppColors.sand, AppColors.primary),
-  };
-
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final (catBg, catFg) = _catColors(activity.category);
+
     final (statusBg, statusFg, statusIcon) = switch (activity.progressState) {
       'completed' => (
         AppColors.successSoft,
@@ -1935,177 +1823,141 @@ class _ActivityTile extends StatelessWidget {
       _ => (AppColors.sand, AppColors.primaryDark, Icons.schedule_rounded),
     };
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: SurfaceCard(
-        elevated: true,
-        padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                IconBadge(
-                  icon: _activityIcon(activity.category),
-                  background: catBg,
-                  foreground: catFg,
-                  size: 40,
-                  iconSize: 20,
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Mvp3StopRow(
+            timeText: _clock(activity.startAt),
+            index: index + 1,
+            active: activity.progressState == 'completed',
+            showConnector: onMoveDown != null,
+            title: activity.title,
+            subtitle: 'Đến ${_clock(activity.endAt)}',
+            onTap: busy ? null : onEdit,
+            trailing: PopupMenuButton<String>(
+              tooltip: 'Tùy chọn hoạt động',
+              enabled: !busy,
+              onSelected: (action) {
+                switch (action) {
+                  case 'edit':
+                    onEdit();
+                  case 'delete':
+                    onDelete();
+                  case 'up':
+                    onMoveUp?.call();
+                  case 'down':
+                    onMoveDown?.call();
+                }
+              },
+              itemBuilder: (_) => [
+                const PopupMenuItem(
+                  value: 'edit',
+                  child: Text('Sửa hoạt động'),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                PopupMenuItem(
+                  value: 'up',
+                  enabled: onMoveUp != null,
+                  child: const Text('Đưa lên'),
+                ),
+                PopupMenuItem(
+                  value: 'down',
+                  enabled: onMoveDown != null,
+                  child: const Text('Đưa xuống'),
+                ),
+                const PopupMenuItem(
+                  value: 'delete',
+                  child: Text('Xóa hoạt động'),
+                ),
+              ],
+            ),
+          ),
+          if (activity.notes.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(right: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: context.mvp3.ground,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                activity.notes,
+                style: text.bodySmall?.copyWith(color: context.mvp3.ink),
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 10,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                'Chi phí dự kiến: ${moneyVnd(activity.estimatedCostVnd)}',
+                style: AppTheme.numeric(text.bodySmall),
+              ),
+              PopupMenuButton<String>(
+                tooltip: 'Đổi trạng thái',
+                enabled: !busy,
+                initialValue: activity.progressState,
+                onSelected: onStatus,
+                itemBuilder: (_) => const [
+                  PopupMenuItem(
+                    value: 'planned',
+                    child: Text('Đã lên kế hoạch'),
+                  ),
+                  PopupMenuItem(
+                    value: 'completed',
+                    child: Text('Đã hoàn thành'),
+                  ),
+                  PopupMenuItem(value: 'skipped', child: Text('Đã bỏ qua')),
+                ],
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 36),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: statusBg,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
+                      Icon(statusIcon, size: 15, color: statusFg),
+                      const SizedBox(width: 6),
                       Text(
-                        '${_clock(activity.startAt)} – ${_clock(activity.endAt)}',
-                        style: AppTheme.numeric(
-                          text.labelMedium?.copyWith(
-                            color: catFg,
-                            fontWeight: FontWeight.w700,
-                          ),
+                        switch (activity.progressState) {
+                          'completed' => 'Đã hoàn thành',
+                          'skipped' => 'Đã bỏ qua',
+                          _ => 'Đã lên kế hoạch',
+                        },
+                        style: TextStyle(
+                          color: statusFg,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
-                      const SizedBox(height: 3),
-                      Text(
-                        activity.title,
-                        style: text.titleSmall?.copyWith(fontSize: 15),
+                      const SizedBox(width: 2),
+                      Icon(
+                        Icons.expand_more_rounded,
+                        size: 16,
+                        color: statusFg,
                       ),
                     ],
                   ),
                 ),
-                PopupMenuButton<String>(
-                  tooltip: 'Tùy chọn hoạt động',
-                  enabled: !busy,
-                  onSelected: (action) {
-                    switch (action) {
-                      case 'edit':
-                        onEdit();
-                      case 'delete':
-                        onDelete();
-                      case 'up':
-                        onMoveUp?.call();
-                      case 'down':
-                        onMoveDown?.call();
-                    }
-                  },
-                  itemBuilder: (_) => [
-                    const PopupMenuItem(
-                      value: 'edit',
-                      child: Text('Sửa hoạt động'),
-                    ),
-                    PopupMenuItem(
-                      value: 'up',
-                      enabled: onMoveUp != null,
-                      child: const Text('Đưa lên'),
-                    ),
-                    PopupMenuItem(
-                      value: 'down',
-                      enabled: onMoveDown != null,
-                      child: const Text('Đưa xuống'),
-                    ),
-                    const PopupMenuItem(
-                      value: 'delete',
-                      child: Text('Xóa hoạt động'),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            if (activity.notes.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              Container(
-                width: double.infinity,
-                margin: const EdgeInsets.only(right: 6),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceLow,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(activity.notes, style: text.bodySmall),
               ),
             ],
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 10,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  'Chi phí dự kiến: ${moneyVnd(activity.estimatedCostVnd)}',
-                  style: AppTheme.numeric(text.bodySmall),
-                ),
-                PopupMenuButton<String>(
-                  tooltip: 'Đổi trạng thái',
-                  enabled: !busy,
-                  initialValue: activity.progressState,
-                  onSelected: onStatus,
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(
-                      value: 'planned',
-                      child: Text('Đã lên kế hoạch'),
-                    ),
-                    PopupMenuItem(
-                      value: 'completed',
-                      child: Text('Đã hoàn thành'),
-                    ),
-                    PopupMenuItem(value: 'skipped', child: Text('Đã bỏ qua')),
-                  ],
-                  child: Container(
-                    constraints: const BoxConstraints(minHeight: 36),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: statusBg,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(statusIcon, size: 15, color: statusFg),
-                        const SizedBox(width: 6),
-                        Text(
-                          switch (activity.progressState) {
-                            'completed' => 'Đã hoàn thành',
-                            'skipped' => 'Đã bỏ qua',
-                            _ => 'Đã lên kế hoạch',
-                          },
-                          style: TextStyle(
-                            color: statusFg,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(width: 2),
-                        Icon(
-                          Icons.expand_more_rounded,
-                          size: 16,
-                          color: statusFg,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 }
-
-IconData _activityIcon(String category) => switch (category) {
-  'food' => Icons.restaurant_rounded,
-  'transport' => Icons.directions_bike_rounded,
-  'ticket' => Icons.local_activity_rounded,
-  _ => Icons.place_rounded,
-};
 
 class TripEditor extends StatefulWidget {
   const TripEditor({super.key, this.trip});

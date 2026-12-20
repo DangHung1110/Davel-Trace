@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+
+import '../../../shared/widgets/mvp3_components.dart';
+
 import 'package:flutter/services.dart';
 
 import '../../../core/observability/correlation_id.dart';
@@ -295,12 +298,14 @@ class _GroupExpensesScreenState extends State<GroupExpensesScreen> {
                                               ),
                                             ),
                                             if (budget > 0)
-                                              Text(
-                                                'Ngân sách ${moneyVnd(budget)}',
-                                                style: AppTheme.numeric(
-                                                  Theme.of(context)
-                                                      .textTheme
-                                                      .bodySmall,
+                                              Flexible(
+                                                child: Text(
+                                                  'Ngân sách ${moneyVnd(budget)}',
+                                                  style: AppTheme.numeric(
+                                                    Theme.of(context)
+                                                        .textTheme
+                                                        .bodySmall,
+                                                  ),
                                                 ),
                                               ),
                                           ],
@@ -442,14 +447,41 @@ class _GroupExpensesScreenState extends State<GroupExpensesScreen> {
                               ),
                             ),
                           ),
-                        SliverPadding(
-                          padding: const EdgeInsets.fromLTRB(16, 6, 16, 36),
-                          sliver: SliverList.builder(
-                            itemCount: personalEntries.length,
-                            itemBuilder: (_, index) =>
-                                _expenseTile(personalEntries[index]),
-                          ),
-                        ),
+                        for (final settled in [false, true])
+                          if (personalEntries.any(
+                            (entry) =>
+                                (entry['kind'] == 'settlement') == settled,
+                          )) ...[
+                            SliverToBoxAdapter(
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  18,
+                                  16,
+                                  8,
+                                ),
+                                child: SectionHeader(
+                                  title: settled
+                                      ? 'Đã hoàn trả'
+                                      : 'Khoản chi cá nhân',
+                                ),
+                              ),
+                            ),
+                            SliverPadding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                              ),
+                              sliver: SliverList.list(
+                                children: [
+                                  for (final entry in personalEntries)
+                                    if ((entry['kind'] == 'settlement') ==
+                                        settled)
+                                      _expenseTile(entry),
+                                ],
+                              ),
+                            ),
+                          ],
+                        const SliverToBoxAdapter(child: SizedBox(height: 30)),
                       ],
                     ),
                   ),
@@ -493,50 +525,14 @@ class _BalanceRow extends StatelessWidget {
     final mine = person['id'] == group.memberId;
     final name = mine ? 'Bạn' : textField(person, 'display_name');
     final positive = amount > 0;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      child: Row(
-        children: [
-          AvatarInitials(
-            label: textField(person, 'display_name'),
-            size: 38,
-            background: positive
-                ? AppColors.successSoft
-                : AppColors.warningSoft,
-            foreground: positive ? AppColors.success : AppColors.warning,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  name,
-                  style: Theme.of(context).textTheme.titleSmall
-                      ?.copyWith(fontSize: 14.5),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  positive
-                      ? 'Sẽ nhận lại ${moneyVnd(amount)}'
-                      : 'Cần hoàn ${moneyVnd(amount.abs())}',
-                  style: AppTheme.numeric(
-                    Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: positive ? AppColors.success : AppColors.warning,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Icon(
-            positive ? Icons.south_west_rounded : Icons.north_east_rounded,
-            color: positive ? AppColors.success : AppColors.warning,
-            size: 18,
-          ),
-        ],
-      ),
+    return Mvp3ListRow(
+      icon: positive ? Icons.south_west_rounded : Icons.north_east_rounded,
+      title: name,
+      subtitle: positive
+          ? 'Sẽ nhận lại ${moneyVnd(amount)}'
+          : 'Cần hoàn ${moneyVnd(amount.abs())}',
+      toneIndex: positive ? 0 : 2,
+      trailing: const SizedBox.shrink(),
     );
   }
 }

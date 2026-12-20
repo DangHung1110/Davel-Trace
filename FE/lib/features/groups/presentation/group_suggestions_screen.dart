@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../shared/widgets/mvp3_components.dart';
+
 import '../../../shared/widgets/surface_card.dart';
 import '../../../theme/app_theme.dart';
 import '../../management/domain/models.dart';
@@ -98,6 +100,7 @@ class _GroupSuggestionsScreenState extends State<GroupSuggestionsScreen> {
       builder: (context, _) {
         final suggestions = jsonObjects(group.detail?['suggestions']);
         return Scaffold(
+          backgroundColor: context.mvp3.paper,
           appBar: AppBar(
             title: const Text('Góp ý chuyến đi'),
             actions: [
@@ -195,17 +198,31 @@ class _GroupSuggestionsScreenState extends State<GroupSuggestionsScreen> {
                   return Padding(
                     key: ValueKey('group-suggestion-$id'),
                     padding: const EdgeInsets.only(bottom: 12),
-                    child: SurfaceCard(
-                      elevated: true,
-                      radius: 18,
-                      padding: const EdgeInsets.fromLTRB(14, 14, 8, 12),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        border: Border(
+                          bottom: BorderSide(color: context.mvp3.line),
+                        ),
+                      ),
+                      padding: const EdgeInsets.symmetric(vertical: 14),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              AvatarInitials(label: authorName, size: 38),
+                              IconBadge(
+                                icon: switch (type) {
+                                  'place' => Icons.place_outlined,
+                                  'avoid' => Icons.block_rounded,
+                                  'accessibility' => Icons.accessible_rounded,
+                                  _ => Icons.chat_bubble_outline,
+                                },
+                                background: context.mvp3.soft,
+                                foreground: context.mvp3.accent,
+                                size: 40,
+                                iconSize: 20,
+                              ),
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Column(
@@ -272,7 +289,7 @@ class _GroupSuggestionsScreenState extends State<GroupSuggestionsScreen> {
                               child: Text(
                                 textField(item, 'notes'),
                                 style: Theme.of(context).textTheme.bodyMedium
-                                    ?.copyWith(color: AppColors.ink),
+                                    ?.copyWith(color: context.mvp3.ink),
                               ),
                             ),
                           if (type == 'place' &&
@@ -282,7 +299,7 @@ class _GroupSuggestionsScreenState extends State<GroupSuggestionsScreen> {
                               child: Text(
                                 '${integerField(item, 'support_count')} người quan tâm đến điểm này',
                                 style: Theme.of(context).textTheme.bodySmall
-                                    ?.copyWith(color: AppColors.subtle),
+                                    ?.copyWith(color: context.mvp3.muted),
                               ),
                             ),
                           const SizedBox(height: 10),
@@ -308,28 +325,16 @@ class _GroupSuggestionsScreenState extends State<GroupSuggestionsScreen> {
                                   foreground: AppColors.warning,
                                 ),
                               if (type == 'place')
-                                OutlinedButton.icon(
+                                Mvp3VoteOptionTile(
                                   key: ValueKey('vote-suggestion-$id'),
-                                  style: OutlinedButton.styleFrom(
-                                    minimumSize: const Size(44, 36),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 6,
-                                    ),
-                                    shape: const StadiumBorder(),
-                                    backgroundColor: voted
-                                        ? AppColors.sand
-                                        : AppColors.surface,
-                                    foregroundColor: voted
-                                        ? AppColors.primaryDark
-                                        : AppColors.muted,
-                                    side: BorderSide(
-                                      color: voted
-                                          ? const Color(0xFF7DD3FC)
-                                          : AppColors.outlineStrong,
-                                    ),
-                                  ),
-                                  onPressed: _busy || !group.canEdit
+                                  label: voted ? 'Đã ủng hộ' : 'Ủng hộ',
+                                  votes: integerField(item, 'votes'),
+                                  fraction: group.members.isEmpty
+                                      ? 0
+                                      : integerField(item, 'votes') /
+                                            group.members.length,
+                                  selected: voted,
+                                  onTap: _busy || !group.canEdit
                                       ? null
                                       : () => _run(
                                           () => group.repository.put(
@@ -338,23 +343,6 @@ class _GroupSuggestionsScreenState extends State<GroupSuggestionsScreen> {
                                             {'enabled': !voted},
                                           ),
                                         ),
-                                  icon: Icon(
-                                    voted
-                                        ? Icons.thumb_up_rounded
-                                        : Icons.thumb_up_outlined,
-                                    size: 16,
-                                  ),
-                                  label: Text(
-                                    voted
-                                        ? 'Đã ủng hộ · ${integerField(item, 'votes')}'
-                                        : 'Ủng hộ · ${integerField(item, 'votes')}',
-                                    style: AppTheme.numeric(
-                                      const TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
                                 ),
                             ],
                           ),
