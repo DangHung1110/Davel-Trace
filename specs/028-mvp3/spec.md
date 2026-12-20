@@ -4,3 +4,6 @@ Compare two real Đà Nẵng map palettes and six mobile flows without changing 
 
 ## Forest map refinement
 Use the MVP 2 controls and typography for the interactive 3D map. Show recognizable category icons, pair sand with Light and bay with Dark, and allow simulated time and rain without changing geographic coordinates.
+
+## Davel Trace entry
+Travelers can register, preview a sample trip or open one page with email and password together. Preserve Google consent, recovery, feedback and verified sessions. Review both entry states on mobile and desktop in the F6 board.

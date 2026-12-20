@@ -3,6 +3,7 @@
 Run `python server.py --port 5517` from the repository root. Open the following paths on http://127.0.0.1:5517.
 
 - `/FE_preview/board-mvp3.html` for the canvas. Open a frame to review it, use arrows to browse and Esc to close. Notes and votes last for the preview session only. The prototype makes no account or trip writes.
+- `/FE_preview/board-mvp3.html?filter=5&device=mobile` for the welcome and login pair. Open the welcome frame and select Đăng nhập. Use dummy credentials only. The preview advances to trips without sending data. Flutter uses the existing auth controller.
 - `/FE_preview/board-mvp3.html?view=components` for the seven samples and five states.
 - `/FE_preview/mvp3/map.html?tone=a` or `?tone=b` to compare palettes. MapLibre, PMTiles JS, glyphs and fonts use the network. Map tiles and the POI catalog come from this checkout. The first map artboards use lazy interactive frames. Secondary thumbnails a.jpg and b.jpg use the same URL with &capture at 390×670, DPR 2. Refresh them after changing map data or styling. The bridge cover is a generated illustration.
 
@@ -14,7 +15,7 @@ In Chrome at 390×844 compare the selected marker's bottom center to map.project
 
 ## Board verification
 
-Chrome rendered 33 phone and 33 desktop screens. Check widths 320, 390, 768, 1024, 1440, both themes and each feature. From the planner open the request review, use the timeline navigation and group avatars to open voting. Move the vote to the night market and verify 2/2/0. Compare previous boards at /FE_preview/board.html and /FE_preview/board-mvp2.html.
+Chrome rendered 34 phone and 34 desktop screens. Check widths 320, 390, 768, 1024, 1440, both themes and each feature. From the planner open the request review, use the timeline navigation and group avatars to open voting. Move the vote to the night market and verify 2/2/0. Compare previous boards at /FE_preview/board.html and /FE_preview/board-mvp2.html.
 
 ## Forest lighting and controls
 

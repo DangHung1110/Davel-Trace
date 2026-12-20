@@ -8,3 +8,6 @@ Compare both colors at identical camera settings. Test marker anchors on rotatio
 
 ## Forest map
 Keep the previous boards intact. Use MapLibre symbol collision handling for POI icons and road geometry for decorative night lighting. Share the scene with the URL and keep the camera and itinerary stable. Honor reduced motion.
+
+## Entry checklist
+Reuse the transparent suitcase illustration and MVP 3 palette across Flutter and the board. Keep AuthGate responsible for session changes. Verify back navigation, compact screens, large text and form errors. The board only simulates sign-in.

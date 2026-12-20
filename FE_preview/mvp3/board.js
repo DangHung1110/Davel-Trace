@@ -105,7 +105,7 @@
   add(2,'So sánh lịch',plans+heading('Biển và phố','Ngày 1')+[0,1,2,3,4].map(stop).join(''),'Xem tuyến trước khi chọn',map());
   add(3,'Thêm khoản chi',field('Số tiền','240.000 đ')+field('Nội dung','Mì Quảng Bà Mua')+heading('Danh mục')+chips('Ăn uống|Lưu trú|Di chuyển')+row('user','Minh An','Người trả')+row('users','Chia đều cho 4 người','60.000 đ mỗi người',faces),'Lưu khoản chi',budget+expenses);
   add(4,'Thành viên',members+heading('Mời vào nhóm')+row('link','Sao chép liên kết','Có thể thu hồi bất cứ lúc nào')+row('plus','Thêm khách','Không cần tài khoản'),'Quản lý lời mời',trip+vote);
-  add(5,'Đăng nhập',coast+field('Email','an@example.com')+field('Mật khẩu','••••••••')+heading('Quên mật khẩu?')+row('user','Tiếp tục với Google')+row('plus','Tạo tài khoản')+row('map','Xem chuyến đi mẫu'),'Đăng nhập',trip+schedule);
+  add(5,'Đăng nhập','','','');
   add(0,'Chi tiết địa điểm',map()+heading('Chợ Hàn',icon('heart'))+row('pin','Đường Trần Phú','Hải Châu, Đà Nẵng')+row('clock','Dự kiến 07:30 – 08:10','40 phút')+row('locate','Chỉ đường','Chưa có vị trí GPS'),'Thêm vào lịch',map());
   add(1,'Tạo chuyến đi',field('Tên chuyến đi','Ba ngày bên biển')+field('Khu vực','Đà Nẵng')+dates+chips('Cá nhân|Đi nhóm',[1]),'Tạo chuyến đi',coast+summary);
   add(2,'Kiểm tra yêu cầu',wish+heading('Ưu tiên của bạn')+chips('Biển|Ẩm thực|Cà phê',[0,1,2])+row('clock','Đi biển buổi sáng','Yêu cầu bắt buộc')+row('car','Di chuyển bằng ô tô')+row('pin','Điểm đầu · Chợ Hàn')+row('plus','Thêm điểm phải ghé'),'Tìm lịch phù hợp',summary);
@@ -129,8 +129,44 @@
   add(5,'Chỉnh sửa hồ sơ',field('Tên hiển thị','Minh An')+tastes+heading('Khả năng đi bộ')+chips('Dưới 1 km|1 – 3 km|Trên 3 km',[1]),'Lưu hồ sơ',trip);
   add(5,'Xác minh email',heading('Kiểm tra hộp thư')+`<p>Nhập mã đã gửi đến an@example.com để hoàn tất đăng ký.</p>`+field('Mã xác minh','–  –  –  –  –  –')+heading('Gửi lại mã'),'Xác minh',coast);
   add(5,'Tiếp tục với Google',heading('Đăng nhập Davel Trace')+row('user','Tên và ảnh đại diện')+row('info','Địa chỉ email')+`<p>Davel Trace dùng những thông tin này để tạo hồ sơ và nhận diện tài khoản của bạn.</p>`+heading('Quay lại đăng nhập'),'Chọn tài khoản',coast);
+  add(5,'Chào mừng','','','');
+  // Keep existing screen IDs stable for links across features.
+  const welcome=screens.at(-1), login=screens[11];
+  const accountFirst=[welcome,login,...screens.filter(s=>s!==login && s!==welcome)];
+  const canvasOrder=screens.slice(0,-1);
+  canvasOrder.splice(11,0,welcome);
   const status=`<div class="status">9:41<svg viewBox="0 0 68 16" fill="currentColor"><path d="M0 13V9h3v4zm5 0V7h3v6zm5 0V4h3v9zm5 0V1h3v12zM22 5q9-8 18 0l-2 2q-7-6-14 0zm3 3q6-5 12 0l-2 2q-4-3-8 0zm3 3q3-3 6 0l-3 3z"/><rect x="44" y="2" width="21" height="11" rx="3" stroke="currentColor" fill="none"/><rect x="46" y="4" width="17" height="7" rx="1"/><path d="M67 6v4h1V6z"/></svg></div>`;
+  function authFrame(desktop,entry){
+    const mark=`<div class="dt-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#adf3d5" d="M2 10 22 2l-8 20-3-9Z"/></svg>Davel Trace</div>`;
+    const art='<img alt="" src="../FE/assets/images/travel-kit.png">';
+    const jump=(id,label,cls='')=>`<button type="button" data-auth="${id}" class="${cls}">${label}</button>`;
+    const back=jump('home',icon('left')+'<span>Quay lại</span>','dt-back');
+    const hero=`<div class="dt-hero">${mark}Lên lịch khám phá Đà Nẵng${art}</div>`;
+    const actions=`<div class="dt-start">${jump(23,'Tạo tài khoản','dt-main') }${jump(11,'Đăng nhập')}</div>`;
+    const glyph=path=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+    const form=`<form class="dt-form" autocomplete="off">
+      <strong>Chào bạn trở lại</strong>
+      <div>Đăng nhập để mở lịch trình của bạn.</div>
+      <div class="dt-field">${glyph('<rect x="2" y="5" width="20" height="14" rx="3"/><path d="m3 6 9 7 9-7"/>')}
+        <input aria-label="Email" placeholder="Email" type="email" required></div>
+      <div class="dt-field">${glyph('<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>')}
+        <input aria-label="Mật khẩu" type="password" placeholder="Mật khẩu" autocomplete="new-password" required>
+        <button type="button" data-auth="eye" aria-label="Hiện mật khẩu">${glyph('<path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3 21 21"/>')}</button></div>
+      ${jump(24,'Quên mật khẩu?','dt-reset')}
+      <button type="submit" class="dt-main">Đăng nhập</button>
+      ${jump(32,icon('user')+'Tiếp tục bằng Google','dt-google')}
+      <div class="dt-foot">Chưa có tài khoản? ${jump(23,'Tạo tài khoản')}</div>
+    </form>`;
+    const demo=jump(7,icon('map')+'Xem thử chuyến đi mẫu','dt-demo');
+    return `<div class="${desktop?'desktop':'phone'} dt-auth ${entry?'dt-entry':''}">
+      ${desktop?'':status}
+      ${entry?demo:desktop?back:`<div class="dt-top">${back}${mark}${art}</div>`}
+      ${entry||desktop?hero:''}
+      ${entry?actions:form}
+    </div>`;
+  }
   function frame(s,desktop,preview=false){
+    if(s===welcome || s===login)return authFrame(desktop,s===welcome);
     const navigation=[0,1,2,3,5].map(i=>`<div class="${i===s.f||(s.f===4&&i===1)?'active':''}" data-dest="${i}">${icon(i===2?(s===screens[0]?'sparkle':'plus'):symbols[i])}${['Bản đồ','Lịch trình','Lập lịch','Chi tiêu','','Hồ sơ'][i]}</div>`).join('');
     const page=screens.indexOf(s);
     const bar=`<div class="page-title">${page<6?'':icon('left')}${s.title}${page===1?faces:icon(page===2?'info':'more')}</div>`;
@@ -208,7 +244,7 @@
     boards=[];
     main.innerHTML=['mobile','desktop'].filter(d=>state.device==='both'||d===state.device).map(d=>{
       const wide=d==='desktop';
-      return `<div class="group">${icon(wide?'desktop':'phone')}${wide?'Desktop':'Mobile'} <span>${wide?1280:390} × 844</span></div><div class="grid ${d}">${screens.filter(s=>state.filter==='all'||s.f===Number(state.filter)).map(s=>{
+      return `<div class="group">${icon(wide?'desktop':'phone')}${wide?'Desktop':'Mobile'} <span>${wide?1280:390} × 844</span></div><div class="grid ${d}">${(state.filter==='5'?accountFirst:canvasOrder).filter(s=>state.filter==='all'||s.f===Number(state.filter)).map(s=>{
         const id=boards.push([s,wide])-1;
         return `<div class="board"><div class="label">${numbered(s.f)}${s.title}${icon('expand')}</div>
           <div class="frame" inert>${frame(s,wide,true)}</div>${btn('open',id,'','Phóng to '+s.title+' '+d)}</div>`;
@@ -253,6 +289,7 @@
     const [s,wide]=boards[current];
     $('#name').innerHTML=numbered(s.f)+s.caption+' · '+(wide?'Desktop':'Mobile');
     noteKey='F'+(s.f+1)+' · '+s.title+' · '+(wide?'Desktop':'Mobile')+' · '+state.theme;
+    if(s===login)$('#name').append(' · Chỉ dùng dữ liệu mẫu');
     $('#note').value=notes.get(noteKey)||'';
     $('#notes button').textContent='Sao chép';
     $('#review').innerHTML=btn('actual',1,icon('expand'),'Kích thước gốc / Vừa khung')+btn('next',-1,icon('left'),'Trước')+(current+1)+' / '+boards.length+btn('next',1,icon('right'),'Sau')+btn('close',0,icon('close'),'Đóng');
@@ -274,7 +311,23 @@
     size();
     $('#stage').scrollTop=0;
   }
+  dialog.addEventListener('submit',e=>{
+    if(!e.target.matches('.dt-form'))return;
+    e.preventDefault();
+    navigate(screens[7]);
+  });
   document.addEventListener('click',async e=>{
+    const auth=e.target.closest('#stage .dt-auth button');
+    if(auth){
+      const to=auth.dataset.auth;
+      if(to==='eye'){
+        const input=auth.previousElementSibling;
+        const show=input.type==='password';
+        input.type=show?'text':'password';
+        auth.setAttribute('aria-label',show?'Ẩn mật khẩu':'Hiện mật khẩu');
+      }else if(to)navigate(to==='home'?welcome:screens[Number(to)]);
+      return;
+    }
     if(e.target===dialog)return dialog.close();
     const option=e.target.closest('#stage .option,.sample.Default .option');
     if(option){
@@ -335,7 +388,7 @@
     trigger?.focus({preventScroll:true});
   });
   dialog.addEventListener('keydown',e=>{
-    if(e.target===$('#note'))return;
+    if(e.target.matches('input,textarea'))return;
     if(e.target.matches('[role=button]') && ['Enter',' '].includes(e.key)){
       e.preventDefault();
       e.target.click();

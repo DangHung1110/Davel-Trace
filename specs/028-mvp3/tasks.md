@@ -7,3 +7,5 @@
 
 - T5 Add artwork for POIs and render map lighting by time and weather.
 - T6 Check theme pairing, label collisions, keyboard and marker projection.
+- T7 Add the welcome screen and one-page sign-in to Flutter and the board.
+- T8 Exercise auth widget tests, responsive layouts and prototype navigation.

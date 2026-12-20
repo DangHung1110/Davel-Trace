@@ -2,8 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../../shared/widgets/field_cover.dart';
-import '../../../shared/widgets/surface_card.dart';
 import '../../../theme/app_theme.dart';
 import '../application/auth_controller.dart';
 import 'google_continue_button.dart';
@@ -45,36 +43,255 @@ class _SignInScreenState extends State<SignInScreen> {
     super.dispose();
   }
 
+  static const _sea = Color(0xff006954);
+  static const _mint = Color(0xffadf3d5);
+  static const _illustration = 'assets/images/travel-kit.png';
+  late bool _showForm =
+      widget.controller.message != null ||
+      widget.controller.errorMessage != null;
+
+  void _back() {
+    if (widget.controller.busy) return;
+    FocusScope.of(context).unfocus();
+    password.clear();
+    setState(() {
+      obscure = true;
+      _showForm = false;
+    });
+  }
+
+  void _register() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => RegisterScreen(controller: widget.controller),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return Scaffold(
-      backgroundColor: AppColors.canvas,
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 440),
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(18, 18, 18, 24),
-              children: [
-                const FieldCover(
-                  compact: true,
-                  title: 'Davel Trace',
-                  description: 'Lập lịch và khám phá Đà Nẵng.',
+    return PopScope(
+      canPop: !_showForm,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _showForm) _back();
+      },
+      child: Scaffold(
+        backgroundColor: _sea,
+        body: SafeArea(
+          bottom: !_showForm,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: LayoutBuilder(
+                builder: (context, size) {
+                  return SingleChildScrollView(
+                    key: ValueKey(_showForm),
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(minHeight: size.maxHeight),
+                      child: _showForm ? _credentials(context) : _welcome(size),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _wordmark(double size) => FittedBox(
+    fit: BoxFit.scaleDown,
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Transform.rotate(
+          angle: .65,
+          child: Icon(Icons.navigation_rounded, color: _mint, size: size),
+        ),
+        SizedBox(width: size * .18),
+        Text(
+          'Davel Trace',
+          style: TextStyle(
+            fontSize: size,
+            color: Colors.white,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -size * .04,
+            height: 1.25,
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _welcome(BoxConstraints size) {
+    final artSize = (size.maxHeight * .39).clamp(0.0, size.maxWidth * .84);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 14, 24, 24),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.white,
+                textStyle: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
                 ),
-                const SizedBox(height: 18),
-                SurfaceCard(
-                  elevated: true,
-                  radius: 20,
-                  padding: const EdgeInsets.fromLTRB(18, 20, 18, 14),
+                side: const BorderSide(color: Color(0x66ffffff)),
+                shape: const StadiumBorder(),
+              ),
+              icon: const Icon(Icons.map_outlined, size: 17),
+              label: const Text('Xem thử chuyến đi mẫu'),
+              onPressed: widget.controller.continueDemo,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            child: Column(
+              children: [
+                _wordmark(40),
+                const SizedBox(height: 8),
+                const Text(
+                  'Lên lịch khám phá Đà Nẵng',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Color(0xffd8f3e8), fontSize: 15),
+                ),
+                const SizedBox(height: 32),
+                Image.asset(
+                  _illustration,
+                  height: artSize,
+                  fit: BoxFit.contain,
+                  excludeFromSemantics: true,
+                ),
+              ],
+            ),
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: _sea,
+                  shape: const StadiumBorder(),
+                  minimumSize: const Size(0, 56),
+                ),
+                onPressed: _register,
+                child: const Text('Tạo tài khoản'),
+              ),
+              const SizedBox(height: 10),
+              TextButton(
+                style: TextButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size(0, 52),
+                ),
+                onPressed: () => setState(() => _showForm = true),
+                child: const Text('Đăng nhập'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _credentials(BuildContext context) {
+    final busy = widget.controller.busy;
+    final theme = Theme.of(context);
+    return IntrinsicHeight(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 20, 12),
+            child: Row(
+              children: [
+                IconButton(
+                  onPressed: busy ? null : _back,
+                  tooltip: 'Quay lại',
+                  icon: const Icon(
+                    Icons.arrow_back_rounded,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: _wordmark(22),
+                  ),
+                ),
+                Image.asset(
+                  _illustration,
+                  width: 84,
+                  height: 98,
+                  excludeFromSemantics: true,
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(24, 30, 24, 18),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+              ),
+              child: SafeArea(
+                top: false,
+                child: Theme(
+                  data: theme.copyWith(
+                    colorScheme: theme.colorScheme.copyWith(primary: _sea),
+                    textButtonTheme: TextButtonThemeData(
+                      style: TextButton.styleFrom(foregroundColor: _sea),
+                    ),
+                    outlinedButtonTheme: OutlinedButtonThemeData(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 52),
+                        foregroundColor: _sea,
+                        shape: const StadiumBorder(),
+                      ),
+                    ),
+                    inputDecorationTheme: theme.inputDecorationTheme.copyWith(
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        borderSide: const BorderSide(color: _sea, width: 2),
+                      ),
+                    ),
+                  ),
                   child: AutofillGroup(
                     child: Form(
                       key: _form,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          const Text(
+                            'Chào bạn trở lại',
+                            style: TextStyle(
+                              fontSize: 28,
+                              color: Color(0xff102c3a),
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -.9,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          const Text(
+                            'Đăng nhập để mở lịch trình của bạn.',
+                            style: TextStyle(
+                              color: Color(0xff516772),
+                              fontSize: 14,
+                            ),
+                          ),
+                          const SizedBox(height: 28),
                           TextFormField(
                             controller: email,
+                            autocorrect: false,
                             keyboardType: TextInputType.emailAddress,
                             textInputAction: TextInputAction.next,
                             autofillHints: const [AutofillHints.email],
@@ -90,6 +307,8 @@ class _SignInScreenState extends State<SignInScreen> {
                           TextFormField(
                             controller: password,
                             obscureText: obscure,
+                            autocorrect: false,
+                            enableSuggestions: false,
                             autofillHints: const [AutofillHints.password],
                             textInputAction: TextInputAction.done,
                             onFieldSubmitted: (_) => _login(),
@@ -129,37 +348,38 @@ class _SignInScreenState extends State<SignInScreen> {
                               isError: false,
                             ),
                           ],
-                          const SizedBox(height: 16),
-                          FilledButton(
-                            onPressed: widget.controller.busy ? null : _login,
-                            child: Text(
-                              widget.controller.busy
-                                  ? 'Đang xử lý…'
-                                  : 'Đăng nhập',
+
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton(
+                              onPressed: busy ? null : _openRecovery,
+                              child: const Text('Quên mật khẩu?'),
                             ),
                           ),
+                          const SizedBox(height: 8),
+                          FilledButton(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: _sea,
+                              foregroundColor: Colors.white,
+                              minimumSize: const Size(0, 56),
+                              shape: const StadiumBorder(),
+                            ),
+                            onPressed: busy ? null : _login,
+                            child: Text(busy ? 'Đang xử lý…' : 'Đăng nhập'),
+                          ),
                           if (widget.controller.googlePlatformAvailable) ...[
-                            const SizedBox(height: 10),
+                            const SizedBox(height: 14),
                             GoogleContinueButton(controller: widget.controller),
                           ],
-                          const SizedBox(height: 6),
-                          OverflowBar(
-                            alignment: MainAxisAlignment.spaceBetween,
-                            overflowAlignment: OverflowBarAlignment.start,
+                          const SizedBox(height: 18),
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
+                              const Text('Chưa có tài khoản?'),
                               TextButton(
-                                onPressed: () => Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => RegisterScreen(
-                                      controller: widget.controller,
-                                    ),
-                                  ),
-                                ),
+                                onPressed: busy ? null : _register,
                                 child: const Text('Tạo tài khoản'),
-                              ),
-                              TextButton(
-                                onPressed: _openRecovery,
-                                child: const Text('Quên mật khẩu?'),
                               ),
                             ],
                           ),
@@ -168,57 +388,10 @@ class _SignInScreenState extends State<SignInScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 14),
-                SurfaceCard(
-                  color: AppColors.surfaceLow,
-                  radius: 16,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  onTap: widget.controller.continueDemo,
-                  child: Row(
-                    children: [
-                      const IconBadge(
-                        icon: Icons.explore_outlined,
-                        background: AppColors.surface,
-                        foreground: AppColors.primary,
-                        size: 38,
-                        iconSize: 20,
-                        radius: 11,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Xem thử chuyến đi mẫu',
-                              style: text.titleSmall?.copyWith(
-                                color: AppColors.primary,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Thay đổi khi xem thử chỉ lưu trên thiết bị này.',
-                              style: text.bodySmall,
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      const Icon(
-                        Icons.chevron_right_rounded,
-                        color: AppColors.subtle,
-                        size: 20,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }

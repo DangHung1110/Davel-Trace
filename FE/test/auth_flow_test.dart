@@ -8,6 +8,54 @@ import 'auth_controller_test.dart';
 
 void main() {
   testWidgets(
+    'Compact sign in clears password on back and accepts credentials',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final controller = AuthController(
+        repository: FakeAuthRepository(),
+        sessionStore: MemoryAuthSessionStore(),
+      );
+      await controller.initialize();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AuthGate(controller: controller, child: const Text('Trips')),
+        ),
+      );
+      Future<void> tapLogin() async {
+        final target = find.text('Đăng nhập');
+        await tester.ensureVisible(target);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      expect(find.text('Davel Trace'), findsOneWidget);
+      await tapLogin();
+      await tapLogin();
+      expect(find.text('Nhập email của bạn.'), findsOneWidget);
+      final fields = find.byType(TextFormField);
+      await tester.enterText(fields.first, 'demo@example.com');
+      await tester.enterText(fields.last, 'TravelDemo123');
+      await tester.tap(find.byTooltip('Hiện mật khẩu'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Ẩn mật khẩu'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tapLogin();
+      expect(
+        tester.widget<TextFormField>(fields.last).controller!.text,
+        isEmpty,
+      );
+      expect(find.byTooltip('Hiện mật khẩu'), findsOneWidget);
+      await tester.enterText(fields.last, 'TravelDemo123');
+      await tapLogin();
+      expect(find.text('Trips'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'Google requires explicit terms and completes through the auth gate',
     (tester) async {
       final repository = FakeAuthRepository();
@@ -29,6 +77,8 @@ void main() {
           ),
         ),
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Đăng nhập'));
       await tester.pumpAndSettle();
       final button = find.widgetWithText(
         OutlinedButton,
@@ -178,10 +228,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Đăng nhập'), findsOneWidget);
     expect(find.text('Tạo tài khoản'), findsOneWidget);
-    await tester.drag(find.byType(ListView), const Offset(0, -700));
+    expect(find.text('Xem thử chuyến đi mẫu'), findsOneWidget);
+    await tester.ensureVisible(find.text('Đăng nhập'));
+    await tester.tap(find.text('Đăng nhập'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Quên mật khẩu?'));
+    await tester.pumpAndSettle();
     await tester.pumpAndSettle();
     expect(find.text('Quên mật khẩu?'), findsOneWidget);
-    expect(find.text('Xem thử chuyến đi mẫu'), findsOneWidget);
     await tester.tap(find.text('Quên mật khẩu?'));
     await tester.pumpAndSettle();
     expect(find.text('Khôi phục tài khoản đang chờ xóa'), findsOneWidget);
