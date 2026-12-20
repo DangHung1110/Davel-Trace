@@ -11,3 +11,5 @@ Keep the previous boards intact. Use MapLibre symbol collision handling for POI 
 
 ## Entry checklist
 Reuse the transparent suitcase illustration and MVP 3 palette across Flutter and the board. Keep AuthGate responsible for session changes. Verify back navigation, compact screens, large text and form errors. The board only simulates sign-in.
+
+Share the Flutter sign-in shell and theme across auth routes. Keep the controller and repository unchanged. Reuse board frames, add a separate reset step, and exercise both layouts and themes.

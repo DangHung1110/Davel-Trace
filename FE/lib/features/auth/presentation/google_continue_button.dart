@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../application/auth_controller.dart';
+import 'auth_page.dart';
 
 class GoogleContinueButton extends StatelessWidget {
   const GoogleContinueButton({
@@ -22,29 +23,40 @@ class GoogleContinueButton extends StatelessWidget {
   }
 
   void _showConsent(BuildContext context) {
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        scrollable: true,
-        title: const Text('Tiếp tục bằng Google'),
-        content: const Text(
-          'Bằng cách tiếp tục, bạn đồng ý với điều khoản sử dụng Davel Trace. '
-          'Nếu đây là lần đầu, app sẽ tạo tài khoản bằng email Google của bạn.',
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (page) => AuthPage(
+          title: 'Tiếp tục bằng Google',
+          subtitle: 'Đăng nhập bằng email Google của bạn.',
+          back: () => Navigator.pop(page),
+          children: [
+            const ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.account_circle_outlined),
+              title: Text('Tài khoản Google'),
+              subtitle: Text(
+                'Nếu đây là lần đầu, Davel Trace sẽ tạo tài khoản bằng email Google của bạn.',
+              ),
+            ),
+            const Divider(height: 24),
+            const Text(
+              'Khi tiếp tục, bạn đồng ý với điều khoản sử dụng Davel Trace.',
+            ),
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: () {
+                Navigator.pop(page);
+                // Preserve user activation for the browser sign-in popup.
+                unawaited(_login(context));
+              },
+              child: const Text('Đồng ý và tiếp tục'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(page),
+              child: const Text('Quay lại'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Quay lại'),
-          ),
-          FilledButton(
-            onPressed: () {
-              Navigator.pop(dialogContext);
-              // Start within the click so the browser allows the popup.
-              unawaited(_login(context));
-            },
-            child: const Text('Đồng ý và tiếp tục'),
-          ),
-        ],
       ),
     );
   }

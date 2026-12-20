@@ -9,3 +9,6 @@
 - T6 Check theme pairing, label collisions, keyboard and marker projection.
 - T7 Add the welcome screen and one-page sign-in to Flutter and the board.
 - T8 Exercise auth widget tests, responsive layouts and prototype navigation.
+
+- T9 Unify authentication forms, navigation and consent in Flutter and the board.
+- T10 Test mismatched passwords, recovery, verification, Google consent, narrow screens and dark mode.

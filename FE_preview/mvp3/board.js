@@ -117,8 +117,8 @@
   add(2,'Lập lại lịch',heading('Giữ nguyên các điểm đã đi')+stop(0)+stop(1)+field('Bắt đầu lại từ','Bảo tàng Chăm')+field('Giờ xuất phát','10:15')+row('wallet','3.000.000 đ','Ngân sách còn lại'),'Sắp xếp lại phần còn lại',map());
   add(3,'Đối soát',heading('Cần hoàn trả')+row('user','Vy trả An','Chưa thanh toán','60.000 đ')+row('user','Mi trả Đạt','Chưa thanh toán','225.000 đ',2)+heading('Đã hoàn trả')+row('check','Đạt đã trả An','14 tháng 3','60.000 đ'),'Ghi nhận hoàn trả',budget+chart);
   add(4,'Chốt lịch nhóm',plans+heading('Phiếu cho Biển và phố',faces)+row('check','3/4 thành viên đồng ý')+row('chat','Xem thảo luận')+row('map','Xem tuyến chung')+row('plus','Đề xuất địa điểm'),'Chốt lịch với vai trò trưởng nhóm',schedule);
-  add(5,'Tạo tài khoản',field('Tên hiển thị','Minh An')+field('Email','an@example.com')+field('Mật khẩu','••••••••••')+`<p>Bạn sẽ nhận mã xác minh qua email.</p>`,'Gửi mã xác minh',coast+tastes);
-  add(5,'Khôi phục mật khẩu',field('Email','an@example.com')+field('Mã xác minh','–  –  –  –  –  –')+field('Mật khẩu mới','••••••••••')+heading('Gửi lại mã'),'Đặt lại mật khẩu',coast);
+  add(5,'Tạo tài khoản','','','');
+  add(5,'Khôi phục mật khẩu','','','');
 
 
   add(0,'Chọn điểm trên bản đồ',search('Chợ Hàn')+map()+row('pin','Chợ Hàn','Hải Châu · Đà Nẵng')+row('map','Xem thứ tự các điểm'),'Đặt làm điểm đầu',schedule);
@@ -127,36 +127,65 @@
   add(3,'Sửa khoản chi',field('Nội dung','Mì Quảng Bà Mua')+field('Số tiền','240.000 đ')+row('users','Chia đều cho 4 người', '60.000 đ mỗi người')+row('minus','Xóa khoản chi'),'Lưu thay đổi',budget+expenses);
   add(4,'Đề xuất của nhóm',row('pin','Cầu Rồng','Thảo Vy · 2 phiếu')+row('food','Chợ Hàn','Hà Mi · 4 phiếu')+search('Thêm địa điểm')+heading('Mong muốn của bạn')+wish,'Gửi đề xuất',members);
   add(5,'Chỉnh sửa hồ sơ',field('Tên hiển thị','Minh An')+tastes+heading('Khả năng đi bộ')+chips('Dưới 1 km|1 – 3 km|Trên 3 km',[1]),'Lưu hồ sơ',trip);
-  add(5,'Xác minh email',heading('Kiểm tra hộp thư')+`<p>Nhập mã đã gửi đến an@example.com để hoàn tất đăng ký.</p>`+field('Mã xác minh','–  –  –  –  –  –')+heading('Gửi lại mã'),'Xác minh',coast);
-  add(5,'Tiếp tục với Google',heading('Đăng nhập Davel Trace')+row('user','Tên và ảnh đại diện')+row('info','Địa chỉ email')+`<p>Davel Trace dùng những thông tin này để tạo hồ sơ và nhận diện tài khoản của bạn.</p>`+heading('Quay lại đăng nhập'),'Chọn tài khoản',coast);
+  add(5,'Xác minh email','','','');
+  add(5,'Tiếp tục với Google','','','');
   add(5,'Chào mừng','','','');
   // Keep existing screen IDs stable for links across features.
-  const welcome=screens.at(-1), login=screens[11];
-  const accountFirst=[welcome,login,...screens.filter(s=>s!==login && s!==welcome)];
-  const canvasOrder=screens.slice(0,-1);
-  canvasOrder.splice(11,0,welcome);
+  add(5,'Đặt lại mật khẩu','','','');
+  const login=screens[11],register=screens[23],recovery=screens[24],verify=screens[31],google=screens[32],welcome=screens[33],reset=screens[34];
+  const authScreens=[welcome,login,register,verify,recovery,reset,google];
+  const rest=screens.filter(s=>!authScreens.includes(s));
+  const accountFirst=[...authScreens,...rest];
+  const canvasOrder=[...rest.slice(0,11),...authScreens,...rest.slice(11)];
+  let googleOrigin=login, registerOrigin=welcome;
   const status=`<div class="status">9:41<svg viewBox="0 0 68 16" fill="currentColor"><path d="M0 13V9h3v4zm5 0V7h3v6zm5 0V4h3v9zm5 0V1h3v12zM22 5q9-8 18 0l-2 2q-7-6-14 0zm3 3q6-5 12 0l-2 2q-4-3-8 0zm3 3q3-3 6 0l-3 3z"/><rect x="44" y="2" width="21" height="11" rx="3" stroke="currentColor" fill="none"/><rect x="46" y="4" width="17" height="7" rx="1"/><path d="M67 6v4h1V6z"/></svg></div>`;
-  function authFrame(desktop,entry){
+  function authFrame(desktop,screen){
+    const entry=screen===welcome;
     const mark=`<div class="dt-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#adf3d5" d="M2 10 22 2l-8 20-3-9Z"/></svg>Davel Trace</div>`;
     const art='<img alt="" src="../FE/assets/images/travel-kit.png">';
     const jump=(id,label,cls='')=>`<button type="button" data-auth="${id}" class="${cls}">${label}</button>`;
-    const back=jump('home',icon('left')+'<span>Quay lại</span>','dt-back');
+    const back=screen===verify?'':jump('back',icon('left')+'<span>Quay lại</span>','dt-back');
     const hero=`<div class="dt-hero">${mark}Lên lịch khám phá Đà Nẵng${art}</div>`;
     const actions=`<div class="dt-start">${jump(23,'Tạo tài khoản','dt-main') }${jump(11,'Đăng nhập')}</div>`;
     const glyph=path=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
-    const form=`<form class="dt-form" autocomplete="off">
-      <strong>Chào bạn trở lại</strong>
-      <div>Đăng nhập để mở lịch trình của bạn.</div>
-      <div class="dt-field">${glyph('<rect x="2" y="5" width="20" height="14" rx="3"/><path d="m3 6 9 7 9-7"/>')}
-        <input aria-label="Email" placeholder="Email" type="email" required></div>
-      <div class="dt-field">${glyph('<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>')}
-        <input aria-label="Mật khẩu" type="password" placeholder="Mật khẩu" autocomplete="new-password" required>
-        <button type="button" data-auth="eye" aria-label="Hiện mật khẩu">${glyph('<path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3 21 21"/>')}</button></div>
-      ${jump(24,'Quên mật khẩu?','dt-reset')}
-      <button type="submit" class="dt-main">Đăng nhập</button>
-      ${jump(32,icon('user')+'Tiếp tục bằng Google','dt-google')}
-      <div class="dt-foot">Chưa có tài khoản? ${jump(23,'Tạo tài khoản')}</div>
-    </form>`;
+    const mail=glyph('<rect x="2" y="5" width="20" height="14" rx="3"/><path d="m3 6 9 7 9-7"/>');
+    const lock=glyph('<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>');
+    const key=glyph('<circle cx="7" cy="12" r="5"/><path d="M12 12h10m-2 0v4m-4-4v3"/>');
+    const eye=`<button type="button" data-auth="eye" aria-label="Hiện mật khẩu">${glyph('<path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3 21 21"/>')}</button>`;
+    const input=(label,type,symbol,attrs='')=>`<div class="dt-field">${symbol}<input aria-label="${label}" placeholder="${label}" type="${type}" required ${attrs}>${type==='password'?eye:''}</div>`;
+    const email=input('Email','email',mail);
+    const password=label=>input(label,'password',lock,'autocomplete="new-password"'+(screen===login?'':' minlength="10" maxlength="128"'));
+    const title=(name,sub)=>`<strong>${name}</strong><div>${sub}</div>`;
+    const submit=label=>`<button type="submit" class="dt-main">${label}</button>`;
+    const googleButton=jump(32,icon('user')+'Tiếp tục bằng Google','dt-google');
+    function fields(){
+      switch(screen){
+        case register:return `${title('Tạo tài khoản','Lưu lịch trình và cùng bạn bè lên kế hoạch cho chuyến đi.')}
+          ${googleButton}<div class="dt-or">hoặc bằng email</div>
+          ${email}${password('Mật khẩu')}<small>10–128 ký tự, có chữ và số.</small>${password('Nhập lại mật khẩu')}
+          <label class="dt-check"><input type="checkbox" required>Tôi đồng ý với điều khoản sử dụng Davel Trace cho bản demo học tập.</label>
+          ${submit('Tạo tài khoản')}`;
+        case recovery:return `${title('Quên mật khẩu?','Nhập email đăng nhập để nhận mã đặt lại mật khẩu.')}
+          ${email}${submit('Gửi mã')}${jump(11,'Quay lại đăng nhập','dt-link')}`;
+        case reset:return `${title('Đặt lại mật khẩu','an@example.com')}
+          <div>Kiểm tra email để lấy mã khôi phục.</div>
+          ${input('Mã khôi phục','text',key)}${password('Mật khẩu mới')}<small>10–128 ký tự, có chữ và số.</small>
+          ${submit('Đổi mật khẩu')}${jump(24,'Dùng email khác','dt-link')}`;
+        case verify:return `${title('Xác nhận email','an@example.com')}
+          <div>Nhập mã trong email của Davel Trace để xác nhận tài khoản.</div>
+          ${input('Mã xác thực','text',key)}${submit('Xác thực')}
+          ${jump('resend','Gửi lại mã xác thực','dt-link')}<output aria-live="polite"></output>`;
+        case google:return `${title('Tiếp tục bằng Google','Đăng nhập bằng email Google của bạn.')}
+          <div class="dt-identity">${icon('user')}<div><b>Tài khoản Google</b>Nếu đây là lần đầu, Davel Trace sẽ tạo tài khoản bằng email Google của bạn.</div></div>
+          <div>Khi tiếp tục, bạn đồng ý với điều khoản sử dụng Davel Trace.</div>
+          ${submit('Đồng ý và tiếp tục')}${jump('back','Quay lại','dt-link')}`;
+        case login:return `${title('Chào bạn trở lại','Đăng nhập để mở lịch trình của bạn.')}
+          ${email}${password('Mật khẩu')}${jump(24,'Quên mật khẩu?','dt-reset')}
+          ${submit('Đăng nhập')}${googleButton}
+          <div class="dt-foot">Chưa có tài khoản? ${jump(23,'Tạo tài khoản')}</div>`;
+      }
+    }
+    const form=entry?'':`<form class="dt-form" autocomplete="off">${fields()}</form>`;
     const demo=jump(7,icon('map')+'Xem thử chuyến đi mẫu','dt-demo');
     return `<div class="${desktop?'desktop':'phone'} dt-auth ${entry?'dt-entry':''}">
       ${desktop?'':status}
@@ -166,7 +195,7 @@
     </div>`;
   }
   function frame(s,desktop,preview=false){
-    if(s===welcome || s===login)return authFrame(desktop,s===welcome);
+    if(authScreens.includes(s))return authFrame(desktop,s);
     const navigation=[0,1,2,3,5].map(i=>`<div class="${i===s.f||(s.f===4&&i===1)?'active':''}" data-dest="${i}">${icon(i===2?(s===screens[0]?'sparkle':'plus'):symbols[i])}${['Bản đồ','Lịch trình','Lập lịch','Chi tiêu','','Hồ sơ'][i]}</div>`).join('');
     const page=screens.indexOf(s);
     const bar=`<div class="page-title">${page<6?'':icon('left')}${s.title}${page===1?faces:icon(page===2?'info':'more')}</div>`;
@@ -289,7 +318,7 @@
     const [s,wide]=boards[current];
     $('#name').innerHTML=numbered(s.f)+s.caption+' · '+(wide?'Desktop':'Mobile');
     noteKey='F'+(s.f+1)+' · '+s.title+' · '+(wide?'Desktop':'Mobile')+' · '+state.theme;
-    if(s===login)$('#name').append(' · Chỉ dùng dữ liệu mẫu');
+    if(authScreens.includes(s)&&s!==welcome)$('#name').append(' · Chỉ dùng dữ liệu mẫu');
     $('#note').value=notes.get(noteKey)||'';
     $('#notes button').textContent='Sao chép';
     $('#review').innerHTML=btn('actual',1,icon('expand'),'Kích thước gốc / Vừa khung')+btn('next',-1,icon('left'),'Trước')+(current+1)+' / '+boards.length+btn('next',1,icon('right'),'Sau')+btn('close',0,icon('close'),'Đóng');
@@ -314,7 +343,26 @@
   dialog.addEventListener('submit',e=>{
     if(!e.target.matches('.dt-form'))return;
     e.preventDefault();
-    navigate(screens[7]);
+    const screen=boards[current][0];
+    const inputs=e.target.querySelectorAll('input');
+    if(screen===register && inputs[1].value!==inputs[2].value){
+      inputs[2].setCustomValidity('Hai mật khẩu chưa khớp.');
+      inputs[2].reportValidity();
+      return;
+    }
+    if(screen===register || screen===recovery){
+      const address=inputs[0].value;
+      navigate(screen===register?verify:reset);
+      $('#stage .dt-form strong+div').textContent=address;
+    }else if(screen===verify || screen===reset){
+      navigate(login);
+      $('#stage .dt-form strong+div').textContent=screen===verify?'Đã xác nhận email mẫu. Hãy đăng nhập.':'Đã đổi mật khẩu mẫu. Hãy đăng nhập lại.';
+    }else navigate(screens[7]);
+  });
+  dialog.addEventListener('input',e=>{
+    if(e.target.closest('.dt-form')){
+      for(const field of e.target.form.querySelectorAll('input'))field.setCustomValidity('');
+    }
   });
   document.addEventListener('click',async e=>{
     const auth=e.target.closest('#stage .dt-auth button');
@@ -325,7 +373,15 @@
         const show=input.type==='password';
         input.type=show?'text':'password';
         auth.setAttribute('aria-label',show?'Ẩn mật khẩu':'Hiện mật khẩu');
-      }else if(to)navigate(to==='home'?welcome:screens[Number(to)]);
+      }else if(to==='resend'){
+        $('#stage output').textContent='Đã mô phỏng gửi lại mã. Không có email thật được gửi.';
+      }else if(to){
+        const from=boards[current][0];
+        if(to==='32')googleOrigin=from;
+        if(to==='23')registerOrigin=from;
+        const previous=from===google?googleOrigin:from===register?registerOrigin:from===reset?recovery:from===recovery?login:welcome;
+        navigate(to==='back'?previous:screens[Number(to)]);
+      }
       return;
     }
     if(e.target===dialog)return dialog.close();
@@ -369,7 +425,7 @@
       }
       return;
     }
-    if(key==='open'){trigger=button;return review(+value);}
+    if(key==='open'){googleOrigin=login;registerOrigin=welcome;trigger=button;return review(+value);}
     if(key==='close')return dialog.close();
     if(key==='actual'){fullSize=!fullSize;size();return;}
     if(key==='next')return review(current+Number(value));
