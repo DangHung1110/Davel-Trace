@@ -23,7 +23,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('desktop-phone-frame')), findsOneWidget);
+    expect(find.byKey(const Key('desktop-shell')), findsOneWidget);
     expect(find.byKey(const Key('trip-demo-notice')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('map-tab')));

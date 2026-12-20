@@ -43,9 +43,15 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   int _resetRequest = 0;
   int _locateRequest = 0;
   int _reloadMapRequest = 0;
+  int _zoomInRequest = 0;
+  int _zoomOutRequest = 0;
   String? _mapError;
   bool _outsideMapCoverage = false;
   bool _isPlaying = false;
+  bool _tilt3d = true;
+  int _activeStopIndex = 0;
+  String? _toneOverride;
+  bool _rain = false;
   MapLocation? _userLocation;
   String? _locationMessage;
   bool _trackingRequested = false;
@@ -53,6 +59,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   bool _appResumed = true;
   int _trackingGeneration = 0;
   StreamSubscription<MapLocationResult>? _positions;
+  Timer? _statusDismissTimer;
   Future<void> _cancellation = Future<void>.value();
   late RoutePreviewData? _displayRoute = _routeForDisplay();
 
@@ -171,8 +178,6 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           }
         },
       );
-      // A new watch can wait for movement. Ask for one fix in parallel so
-      // restarting GPS can restore the marker while the traveler is still.
       unawaited(
         Future.sync(provider.currentLocation).then((result) {
           if (result.status == MapLocationStatus.located &&
@@ -191,6 +196,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
 
   void _endTracking(String message) {
     _cancelPositions();
+    _statusDismissTimer?.cancel();
     setState(() {
       _trackingRequested = false;
       _followUser = false;
@@ -198,15 +204,26 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       _locationMessage = message;
       _outsideMapCoverage = false;
     });
+    if (message == 'Đã tắt GPS trực tiếp.') {
+      _statusDismissTimer = Timer(const Duration(seconds: 3), () {
+        if (mounted &&
+            !_trackingRequested &&
+            _locationMessage == 'Đã tắt GPS trực tiếp.') {
+          setState(() => _locationMessage = null);
+        }
+      });
+    }
   }
 
   void _toggleTracking() {
     if (_trackingRequested) {
       _endTracking('Đã tắt GPS trực tiếp.');
     } else {
+      _statusDismissTimer?.cancel();
       setState(() {
         _trackingRequested = true;
         _followUser = true;
+        _locationMessage = null;
       });
       unawaited(_startTracking());
     }
@@ -232,7 +249,13 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _appResumed = state == AppLifecycleState.resumed;
+    // On web, clicking into the embedded MapLibre iframe blurs the parent window
+    // (AppLifecycleState.inactive) while the map is still visible and active.
+    _appResumed = kIsWeb
+        ? state != AppLifecycleState.paused &&
+              state != AppLifecycleState.hidden &&
+              state != AppLifecycleState.detached
+        : state == AppLifecycleState.resumed;
     if (_canTrack) {
       unawaited(_startTracking());
     } else {
@@ -252,8 +275,18 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
 
   void _reset() => setState(() {
     _isPlaying = false;
+    _activeStopIndex = 0;
     _resetRequest++;
   });
+
+  void _stepStop(int delta) {
+    if (widget.stops.isEmpty) return;
+    setState(() {
+      _activeStopIndex =
+          (_activeStopIndex + delta + widget.stops.length) %
+          widget.stops.length;
+    });
+  }
 
   @override
   void didUpdateWidget(covariant MapScreen oldWidget) {
@@ -262,6 +295,9 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         !listEquals(oldWidget.stops, widget.stops)) {
       _displayRoute = _routeForDisplay();
       _isPlaying = false;
+      if (_activeStopIndex >= widget.stops.length) {
+        _activeStopIndex = 0;
+      }
     }
     if (oldWidget.isActive != widget.isActive ||
         oldWidget.locationProvider != widget.locationProvider) {
@@ -275,6 +311,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _statusDismissTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _cancelPositions();
     super.dispose();
@@ -282,7 +319,14 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final nextStop = widget.stops.isNotEmpty ? widget.stops.first : null;
+    final t = context.mvp3;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final effectiveTone = _toneOverride ?? (isDark ? 'b' : 'a');
+    final isDesktop = Mvp3Breakpoints.isDesktop(MediaQuery.sizeOf(context).width);
+    final activeStop = widget.stops.isEmpty
+        ? null
+        : widget.stops[_activeStopIndex.clamp(0, widget.stops.length - 1)];
+
     return LayoutBuilder(
       builder: (context, constraints) => Stack(
         children: [
@@ -299,6 +343,11 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
               followUser: _followUser,
               onUserPan: _releaseCamera,
               reloadRequest: _reloadMapRequest,
+              mapTone: effectiveTone,
+              rain: _rain,
+              tilt3d: _tilt3d,
+              zoomInRequest: _zoomInRequest,
+              zoomOutRequest: _zoomOutRequest,
               onMapError: (message) {
                 if (mounted && _mapError != message) {
                   setState(() => _mapError = message);
@@ -316,47 +365,172 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
               },
             ),
           ),
+          // Top Search Pill + Unified Time-of-Day Segmented Control (MVP 3 Tone A/B)
           Positioned(
-            top: 12,
-            left: 12,
-            right: 12,
+            top: 14,
+            left: 14,
+            right: isDesktop ? null : 14,
+            width: isDesktop ? 402 : null,
             child: ConstrainedBox(
               constraints: BoxConstraints(
-                maxHeight: constraints.maxHeight * .53,
+                maxHeight: constraints.maxHeight * .44,
               ),
               child: SingleChildScrollView(
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _tripHeader(),
+                    _mvp3SearchBar(t),
                     const SizedBox(height: 8),
-                    _mapControls(context, constraints.maxWidth),
+                    _mvp3LightingSegment(t, effectiveTone),
+                    if (widget.stops.length > 1 ||
+                        _locationMessage != null ||
+                        _userLocation != null) ...[
+                      const SizedBox(height: 8),
+                      _mapStatusPills(t),
+                    ],
                     if (_mapError != null || _outsideMapCoverage) ...[
-                      const SizedBox(height: 6),
-                      _mapNotice(),
+                      const SizedBox(height: 8),
+                      _mapNotice(t),
                     ],
                   ],
                 ),
               ),
             ),
           ),
+          // Right-side Map Controls (Zoom + View/GPS) — each capsule independently intercepted
           Positioned(
-            left: 8,
-            right: 8,
-            bottom: 8,
-            child: PointerInterceptor(
-              child: _ActiveTripCard(
-                maxHeight: constraints.maxHeight * .4,
-                nextStop: nextStop,
-                stopCount: widget.stops.length,
-                isPlaying: _isPlaying,
-                onPlay: (_displayRoute?.geometry.length ?? 0) >= 2
-                    ? _play
-                    : null,
-                onPause: _isPlaying ? _pause : null,
-                onReset: _reset,
-                onOpenPoi: widget.onOpenItinerary,
-                isDraft: widget.isDraft,
+            right: 14,
+            top: isDesktop ? 14 : 132,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                PointerInterceptor(
+                  child: _Mvp3MapControlCapsule(
+                    children: [
+                      _Mvp3MapControlButton(
+                        key: const Key('map-zoom-in-button'),
+                        tooltip: 'Phóng to',
+                        onTap: () => setState(() => _zoomInRequest++),
+                        child: Icon(Icons.add_rounded, size: 20, color: t.ink),
+                      ),
+                      _Mvp3MapControlButton(
+                        key: const Key('map-zoom-out-button'),
+                        tooltip: 'Thu nhỏ',
+                        onTap: () => setState(() => _zoomOutRequest++),
+                        child: Icon(
+                          Icons.remove_rounded,
+                          size: 20,
+                          color: t.ink,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                PointerInterceptor(
+                  child: _Mvp3MapControlCapsule(
+                    children: [
+                      _Mvp3MapControlButton(
+                        key: const Key('map-tilt-button'),
+                        tooltip: _tilt3d
+                            ? 'Chuyển góc nhìn 2D'
+                            : 'Chuyển góc nhìn 3D',
+                        active: _tilt3d,
+                        onTap: () => setState(() => _tilt3d = !_tilt3d),
+                        child: Text(
+                          _tilt3d ? '3D' : '2D',
+                          style: TextStyle(
+                            color: _tilt3d ? t.accent : t.ink,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      _Mvp3MapControlButton(
+                        key: const Key('map-reset-button'),
+                        tooltip: 'Đặt lại mô phỏng',
+                        onTap: _reset,
+                        child: Icon(
+                          Icons.refresh_rounded,
+                          size: 18,
+                          color: t.accent,
+                        ),
+                      ),
+                      if (!widget.isDraft)
+                        Material(
+                          color: _trackingRequested
+                              ? t.soft
+                              : Colors.transparent,
+                          child: SizedBox(
+                            key: const Key('follow-user-button'),
+                            width: 42,
+                            height: 42,
+                            child: IconButton(
+                              tooltip: _userLocation != null
+                                  ? 'Về vị trí của tôi'
+                                  : _trackingRequested
+                                  ? 'Đang xác định vị trí…'
+                                  : 'Bật GPS & về vị trí của tôi',
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints.tightFor(
+                                width: 42,
+                                height: 42,
+                              ),
+                              onPressed: _userLocation != null
+                                  ? _recenter
+                                  : (_trackingRequested
+                                        ? null
+                                        : _toggleTracking),
+                              icon: Icon(
+                                _followUser
+                                    ? Icons.near_me_rounded
+                                    : Icons.near_me_outlined,
+                                size: 18,
+                                color: _trackingRequested ||
+                                        _userLocation != null
+                                    ? t.accent
+                                    : t.ink,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          // Bottom Playback Pill + Active Place Card (MVP 3 Tone A/B)
+          Positioned(
+            left: 14,
+            right: isDesktop ? null : 14,
+            bottom: isDesktop ? 20 : 86,
+            width: isDesktop ? 402 : null,
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 402),
+                child: PointerInterceptor(
+                  child: _Mvp3MapSheet(
+                    maxHeight: constraints.maxHeight * .38,
+                    tripTitle: widget.tripTitle,
+                    activeStop: activeStop,
+                    activeIndex: _activeStopIndex,
+                    stopCount: widget.stops.length,
+                    routePreview: _displayRoute,
+                    isPlaying: _isPlaying,
+                    onPrev: widget.stops.length > 1
+                        ? () => _stepStop(-1)
+                        : null,
+                    onNext: widget.stops.length > 1 ? () => _stepStop(1) : null,
+                    onPlay: (_displayRoute?.geometry.length ?? 0) >= 2
+                        ? _play
+                        : null,
+                    onPause: _isPlaying ? _pause : null,
+                    onOpenPoi: widget.onOpenItinerary,
+                    isDraft: widget.isDraft,
+                  ),
+                ),
               ),
             ),
           ),
@@ -365,56 +539,162 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _tripHeader() => PointerInterceptor(
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        color: AppColors.surface.withValues(alpha: 0.97),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.outline),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x1F0F172A),
-            blurRadius: 16,
-            offset: Offset(0, 4),
+  Widget _mvp3SearchBar(Mvp3Tokens t) {
+    return PointerInterceptor(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(Mvp3Radii.full),
+          boxShadow: t.cardShadow,
+        ),
+        child: Material(
+          color: t.paper.withValues(alpha: 0.96),
+          shape: StadiumBorder(side: BorderSide(color: t.line)),
+          clipBehavior: Clip.antiAlias,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 5, 6, 5),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      key: const Key('open-map-replan-button'),
+                      onTap: widget.onOpenItinerary,
+                      borderRadius: BorderRadius.circular(Mvp3Radii.full),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.search_rounded,
+                              color: t.accent,
+                              size: 19,
+                            ),
+                            const SizedBox(width: 9),
+                            Expanded(
+                              child: Text(
+                                widget.tripTitle ?? 'Tìm địa điểm ở Đà Nẵng',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: widget.tripTitle != null
+                                      ? t.ink
+                                      : t.muted,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (!widget.isDraft) ...[
+                    const SizedBox(width: 6),
+                    Tooltip(
+                      message: _trackingRequested
+                          ? 'Tắt GPS trực tiếp'
+                          : 'Bật GPS trực tiếp',
+                      child: Material(
+                        color: _trackingRequested ? t.accent : t.soft,
+                        shape: const StadiumBorder(),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          key: const Key('locate-user-button'),
+                          onTap: _toggleTracking,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            child: Text(
+                              _trackingRequested ? 'Tắt GPS' : 'Bật GPS',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: _trackingRequested
+                                    ? t.onAccent
+                                    : t.accent,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(width: 6),
+                  Tooltip(
+                    message: _rain ? 'Tắt mô phỏng mưa' : 'Mô phỏng trời mưa',
+                    child: Material(
+                      color: _rain ? t.ocean : t.soft,
+                      shape: const CircleBorder(),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        key: const Key('map-rain-toggle'),
+                        onTap: () => setState(() => _rain = !_rain),
+                        child: SizedBox(
+                          width: 36,
+                          height: 36,
+                          child: Icon(
+                            Icons.water_drop_rounded,
+                            size: 17,
+                            color: _rain ? t.onAccent : t.accent,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
-        ],
+        ),
       ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(16),
+    );
+  }
+
+  Widget _mvp3LightingSegment(Mvp3Tokens t, String effectiveTone) {
+    final tones = [
+      ('a', 'Sáng', Icons.wb_twilight_rounded),
+      ('noon', 'Trưa', Icons.wb_sunny_rounded),
+      ('dusk', 'Chiều', Icons.nights_stay_outlined),
+      ('b', 'Tối', Icons.dark_mode_rounded),
+    ];
+    final largeText = MediaQuery.textScalerOf(context).scale(14) > 18;
+
+    Widget buildSegment(String toneKey, String label, IconData icon) {
+      final active = effectiveTone == toneKey;
+      return Material(
+        color: active ? t.accent : Colors.transparent,
+        shape: const StadiumBorder(),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          key: const Key('open-map-replan-button'),
-          onTap: widget.onOpenItinerary,
+          key: Key('map-tone-$toneKey'),
+          onTap: () => setState(() => _toneOverride = toneKey),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
             child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: AppColors.sand,
-                    borderRadius: BorderRadius.circular(11),
-                  ),
-                  alignment: Alignment.center,
-                  child: const Icon(
-                    Icons.arrow_back_rounded,
-                    color: AppColors.primary,
-                    size: 18,
-                  ),
+                Icon(
+                  icon,
+                  size: 14,
+                  color: active ? t.onAccent : t.muted,
                 ),
-                const SizedBox(width: 10),
-                Expanded(
+                const SizedBox(width: 5),
+                Flexible(
                   child: Text(
-                    widget.tripTitle ?? 'Chọn chuyến đi để xem lịch trình',
-                    maxLines: 2,
+                    label,
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: AppColors.ink,
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.1,
+                    style: TextStyle(
+                      color: active ? t.onAccent : t.ink,
+                      fontSize: 12.5,
+                      fontWeight: active ? FontWeight.w700 : FontWeight.w600,
                     ),
                   ),
                 ),
@@ -422,12 +702,55 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
             ),
           ),
         ),
-      ),
-    ),
-  );
+      );
+    }
 
-  Widget _mapControls(BuildContext context, double width) {
-    final status = Column(
+    return PointerInterceptor(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(Mvp3Radii.full),
+          boxShadow: t.cardShadow,
+        ),
+        child: Material(
+          color: t.paper.withValues(alpha: 0.96),
+          shape: StadiumBorder(side: BorderSide(color: t.line)),
+          clipBehavior: Clip.antiAlias,
+          child: Padding(
+            padding: const EdgeInsets.all(4),
+            child: largeText
+                ? SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (var i = 0; i < tones.length; i++) ...[
+                          if (i > 0) const SizedBox(width: 4),
+                          buildSegment(tones[i].$1, tones[i].$2, tones[i].$3),
+                        ],
+                      ],
+                    ),
+                  )
+                : Row(
+                    children: [
+                      for (var i = 0; i < tones.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 4),
+                        Expanded(
+                          child: buildSegment(
+                            tones[i].$1,
+                            tones[i].$2,
+                            tones[i].$3,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _mapStatusPills(Mvp3Tokens t) => PointerInterceptor(
+    child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (widget.stops.length > 1)
@@ -447,7 +770,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           ),
         if (_locationMessage != null || _userLocation != null)
           Padding(
-            padding: const EdgeInsets.only(top: 4),
+            padding: const EdgeInsets.only(top: 6),
             child: Semantics(
               liveRegion: true,
               child: _MapPill(
@@ -459,282 +782,442 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
             ),
           ),
       ],
-    );
-    if (widget.isDraft) return status;
-    final compact =
-        width < 360 || MediaQuery.textScalerOf(context).scale(14) > 20;
-    return compact
-        ? Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [_gpsControls(), status],
-          )
-        : Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: status),
-              const SizedBox(width: 8),
-              _gpsControls(),
-            ],
-          );
-  }
-
-  Widget _gpsControls() => Wrap(
-    alignment: WrapAlignment.end,
-    crossAxisAlignment: WrapCrossAlignment.center,
-    spacing: 4,
-    runSpacing: 4,
-    children: [
-      PointerInterceptor(
-        child: Tooltip(
-          message: _trackingRequested
-              ? 'Tắt GPS trực tiếp'
-              : 'Bật GPS trực tiếp',
-          child: FilledButton.icon(
-            key: const Key('locate-user-button'),
-            icon: Icon(
-              _trackingRequested
-                  ? Icons.gps_off_rounded
-                  : Icons.my_location_rounded,
-              size: 18,
-            ),
-            label: Text(_trackingRequested ? 'Tắt GPS' : 'Bật GPS'),
-            onPressed: _toggleTracking,
-          ),
-        ),
-      ),
-      PointerInterceptor(
-        child: _RoundMapButton(
-          key: const Key('follow-user-button'),
-          icon: _followUser
-              ? Icons.gps_fixed_rounded
-              : Icons.gps_not_fixed_rounded,
-          tooltip: 'Về vị trí của tôi',
-          onPressed: _userLocation == null ? null : _recenter,
-        ),
-      ),
-    ],
+    ),
   );
 
-  Widget _mapNotice() => PointerInterceptor(
-    child: Material(
-      color: AppColors.surface,
-      borderRadius: BorderRadius.circular(18),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                _mapError ?? 'Vị trí GPS nằm ngoài vùng bản đồ Đà Nẵng. Bản đồ vẫn giữ ở chuyến đi của bạn.',
+  Widget _mapNotice(Mvp3Tokens t) => PointerInterceptor(
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(Mvp3Radii.md),
+        boxShadow: t.cardShadow,
+      ),
+      child: Material(
+        color: t.paper.withValues(alpha: 0.97),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(Mvp3Radii.md),
+          side: BorderSide(color: t.line),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  _mapError ??
+                      'Vị trí GPS nằm ngoài vùng bản đồ Đà Nẵng. Bản đồ vẫn giữ ở chuyến đi của bạn.',
+                  style: TextStyle(color: t.ink, fontSize: 13),
+                ),
               ),
-            ),
-            if (_mapError != null)
-              TextButton.icon(
-                key: const Key('retry-map-button'),
-                onPressed: () => setState(() {
-                  _mapError = null;
-                  _reloadMapRequest++;
-                }),
-                icon: const Icon(Icons.refresh),
-                label: const Text('Tải lại bản đồ'),
-              ),
-          ],
+              if (_mapError != null)
+                TextButton.icon(
+                  key: const Key('retry-map-button'),
+                  onPressed: () => setState(() {
+                    _mapError = null;
+                    _reloadMapRequest++;
+                  }),
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Tải lại bản đồ'),
+                ),
+            ],
+          ),
         ),
       ),
     ),
   );
 }
 
-class _ActiveTripCard extends StatelessWidget {
-  const _ActiveTripCard({
+class _Mvp3MapControlCapsule extends StatelessWidget {
+  const _Mvp3MapControlCapsule({required this.children});
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.mvp3;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(Mvp3Radii.full),
+        boxShadow: t.cardShadow,
+      ),
+      child: Material(
+        color: t.paper.withValues(alpha: 0.96),
+        shape: StadiumBorder(side: BorderSide(color: t.line)),
+        clipBehavior: Clip.antiAlias,
+        child: SizedBox(
+          width: 42,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < children.length; i++) ...[
+                if (i > 0) Divider(height: 1, thickness: 1, color: t.line),
+                children[i],
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Mvp3MapControlButton extends StatelessWidget {
+  const _Mvp3MapControlButton({
+    super.key,
+    required this.tooltip,
+    required this.onTap,
+    required this.child,
+    this.active = false,
+  });
+
+  final String tooltip;
+  final VoidCallback? onTap;
+  final Widget child;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.mvp3;
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: active ? t.soft : Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(width: 42, height: 42, child: Center(child: child)),
+        ),
+      ),
+    );
+  }
+}
+
+class _Mvp3MapSheet extends StatelessWidget {
+  const _Mvp3MapSheet({
     required this.maxHeight,
-    required this.nextStop,
+    required this.tripTitle,
+    required this.activeStop,
+    required this.activeIndex,
     required this.stopCount,
+    required this.routePreview,
     required this.isPlaying,
+    required this.onPrev,
+    required this.onNext,
     required this.onPlay,
     required this.onPause,
-    required this.onReset,
     required this.onOpenPoi,
     required this.isDraft,
   });
 
   final double maxHeight;
-  final MapStop? nextStop;
+  final String? tripTitle;
+  final MapStop? activeStop;
+  final int activeIndex;
   final int stopCount;
+  final RoutePreviewData? routePreview;
   final bool isPlaying;
+  final VoidCallback? onPrev;
+  final VoidCallback? onNext;
   final VoidCallback? onPlay;
   final VoidCallback? onPause;
-  final VoidCallback onReset;
   final VoidCallback onOpenPoi;
   final bool isDraft;
 
   @override
   Widget build(BuildContext context) {
-    final details = [
-      if (nextStop?.time.trim().isNotEmpty ?? false) nextStop!.time,
-      if ((nextStop?.durationMinutes ?? 0) > 0)
-        'dừng ${nextStop!.durationMinutes} phút',
-    ].join(' · ');
-    return Container(
-      constraints: BoxConstraints(maxHeight: maxHeight),
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.outline),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x240F172A),
-            blurRadius: 22,
-            offset: Offset(0, 8),
-          ),
-        ],
-      ),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: 10),
-                decoration: BoxDecoration(
-                  color: AppColors.outlineStrong,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
-            ),
-            if (stopCount == 0) ...[
-              Text(
-                isDraft
-                    ? 'Phương án chưa có điểm xác định vị trí'
-                    : 'Chuyến đi chưa có địa điểm',
-                key: const Key('empty-map-message'),
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                isDraft
-                    ? 'Quay lại để xem danh sách điểm và thử phương án khác.'
-                    : 'Mở Lập lịch để xem phương án dự kiến hoặc thêm điểm vào lịch.',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  key: const Key('empty-map-open-itinerary'),
-                  onPressed: onOpenPoi,
-                  icon: const Icon(Icons.add_location_alt_outlined, size: 18),
-                  label: Text(isDraft ? 'Quay lại phương án' : 'Về lịch trình'),
-                ),
-              ),
-            ] else ...[
-              Row(
-                children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: AppColors.sand,
-                      borderRadius: BorderRadius.circular(13),
-                    ),
-                    child: const Icon(
-                      Icons.place_rounded,
-                      color: AppColors.primary,
-                      size: 22,
-                    ),
+    final t = context.mvp3;
+    final largeText = MediaQuery.textScalerOf(context).scale(14) > 20;
+    final kmText = routePreview != null && routePreview!.distanceM > 0
+        ? '${(routePreview!.distanceM / 1000).toStringAsFixed(1)} km'
+        : null;
+    final coordsText = activeStop != null
+        ? [
+            '${activeStop!.latitude.toStringAsFixed(4)}° N · ${activeStop!.longitude.toStringAsFixed(4)}° E',
+            ?kmText,
+          ].join(' · ')
+        : [
+            '$stopCount điểm dừng',
+            ?kmText,
+          ].join(' · ');
+
+    return Material(
+      type: MaterialType.transparency,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (stopCount > 0 && (onPlay != null || isPlaying)) ...[
+                // Playback pill bar (MVP 3 clean surface)
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(Mvp3Radii.full),
+                    boxShadow: t.cardShadow,
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '$stopCount điểm dừng · Điểm đầu tiên',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                        const SizedBox(height: 1),
-                        Text(
-                          nextStop?.title ?? 'Chưa có điểm dừng trên bản đồ',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: AppColors.ink,
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        if (details.isNotEmpty)
-                          Text(
-                            details,
-                            style: AppTheme.numeric(
-                              Theme.of(context).textTheme.bodySmall?.copyWith(
-                                color: AppColors.primary,
-                                fontWeight: FontWeight.w600,
+                  child: Material(
+                    color: t.paper.withValues(alpha: 0.96),
+                    shape: StadiumBorder(side: BorderSide(color: t.line)),
+                    clipBehavior: Clip.antiAlias,
+                    child: Padding(
+                      padding: const EdgeInsets.all(5),
+                      child: Row(
+                        children: [
+                          if (!largeText && onPrev != null)
+                            IconButton(
+                              tooltip: 'Điểm trước',
+                              constraints: const BoxConstraints.tightFor(
+                                width: 34,
+                                height: 36,
+                              ),
+                              padding: EdgeInsets.zero,
+                              onPressed: onPrev,
+                              icon: Icon(
+                                Icons.chevron_left_rounded,
+                                size: 20,
+                                color: t.accent,
+                              ),
+                            ),
+                          Flexible(
+                            flex: largeText ? 1 : 0,
+                            child: FilledButton(
+                              key: const Key('play-car-button'),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: t.accent,
+                                foregroundColor: t.onAccent,
+                                minimumSize: const Size(0, 36),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                ),
+                                shape: const StadiumBorder(),
+                                side: BorderSide.none,
+                                textStyle: const TextStyle(
+                                  fontFamily: 'Be Vietnam Pro',
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              onPressed: isPlaying ? onPause : onPlay,
+                              child: Text(
+                                isPlaying ? 'Đang mô phỏng' : 'Mô phỏng tuyến',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
                           ),
-                      ],
+                          if (!largeText) ...[
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Row(
+                                children: [
+                                  for (
+                                    var i = 0;
+                                    i < stopCount.clamp(1, 8);
+                                    i++
+                                  ) ...[
+                                    if (i > 0) const SizedBox(width: 4),
+                                    Expanded(
+                                      child: Container(
+                                        height: 5,
+                                        decoration: BoxDecoration(
+                                          color: i <= activeIndex
+                                              ? t.accent
+                                              : t.line,
+                                          borderRadius: BorderRadius.circular(
+                                            4,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
+                          if (isPlaying && onPause != null)
+                            IconButton(
+                              tooltip: 'Tạm dừng',
+                              constraints: const BoxConstraints.tightFor(
+                                width: 34,
+                                height: 36,
+                              ),
+                              padding: EdgeInsets.zero,
+                              onPressed: onPause,
+                              icon: Icon(
+                                Icons.pause_rounded,
+                                size: 18,
+                                color: t.ink,
+                              ),
+                            )
+                          else if (!largeText && onNext != null)
+                            IconButton(
+                              tooltip: 'Điểm tiếp',
+                              constraints: const BoxConstraints.tightFor(
+                                width: 34,
+                                height: 36,
+                              ),
+                              padding: EdgeInsets.zero,
+                              onPressed: onNext,
+                              icon: Icon(
+                                Icons.chevron_right_rounded,
+                                size: 20,
+                                color: t.accent,
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
-                  IconButton(
-                    tooltip: isDraft ? 'Quay lại phương án' : 'Xem chuyến đi',
-                    onPressed: onOpenPoi,
-                    icon: const Icon(
-                      Icons.chevron_right_rounded,
-                      color: AppColors.subtle,
-                    ),
-                  ),
-                ],
-              ),
-              if (onPlay != null || isPlaying) ...[
-                const SizedBox(height: 12),
-                OverflowBar(
-                  spacing: 8,
-                  overflowSpacing: 6,
-                  children: [
-                    FilledButton.icon(
-                      key: const Key('play-car-button'),
-                      onPressed: onPlay,
-                      icon: Icon(
-                        isPlaying
-                            ? Icons.directions_car_filled_rounded
-                            : Icons.play_arrow_rounded,
-                        size: 19,
-                      ),
-                      label: Text(
-                        isPlaying ? 'Đang mô phỏng' : 'Mô phỏng tuyến',
-                      ),
-                    ),
-                    if (isPlaying)
-                      IconButton.filledTonal(
-                        tooltip: 'Tạm dừng',
-                        style: IconButton.styleFrom(
-                          backgroundColor: AppColors.surfaceLow,
-                          foregroundColor: AppColors.primaryDark,
-                        ),
-                        onPressed: onPause,
-                        icon: const Icon(Icons.pause_rounded),
-                      ),
-                    IconButton.filledTonal(
-                      tooltip: 'Đặt lại mô phỏng',
-                      style: IconButton.styleFrom(
-                        backgroundColor: AppColors.surfaceLow,
-                        foregroundColor: AppColors.primaryDark,
-                      ),
-                      onPressed: onReset,
-                      icon: const Icon(Icons.restart_alt_rounded),
-                    ),
-                  ],
                 ),
+                const SizedBox(height: 8),
               ],
+              // Active stop summary card (MVP 3 clean surface + circular soft icon badge)
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(Mvp3Radii.lg),
+                  boxShadow: t.cardShadow,
+                ),
+                child: Material(
+                  color: t.paper.withValues(alpha: 0.96),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(Mvp3Radii.lg),
+                    side: BorderSide(color: t.line),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: stopCount == 0
+                      ? Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 14,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                isDraft
+                                    ? 'Phương án chưa có điểm xác định vị trí'
+                                    : 'Chuyến đi chưa có địa điểm',
+                                key: const Key('empty-map-message'),
+                                style: TextStyle(
+                                  color: t.ink,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                isDraft
+                                    ? 'Quay lại để xem danh sách điểm và thử phương án khác.'
+                                    : 'Mở Lập lịch để xem phương án dự kiến hoặc thêm điểm vào lịch.',
+                                style: TextStyle(
+                                  color: t.muted,
+                                  fontSize: 13,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              SizedBox(
+                                width: double.infinity,
+                                child: OutlinedButton.icon(
+                                  key: const Key('empty-map-open-itinerary'),
+                                  onPressed: onOpenPoi,
+                                  icon: const Icon(
+                                    Icons.add_location_alt_outlined,
+                                    size: 16,
+                                  ),
+                                  label: Text(
+                                    isDraft
+                                        ? 'Quay lại phương án'
+                                        : 'Về lịch trình',
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      : InkWell(
+                          onTap: onOpenPoi,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 15,
+                              vertical: 13,
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 44,
+                                  height: 44,
+                                  decoration: BoxDecoration(
+                                    color: (activeStop?.color ?? t.accent)
+                                        .withValues(alpha: t.isDark ? 0.22 : 0.14),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Icon(
+                                    activeStop?.icon ?? Icons.place_rounded,
+                                    color: activeStop?.color ?? t.accent,
+                                    size: 21,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        'Đà Nẵng · Điểm ${activeIndex + 1} trên $stopCount',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: t.accent,
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        activeStop?.title ??
+                                            tripTitle ??
+                                            'Đà Nẵng',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: t.ink,
+                                          fontSize: 16.5,
+                                          fontWeight: FontWeight.w700,
+                                          letterSpacing: -0.3,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        coordsText,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: t.muted,
+                                          fontSize: 11.5,
+                                          fontFeatures: AppTheme.tabularFigures,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 20,
+                                  color: t.muted,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                ),
+              ),
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -745,66 +1228,42 @@ class _MapPill extends StatelessWidget {
   const _MapPill({required this.icon, required this.label});
   final IconData icon;
   final String label;
+
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-    decoration: BoxDecoration(
-      color: AppColors.surface.withValues(alpha: 0.96),
-      borderRadius: BorderRadius.circular(999),
-      border: Border.all(color: AppColors.outline),
-      boxShadow: const [
-        BoxShadow(
-          color: Color(0x1C0F172A),
-          blurRadius: 10,
-          offset: Offset(0, 3),
-        ),
-      ],
-    ),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, color: AppColors.primary, size: 15),
-        const SizedBox(width: 6),
-        Flexible(
-          child: Text(
-            label,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: AppColors.ink,
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-            ),
+  Widget build(BuildContext context) {
+    final t = context.mvp3;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(Mvp3Radii.full),
+        boxShadow: t.cardShadow,
+      ),
+      child: Material(
+        color: t.paper.withValues(alpha: 0.96),
+        shape: StadiumBorder(side: BorderSide(color: t.line)),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: t.accent, size: 14),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: t.ink,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: AppTheme.tabularFigures,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
-      ],
-    ),
-  );
-}
-
-class _RoundMapButton extends StatelessWidget {
-  const _RoundMapButton({
-    super.key,
-    required this.icon,
-    required this.tooltip,
-    required this.onPressed,
-  });
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback? onPressed;
-  @override
-  Widget build(BuildContext context) => IconButton.filled(
-    tooltip: tooltip,
-    onPressed: onPressed,
-    style: IconButton.styleFrom(
-      backgroundColor: AppColors.surface,
-      disabledBackgroundColor: AppColors.surface.withValues(alpha: 0.9),
-      foregroundColor: AppColors.primary,
-      disabledForegroundColor: AppColors.subtle,
-      side: const BorderSide(color: AppColors.outline),
-      shadowColor: const Color(0x240F172A),
-      elevation: 3,
-    ),
-    icon: Icon(icon, size: 19),
-  );
+      ),
+    );
+  }
 }

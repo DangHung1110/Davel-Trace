@@ -425,8 +425,113 @@ class ProfileEditorState extends State<ProfileEditor> {
     };
   }
 
+  InputDecoration _fieldDecoration(Mvp3Tokens t, {String? hintText}) =>
+      InputDecoration(
+        hintText: hintText,
+        isDense: true,
+        filled: true,
+        fillColor: t.ground,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 12,
+        ),
+        hintStyle: TextStyle(color: t.muted, fontSize: 13.5),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: t.line),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: t.line),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: t.accent, width: 1.6),
+        ),
+      );
+
+  Widget _labeledField(Mvp3Tokens t, String label, Widget field) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Text(
+        label,
+        style: TextStyle(
+          color: t.ink,
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      const SizedBox(height: 6),
+      field,
+    ],
+  );
+
+  Widget _sliderRow(
+    Mvp3Tokens t, {
+    Key? sliderKey,
+    required String title,
+    required String valueLabel,
+    required double value,
+    required List<String> labels,
+    required ValueChanged<double> onChanged,
+  }) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Row(
+        children: [
+          Expanded(
+            child: Text(
+              title,
+              style: TextStyle(
+                color: t.ink,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+            decoration: BoxDecoration(
+              color: t.soft,
+              borderRadius: BorderRadius.circular(Mvp3Radii.full),
+            ),
+            child: Text(
+              valueLabel,
+              style: TextStyle(
+                color: t.accent,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+      SliderTheme(
+        data: SliderTheme.of(context).copyWith(
+          trackHeight: 4,
+          activeTrackColor: t.accent,
+          inactiveTrackColor: t.line,
+          thumbColor: t.accent,
+          overlayColor: t.accent.withValues(alpha: 0.14),
+        ),
+        child: Slider(
+          key: sliderKey,
+          value: value,
+          min: 1,
+          max: 3,
+          divisions: 2,
+          semanticFormatterCallback: (v) => labels[v.round() - 1],
+          onChanged: onChanged,
+        ),
+      ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
+    final t = context.mvp3;
     final form = Form(
       key: _formKey,
       child: Column(
@@ -442,15 +547,18 @@ class ProfileEditorState extends State<ProfileEditor> {
             ),
             const SizedBox(height: 14),
           ],
-          TextFormField(
-            key: const Key('profile-name-field'),
-            controller: _name,
-            decoration: const InputDecoration(
-              labelText: 'Tên bạn muốn được gọi',
+          _labeledField(
+            t,
+            'Tên bạn muốn được gọi',
+            TextFormField(
+              key: const Key('profile-name-field'),
+              controller: _name,
+              style: TextStyle(color: t.ink, fontSize: 14.5),
+              decoration: _fieldDecoration(t, hintText: 'Ví dụ: Minh An'),
+              validator: (value) => value == null || value.trim().isEmpty
+                  ? 'Nhập tên hiển thị'
+                  : null,
             ),
-            validator: (value) => value == null || value.trim().isEmpty
-                ? 'Nhập tên hiển thị'
-                : null,
           ),
           const SizedBox(height: 10),
           ExpansionTile(
@@ -458,131 +566,194 @@ class ProfileEditorState extends State<ProfileEditor> {
             maintainState: true,
             initiallyExpanded: widget.profile != null,
             tilePadding: EdgeInsets.zero,
+            childrenPadding: const EdgeInsets.only(top: 6, bottom: 8),
+            shape: const Border(),
+            collapsedShape: const Border(),
             expandedCrossAxisAlignment: CrossAxisAlignment.start,
             title: Text(
               widget.profile == null
                   ? 'Thêm sở thích (tùy chọn)'
                   : 'Sở thích và nhu cầu',
+              style: TextStyle(
+                color: t.ink,
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+              ),
             ),
             children: [
-              DropdownButtonFormField<String>(
-                isExpanded: true,
-                initialValue: _party,
-                decoration: const InputDecoration(labelText: 'Bạn thường đi'),
-                items: const [
-                  DropdownMenuItem(value: 'solo', child: Text('Một mình')),
-                  DropdownMenuItem(value: 'couple', child: Text('Cặp đôi')),
-                  DropdownMenuItem(value: 'family', child: Text('Gia đình')),
-                  DropdownMenuItem(value: 'friends', child: Text('Nhóm bạn')),
-                ],
-                onChanged: (value) => setState(() => _party = value!),
-              ),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                isExpanded: true,
-                initialValue: _purpose,
-                decoration: const InputDecoration(labelText: 'Mục đích chính'),
-                items: const [
-                  DropdownMenuItem(value: 'leisure', child: Text('Nghỉ dưỡng')),
-                  DropdownMenuItem(value: 'discovery', child: Text('Khám phá')),
-                  DropdownMenuItem(value: 'food', child: Text('Ẩm thực')),
-                  DropdownMenuItem(value: 'business', child: Text('Công tác')),
-                ],
-                onChanged: (value) => setState(() => _purpose = value!),
-              ),
-              const SizedBox(height: 10),
-              TextFormField(
-                controller: _food,
-                decoration: const InputDecoration(
-                  labelText: 'Món yêu thích',
-                  hintText: 'mì Quảng, hải sản',
+              _labeledField(
+                t,
+                'Bạn thường đi',
+                DropdownButtonFormField<String>(
+                  isExpanded: true,
+                  initialValue: _party,
+                  style: TextStyle(
+                    color: t.ink,
+                    fontSize: 14.5,
+                    fontFamily: 'Be Vietnam Pro',
+                  ),
+                  dropdownColor: t.paper,
+                  decoration: _fieldDecoration(t),
+                  items: const [
+                    DropdownMenuItem(value: 'solo', child: Text('Một mình')),
+                    DropdownMenuItem(value: 'couple', child: Text('Cặp đôi')),
+                    DropdownMenuItem(value: 'family', child: Text('Gia đình')),
+                    DropdownMenuItem(value: 'friends', child: Text('Nhóm bạn')),
+                  ],
+                  onChanged: (value) => setState(() => _party = value!),
                 ),
               ),
-              ...[
-                const SizedBox(height: 10),
+              const SizedBox(height: 12),
+              _labeledField(
+                t,
+                'Mục đích chính',
+                DropdownButtonFormField<String>(
+                  isExpanded: true,
+                  initialValue: _purpose,
+                  style: TextStyle(
+                    color: t.ink,
+                    fontSize: 14.5,
+                    fontFamily: 'Be Vietnam Pro',
+                  ),
+                  dropdownColor: t.paper,
+                  decoration: _fieldDecoration(t),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'leisure',
+                      child: Text('Nghỉ dưỡng'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'discovery',
+                      child: Text('Khám phá'),
+                    ),
+                    DropdownMenuItem(value: 'food', child: Text('Ẩm thực')),
+                    DropdownMenuItem(
+                      value: 'business',
+                      child: Text('Công tác'),
+                    ),
+                  ],
+                  onChanged: (value) => setState(() => _purpose = value!),
+                ),
+              ),
+              const SizedBox(height: 12),
+              _labeledField(
+                t,
+                'Món yêu thích',
+                TextFormField(
+                  controller: _food,
+                  style: TextStyle(color: t.ink, fontSize: 14.5),
+                  decoration: _fieldDecoration(
+                    t,
+                    hintText: 'mì Quảng, hải sản',
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              _labeledField(
+                t,
+                'Hoạt động yêu thích',
                 TextFormField(
                   controller: _activities,
-                  decoration: const InputDecoration(
-                    labelText: 'Hoạt động yêu thích',
+                  style: TextStyle(color: t.ink, fontSize: 14.5),
+                  decoration: _fieldDecoration(
+                    t,
                     hintText: 'biển, bảo tàng, ẩm thực',
                   ),
                 ),
-                const SizedBox(height: 10),
+              ),
+              const SizedBox(height: 12),
+              _labeledField(
+                t,
+                'Phương tiện thường dùng',
                 TextFormField(
                   controller: _transport,
-                  decoration: const InputDecoration(
-                    labelText: 'Phương tiện thường dùng',
+                  style: TextStyle(color: t.ink, fontSize: 14.5),
+                  decoration: _fieldDecoration(
+                    t,
                     hintText: 'xe máy, taxi, đi bộ',
                   ),
                 ),
-                const SizedBox(height: 14),
-                const Text(
-                  'Điều cần lưu ý khi đi',
-                  style: TextStyle(
-                    color: AppColors.ink,
-                    fontWeight: FontWeight.w800,
-                  ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Điều cần lưu ý khi đi',
+                style: TextStyle(
+                  color: t.ink,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
                 ),
-                const SizedBox(height: 8),
+              ),
+              const SizedBox(height: 10),
+              _labeledField(
+                t,
+                'Những điều cần tránh',
                 TextFormField(
                   controller: _avoid,
-                  decoration: const InputDecoration(
-                    labelText: 'Những điều cần tránh',
-                  ),
+                  style: TextStyle(color: t.ink, fontSize: 14.5),
+                  decoration: _fieldDecoration(t, hintText: 'bar ồn, leo dốc'),
                 ),
-                const SizedBox(height: 10),
+              ),
+              const SizedBox(height: 12),
+              _labeledField(
+                t,
+                'Dị ứng',
                 TextFormField(
                   controller: _allergies,
-                  decoration: const InputDecoration(labelText: 'Dị ứng'),
+                  style: TextStyle(color: t.ink, fontSize: 14.5),
+                  decoration: _fieldDecoration(t, hintText: 'hải sản, đậu phộng'),
                 ),
-                const SizedBox(height: 10),
+              ),
+              const SizedBox(height: 12),
+              _labeledField(
+                t,
+                'Nhu cầu hỗ trợ tiếp cận',
                 TextFormField(
                   controller: _accessibility,
-                  decoration: const InputDecoration(
-                    labelText: 'Nhu cầu hỗ trợ tiếp cận',
+                  style: TextStyle(color: t.ink, fontSize: 14.5),
+                  decoration: _fieldDecoration(
+                    t,
+                    hintText: 'lối đi xe lăn, ít cầu thang',
                   ),
                 ),
-              ],
-              const SizedBox(height: 10),
-              Text(
-                'Nhịp đi · ${_paceLabels[_pace.round() - 1]}',
-                style: const TextStyle(fontWeight: FontWeight.w700),
               ),
-              Slider(
-                value: _pace,
-                min: 1,
-                max: 3,
-                divisions: 2,
-                semanticFormatterCallback: (value) =>
-                    _paceLabels[value.round() - 1],
-                onChanged: (value) => setState(() => _pace = value),
-              ),
-              Text(
-                'Thể lực · ${_fitnessLabels[_fitness.round() - 1]}',
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-              Slider(
-                key: const Key('profile-fitness-slider'),
-                value: _fitness,
-                min: 1,
-                max: 3,
-                divisions: 2,
-                semanticFormatterCallback: (value) =>
-                    _fitnessLabels[value.round() - 1],
-                onChanged: (value) => setState(() => _fitness = value),
-              ),
-              Text(
-                'Mức chi · ${_spendingLabels[_spending.round() - 1]}',
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-              Slider(
-                value: _spending,
-                min: 1,
-                max: 3,
-                divisions: 2,
-                semanticFormatterCallback: (value) =>
-                    _spendingLabels[value.round() - 1],
-                onChanged: (value) => setState(() => _spending = value),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+                decoration: BoxDecoration(
+                  color: t.ground,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: t.line),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _sliderRow(
+                      t,
+                      title: 'Nhịp đi',
+                      valueLabel: _paceLabels[_pace.round() - 1],
+                      value: _pace,
+                      labels: _paceLabels,
+                      onChanged: (value) => setState(() => _pace = value),
+                    ),
+                    _sliderRow(
+                      t,
+                      sliderKey: const Key('profile-fitness-slider'),
+                      title: 'Thể lực',
+                      valueLabel: _fitnessLabels[_fitness.round() - 1],
+                      value: _fitness,
+                      labels: _fitnessLabels,
+                      onChanged: (value) => setState(() => _fitness = value),
+                    ),
+                    _sliderRow(
+                      t,
+                      title: 'Mức chi',
+                      valueLabel: _spendingLabels[_spending.round() - 1],
+                      value: _spending,
+                      labels: _spendingLabels,
+                      onChanged: (value) => setState(() => _spending = value),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -594,31 +765,37 @@ class ProfileEditorState extends State<ProfileEditor> {
     }
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        18,
+        20,
         4,
-        18,
-        MediaQuery.viewInsetsOf(context).bottom + 18,
+        20,
+        MediaQuery.viewInsetsOf(context).bottom + 20,
       ),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            form,
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                key: const Key('save-profile-button'),
-                onPressed: () {
-                  final data = submit();
-                  if (data != null) Navigator.pop(context, data);
-                },
-                child: Text(
-                  widget.profile == null ? 'Lưu hồ sơ' : 'Lưu sở thích',
+      child: Center(
+        widthFactor: 1,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                form,
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    key: const Key('save-profile-button'),
+                    onPressed: () {
+                      final data = submit();
+                      if (data != null) Navigator.pop(context, data);
+                    },
+                    child: Text(
+                      widget.profile == null ? 'Lưu hồ sơ' : 'Lưu sở thích',
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

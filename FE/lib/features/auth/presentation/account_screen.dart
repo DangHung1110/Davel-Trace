@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../app_state.dart';
 import '../../../shared/widgets/app_header.dart';
+import '../../../shared/widgets/mvp3_components.dart';
 import '../../../shared/widgets/surface_card.dart';
 import '../../../theme/app_theme.dart';
 import '../../profile/profile.dart';
@@ -15,6 +16,8 @@ class AccountScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.mvp3;
+    final themeCtrl = ThemeControllerScope.maybeOf(context);
     final account = controller?.account;
     final signedIn =
         controller?.status == AuthStatus.authenticated && account != null;
@@ -23,94 +26,90 @@ class AccountScreen extends StatelessWidget {
         ? (profileName.isNotEmpty ? profileName : 'Tài khoản của bạn')
         : 'Bạn đang xem thử';
     final text = Theme.of(context).textTheme;
+
     return ColoredBox(
-      color: AppColors.canvas,
+      color: t.paper,
       child: Column(
         children: [
-          const AppHeader(section: 'Tài khoản', compact: true),
+          const AppHeader(
+            section: 'Hồ sơ',
+            compact: true,
+            showThemeToggle: true,
+          ),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
               children: [
                 if (signedIn)
-                  HeroBannerCard(
-                    padding: const EdgeInsets.all(18),
-                    radius: 20,
-                    child: Row(
-                      key: const Key('account-identity'),
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        AvatarInitials(
-                          label: profileName.isNotEmpty
-                              ? profileName
-                              : account.email,
-                          size: 52,
-                          background: Colors.white.withValues(alpha: 0.2),
-                          foreground: Colors.white,
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                displayTitle,
-                                style: text.titleLarge?.copyWith(
-                                  color: Colors.white,
-                                ),
-                              ),
-                              const SizedBox(height: 3),
-                              SelectableText(
-                                account.email,
-                                key: const Key('account-email'),
-                                style: text.bodySmall?.copyWith(
-                                  color: Colors.white.withValues(alpha: 0.88),
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              StatusPill(
-                                icon: Icons.verified_user_rounded,
-                                label: 'Đã đồng bộ tài khoản',
-                                background: Colors.white.withValues(
-                                  alpha: 0.16,
-                                ),
-                                foreground: Colors.white,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
+                  Column(
+                    key: const Key('account-identity'),
+                    children: [
+                      AvatarInitials(
+                        label: profileName.isNotEmpty
+                            ? profileName
+                            : account.email,
+                        size: 85,
+                        background: t.soft,
+                        foreground: t.accent,
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        displayTitle,
+                        textAlign: TextAlign.center,
+                        style: text.headlineSmall?.copyWith(color: t.ink),
+                      ),
+                      const SizedBox(height: 4),
+                      SelectableText(
+                        account.email,
+                        key: const Key('account-email'),
+                        textAlign: TextAlign.center,
+                        style: text.bodySmall?.copyWith(color: t.muted),
+                      ),
+                      const SizedBox(height: 10),
+                      StatusPill(
+                        icon: Icons.verified_user_rounded,
+                        label: 'Đã đồng bộ tài khoản',
+                        background: t.soft,
+                        foreground: t.accent,
+                      ),
+                    ],
                   )
                 else
                   SurfaceCard(
                     key: const Key('account-identity'),
-                    elevated: true,
-                    radius: 20,
+                    color: t.ground,
+                    borderColor: Colors.transparent,
+                    radius: Mvp3Radii.lg,
                     padding: const EdgeInsets.all(18),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Row(
                           children: [
-                            const IconBadge(
+                            IconBadge(
                               icon: Icons.explore_rounded,
-                              background: AppColors.sand,
-                              foreground: AppColors.primary,
-                              size: 46,
+                              background: t.soft,
+                              foreground: t.accent,
+                              size: 48,
                               iconSize: 24,
-                              radius: 14,
                             ),
                             const SizedBox(width: 14),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(displayTitle, style: text.titleMedium),
+                                  Text(
+                                    displayTitle,
+                                    style: text.titleMedium?.copyWith(
+                                      color: t.ink,
+                                    ),
+                                  ),
                                   const SizedBox(height: 3),
                                   Text(
                                     'Đăng nhập để lưu chuyến đi và chi tiêu của bạn.',
-                                    style: text.bodySmall,
+                                    style: text.bodySmall?.copyWith(
+                                      color: t.muted,
+                                    ),
                                   ),
                                 ],
                               ),
@@ -119,78 +118,81 @@ class AccountScreen extends StatelessWidget {
                         ),
                         if (controller != null) ...[
                           const SizedBox(height: 16),
-                          FilledButton(
+                          Mvp3ActionButton(
                             key: const Key('account-logout-button'),
+                            label: 'Đăng nhập',
+                            icon: Icons.arrow_forward_rounded,
                             onPressed: controller!.busy
                                 ? null
                                 : controller!.leaveDemo,
-                            child: const Text('Đăng nhập'),
                           ),
                         ],
                       ],
                     ),
                   ),
-                const SizedBox(height: 20),
-                const SectionHeader(title: 'Cài đặt và trải nghiệm'),
-                const SizedBox(height: 10),
-                GroupedSettingsCard(
-                  children: [
-                    if (signedIn)
-                      GroupedActionRow(
-                        key: const Key('account-security-button'),
-                        icon: Icons.shield_outlined,
-                        iconBackground: AppColors.sand,
-                        iconColor: AppColors.primary,
-                        title: 'Bảo mật và dữ liệu',
-                        subtitle: 'Thiết bị đăng nhập và quyền riêng tư',
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) =>
-                                SecurityScreen(controller: controller!),
-                          ),
-                        ),
+                const Mvp3SectionHeading(title: 'Cài đặt tài khoản'),
+                if (themeCtrl != null)
+                  Mvp3ListRow(
+                    key: const Key('account-theme-row'),
+                    icon: t.isDark
+                        ? Icons.dark_mode_rounded
+                        : Icons.light_mode_rounded,
+                    title: 'Giao diện',
+                    subtitle: t.isDark ? 'Xanh vịnh (Tối)' : 'Cát sáng (Sáng)',
+                    toneIndex: 2,
+                    trailing: Switch(
+                      key: const Key('account-theme-switch'),
+                      value: t.isDark,
+                      activeThumbColor: t.accent,
+                      onChanged: (dark) => themeCtrl.setMode(
+                        dark ? ThemeMode.dark : ThemeMode.light,
                       ),
-                    GroupedActionRow(
-                      key: const Key('travel-preferences-button'),
-                      icon: Icons.tune_rounded,
-                      iconBackground: AppColors.tertiarySoft,
-                      iconColor: AppColors.tertiary,
-                      title: 'Sở thích du lịch',
-                      subtitle: 'Nhịp đi, thể lực và sở thích của bạn',
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => Scaffold(
-                            appBar: AppBar(
-                              title: const Text('Sở thích du lịch'),
-                            ),
-                            body: AnimatedBuilder(
-                              animation: state,
-                              builder: (_, _) => ProfileScreen(
-                                state: state,
-                                showHeader: false,
-                              ),
-                            ),
-                          ),
+                    ),
+                    onTap: themeCtrl.toggle,
+                  ),
+                if (signedIn)
+                  Mvp3ListRow(
+                    key: const Key('account-security-button'),
+                    icon: Icons.shield_outlined,
+                    title: 'Bảo mật và dữ liệu',
+                    subtitle: 'Thiết bị đăng nhập và quyền riêng tư',
+                    toneIndex: 0,
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            SecurityScreen(controller: controller!),
+                      ),
+                    ),
+                  ),
+                Mvp3ListRow(
+                  key: const Key('travel-preferences-button'),
+                  icon: Icons.tune_rounded,
+                  title: 'Sở thích du lịch',
+                  subtitle: 'Nhịp đi, thể lực và sở thích của bạn',
+                  toneIndex: 1,
+                  showDivider: signedIn && controller != null,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => Scaffold(
+                        appBar: AppBar(title: const Text('Sở thích du lịch')),
+                        body: AnimatedBuilder(
+                          animation: state,
+                          builder: (_, _) =>
+                              ProfileScreen(state: state, showHeader: false),
                         ),
                       ),
                     ),
-                  ],
+                  ),
                 ),
                 if (signedIn && controller != null) ...[
-                  const SizedBox(height: 20),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      key: const Key('account-logout-button'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.error,
-                        side: const BorderSide(color: Color(0xFFFECDD3)),
-                        backgroundColor: AppColors.surface,
-                      ),
-                      onPressed: controller!.busy ? null : controller!.logout,
-                      icon: const Icon(Icons.logout_rounded, size: 19),
-                      label: const Text('Đăng xuất'),
-                    ),
+                  const SizedBox(height: 18),
+                  Mvp3ActionButton(
+                    key: const Key('account-logout-button'),
+                    label: 'Đăng xuất',
+                    icon: Icons.logout_rounded,
+                    outline: true,
+                    error: true,
+                    onPressed: controller!.busy ? null : controller!.logout,
                   ),
                 ],
               ],

@@ -1,45 +1,49 @@
 import 'package:flutter/material.dart';
 
+import 'mvp3_tokens.dart';
+
+export 'mvp3_tokens.dart';
+export 'theme_controller.dart';
+
+/// Semantic color aliases mapped to MVP 3 Light (Tone A — Cát sáng) tokens.
+/// New/refactored UI widgets should read `context.mvp3` so Light & Dark
+/// themes switch seamlessly.
 abstract final class AppColors {
-  // Primary coastal ocean palette — calibrated for outdoor daylight contrast.
-  static const primary = Color(0xFF0369A1);
-  static const primaryDark = Color(0xFF0C4A6E);
-  static const primaryBright = Color(0xFF0284C7);
-  static const secondary = Color(0xFFC2410C);
-  static const secondarySoft = Color(0xFFFFF7ED);
-  static const accent = secondary;
-  static const tertiary = Color(0xFF0F766E);
-  static const tertiarySoft = Color(0xFFF0FDFA);
+  static const primary = Mvp3Primitives.accentLight;
+  static const primaryDark = Mvp3Primitives.inkLight;
+  static const primaryBright = Mvp3Primitives.forestLight;
+  static const secondary = Mvp3Primitives.t1FgLight;
+  static const secondarySoft = Mvp3Primitives.t1BgLight;
+  static const accent = Mvp3Primitives.accentLight;
+  static const tertiary = Mvp3Primitives.oceanLight;
+  static const tertiarySoft = Mvp3Primitives.t2BgLight;
 
-  // Neutral porcelain & pure-white elevation surfaces.
-  static const canvas = Color(0xFFF7F8FA);
-  static const surface = Color(0xFFFFFFFF);
-  static const surfaceLow = Color(0xFFF1F5F9);
-  static const surfaceHigh = Color(0xFFE6ECF2);
-  static const sand = Color(0xFFE0F2FE);
+  static const canvas = Mvp3Primitives.groundLight;
+  static const surface = Mvp3Primitives.paperLight;
+  static const surfaceLow = Mvp3Primitives.groundLight;
+  static const surfaceHigh = Mvp3Primitives.lineLight;
+  static const sand = Mvp3Primitives.softLight;
 
-  // Crisp slate ink hierarchy (WCAG AA/AAA on white & canvas).
-  static const ink = Color(0xFF0F172A);
-  static const muted = Color(0xFF475569);
-  static const subtle = Color(0xFF64748B);
-  static const outline = Color(0xFFE5E9F0);
-  static const outlineStrong = Color(0xFFCBD5E1);
+  static const ink = Mvp3Primitives.inkLight;
+  static const muted = Mvp3Primitives.mutedLight;
+  static const subtle = Mvp3Primitives.mutedLight;
+  static const outline = Mvp3Primitives.lineLight;
+  static const outlineStrong = Mvp3Primitives.lineLight;
 
-  // Semantic state tokens (always paired with icons & labels).
-  static const success = Color(0xFF047857);
-  static const successSoft = Color(0xFFECFDF5);
-  static const warning = Color(0xFFB45309);
-  static const warningSoft = Color(0xFFFFFBEB);
-  static const error = Color(0xFFBE123C);
-  static const errorSoft = Color(0xFFFFF1F2);
+  static const success = Mvp3Primitives.accentLight;
+  static const successSoft = Mvp3Primitives.softLight;
+  static const warning = Mvp3Primitives.t3FgLight;
+  static const warningSoft = Mvp3Primitives.t3BgLight;
+  static const error = Mvp3Primitives.errorLight;
+  static const errorSoft = Mvp3Primitives.errorSoftLight;
 
   // Compatibility aliases used across map, demo data, and legacy widgets.
   static const navy = ink;
-  static const blue = primary;
+  static const blue = tertiary;
   static const deepBlue = primary;
   static const sky = sand;
   static const softSurface = surfaceLow;
-  static const coral = accent;
+  static const coral = secondary;
   static const amber = warning;
 }
 
@@ -49,326 +53,349 @@ abstract final class AppTheme {
   static TextStyle numeric(TextStyle? base) =>
       (base ?? const TextStyle()).copyWith(fontFeatures: tabularFigures);
 
-  static ThemeData get light {
-    final colorScheme = ColorScheme.fromSeed(
-      seedColor: AppColors.primary,
-      brightness: Brightness.light,
-      primary: AppColors.primary,
-      onPrimary: Colors.white,
-      primaryContainer: AppColors.sand,
-      onPrimaryContainer: AppColors.primaryDark,
-      secondary: AppColors.secondary,
-      onSecondary: Colors.white,
-      secondaryContainer: AppColors.secondarySoft,
-      onSecondaryContainer: AppColors.secondary,
-      tertiary: AppColors.tertiary,
-      onTertiary: Colors.white,
-      tertiaryContainer: AppColors.tertiarySoft,
-      onTertiaryContainer: AppColors.tertiary,
-      surface: AppColors.surface,
-      onSurface: AppColors.ink,
-      onSurfaceVariant: AppColors.muted,
-      outline: AppColors.outlineStrong,
-      outlineVariant: AppColors.outline,
-      error: AppColors.error,
-      onError: Colors.white,
-      errorContainer: AppColors.errorSoft,
-      onErrorContainer: AppColors.error,
+  static ThemeData get light => _build(Mvp3Tokens.light);
+  static ThemeData get dark => _build(Mvp3Tokens.dark);
+
+  static ThemeData _build(Mvp3Tokens t) {
+    final isDark = t.isDark;
+    final colorScheme = ColorScheme(
+      brightness: t.brightness,
+      primary: t.accent,
+      onPrimary: t.onAccent,
+      primaryContainer: t.soft,
+      onPrimaryContainer: t.accent,
+      secondary: t.ocean,
+      onSecondary: t.onAccent,
+      secondaryContainer: t.toneAt(2).background,
+      onSecondaryContainer: t.toneAt(2).foreground,
+      tertiary: t.forest,
+      onTertiary: t.onForest,
+      tertiaryContainer: t.forestSoft,
+      onTertiaryContainer: t.forestText,
+      error: t.error,
+      onError: isDark ? Mvp3Primitives.groundDark : Colors.white,
+      errorContainer: t.errorSoft,
+      onErrorContainer: t.error,
+      surface: t.paper,
+      onSurface: t.ink,
+      onSurfaceVariant: t.muted,
+      outline: t.line,
+      outlineVariant: t.line,
+      shadow: isDark ? Colors.black : const Color(0x1F102C3A),
+      scrim: const Color(0xB8061912),
+      inverseSurface: t.ink,
+      onInverseSurface: t.paper,
+      inversePrimary: isDark ? Mvp3Primitives.accentLight : Mvp3Primitives.accentDark,
+      surfaceContainerLowest: t.paper,
+      surfaceContainerLow: t.ground,
+      surfaceContainer: t.ground,
+      surfaceContainerHigh: t.line,
+      surfaceContainerHighest: t.line,
     );
 
-    const baseTextTheme = TextTheme(
+    final baseTextTheme = TextTheme(
       displaySmall: TextStyle(
-        color: AppColors.ink,
-        fontSize: 30,
-        height: 1.16,
+        color: t.ink,
+        fontSize: 34,
+        height: 1.12,
         fontWeight: FontWeight.w700,
-        letterSpacing: -0.6,
+        letterSpacing: -1.0,
+        fontFeatures: tabularFigures,
       ),
       headlineMedium: TextStyle(
-        color: AppColors.ink,
-        fontSize: 24,
-        height: 1.24,
+        color: t.ink,
+        fontSize: 27,
+        height: 1.22,
         fontWeight: FontWeight.w700,
-        letterSpacing: -0.45,
+        letterSpacing: -0.75,
       ),
       headlineSmall: TextStyle(
-        color: AppColors.ink,
-        fontSize: 20,
-        height: 1.28,
+        color: t.ink,
+        fontSize: 23,
+        height: 1.26,
         fontWeight: FontWeight.w700,
-        letterSpacing: -0.3,
+        letterSpacing: -0.75,
       ),
       titleLarge: TextStyle(
-        color: AppColors.ink,
-        fontSize: 18,
+        color: t.ink,
+        fontSize: 20,
         height: 1.3,
         fontWeight: FontWeight.w700,
-        letterSpacing: -0.2,
+        letterSpacing: -0.55,
       ),
       titleMedium: TextStyle(
-        color: AppColors.ink,
-        fontSize: 15.5,
+        color: t.ink,
+        fontSize: 17,
         height: 1.32,
-        fontWeight: FontWeight.w600,
-        letterSpacing: -0.1,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.55,
       ),
       titleSmall: TextStyle(
-        color: AppColors.ink,
-        fontSize: 14,
+        color: t.ink,
+        fontSize: 16,
         height: 1.35,
         fontWeight: FontWeight.w600,
+        letterSpacing: -0.25,
       ),
       bodyLarge: TextStyle(
-        color: AppColors.ink,
+        color: t.ink,
         fontSize: 15,
-        height: 1.48,
-        fontWeight: FontWeight.w400,
+        height: 1.5,
+        fontWeight: FontWeight.w500,
+        letterSpacing: -0.2,
       ),
       bodyMedium: TextStyle(
-        color: AppColors.muted,
+        color: t.muted,
         fontSize: 14,
         height: 1.48,
-        fontWeight: FontWeight.w400,
+        fontWeight: FontWeight.w500,
+        letterSpacing: -0.2,
       ),
       bodySmall: TextStyle(
-        color: AppColors.muted,
-        fontSize: 12.5,
+        color: t.muted,
+        fontSize: 13,
         height: 1.42,
         fontWeight: FontWeight.w400,
+        letterSpacing: -0.15,
       ),
       labelLarge: TextStyle(
-        color: AppColors.ink,
-        fontSize: 14,
+        color: t.ink,
+        fontSize: 15,
         height: 1.25,
         fontWeight: FontWeight.w600,
+        letterSpacing: -0.2,
       ),
       labelMedium: TextStyle(
-        color: AppColors.muted,
-        fontSize: 12,
+        color: t.muted,
+        fontSize: 12.5,
         height: 1.25,
         fontWeight: FontWeight.w600,
+        letterSpacing: -0.15,
       ),
       labelSmall: TextStyle(
-        color: AppColors.subtle,
+        color: t.muted,
         fontSize: 11,
         height: 1.2,
         fontWeight: FontWeight.w600,
-        letterSpacing: 0.1,
       ),
     );
 
     return ThemeData(
       useMaterial3: true,
+      brightness: t.brightness,
       colorScheme: colorScheme,
-      scaffoldBackgroundColor: AppColors.canvas,
+      scaffoldBackgroundColor: t.paper,
       fontFamily: 'Be Vietnam Pro',
       splashFactory: InkSparkle.splashFactory,
-      appBarTheme: const AppBarTheme(
-        backgroundColor: AppColors.surface,
-        foregroundColor: AppColors.ink,
+      extensions: [t],
+      appBarTheme: AppBarTheme(
+        backgroundColor: t.paper,
+        foregroundColor: t.ink,
         surfaceTintColor: Colors.transparent,
         scrolledUnderElevation: 0,
         elevation: 0,
         centerTitle: false,
         titleSpacing: 4,
-        shape: Border(bottom: BorderSide(color: AppColors.outline)),
+        shape: Border(bottom: BorderSide(color: t.line)),
         titleTextStyle: TextStyle(
           fontFamily: 'Be Vietnam Pro',
-          color: AppColors.ink,
-          fontSize: 17,
+          color: t.ink,
+          fontSize: 23,
           fontWeight: FontWeight.w700,
-          letterSpacing: -0.2,
+          letterSpacing: -0.75,
         ),
-        iconTheme: IconThemeData(color: AppColors.ink, size: 22),
+        iconTheme: IconThemeData(color: t.ink, size: 22),
       ),
-      bottomSheetTheme: const BottomSheetThemeData(
-        backgroundColor: AppColors.surface,
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: t.paper,
         surfaceTintColor: Colors.transparent,
         showDragHandle: false,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(Mvp3Radii.sheet),
+          ),
         ),
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: AppColors.surface,
+        backgroundColor: t.paper,
         surfaceTintColor: Colors.transparent,
         elevation: 8,
-        shadowColor: const Color(0x1F0F172A),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        titleTextStyle: const TextStyle(
-          fontFamily: 'Be Vietnam Pro',
-          color: AppColors.ink,
-          fontSize: 18,
-          fontWeight: FontWeight.w700,
-          letterSpacing: -0.2,
+        shadowColor: isDark ? Colors.black54 : const Color(0x1F102C3A),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(Mvp3Radii.lg),
         ),
-        contentTextStyle: const TextStyle(
+        titleTextStyle: TextStyle(
           fontFamily: 'Be Vietnam Pro',
-          color: AppColors.muted,
+          color: t.ink,
+          fontSize: 20,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.5,
+        ),
+        contentTextStyle: TextStyle(
+          fontFamily: 'Be Vietnam Pro',
+          color: t.muted,
           fontSize: 14,
           height: 1.5,
         ),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: AppColors.ink,
-        contentTextStyle: const TextStyle(
+        backgroundColor: t.ink,
+        contentTextStyle: TextStyle(
           fontFamily: 'Be Vietnam Pro',
-          color: Colors.white,
+          color: t.paper,
           fontSize: 13.5,
           fontWeight: FontWeight.w500,
         ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(Mvp3Radii.field),
+        ),
         elevation: 4,
       ),
-      textSelectionTheme: const TextSelectionThemeData(
-        cursorColor: AppColors.primary,
-        selectionColor: AppColors.sand,
-        selectionHandleColor: AppColors.primary,
+      textSelectionTheme: TextSelectionThemeData(
+        cursorColor: t.accent,
+        selectionColor: t.soft,
+        selectionHandleColor: t.accent,
       ),
       textTheme: baseTextTheme,
-      listTileTheme: const ListTileThemeData(
-        iconColor: AppColors.primary,
-        textColor: AppColors.ink,
+      listTileTheme: ListTileThemeData(
+        iconColor: t.accent,
+        textColor: t.ink,
         titleTextStyle: TextStyle(
           fontFamily: 'Be Vietnam Pro',
-          color: AppColors.ink,
-          fontSize: 15,
+          color: t.ink,
+          fontSize: 16,
           fontWeight: FontWeight.w600,
           height: 1.3,
         ),
         subtitleTextStyle: TextStyle(
           fontFamily: 'Be Vietnam Pro',
-          color: AppColors.muted,
+          color: t.muted,
           fontSize: 13,
           fontWeight: FontWeight.w400,
           height: 1.4,
         ),
       ),
       cardTheme: CardThemeData(
-        color: AppColors.surface,
+        color: t.paper,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: AppColors.outline),
+          borderRadius: BorderRadius.circular(Mvp3Radii.lg),
+          side: BorderSide(color: t.line),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: AppColors.surface,
-        hintStyle: const TextStyle(color: AppColors.subtle, fontSize: 14),
-        labelStyle: const TextStyle(
-          color: AppColors.muted,
+        fillColor: t.ground,
+        hintStyle: TextStyle(color: t.muted, fontSize: 14),
+        labelStyle: TextStyle(
+          color: t.muted,
           fontSize: 14,
           fontWeight: FontWeight.w500,
         ),
-        floatingLabelStyle: const TextStyle(
-          color: AppColors.primary,
+        floatingLabelStyle: TextStyle(
+          color: t.accent,
           fontSize: 13,
           fontWeight: FontWeight.w600,
         ),
-        prefixIconColor: AppColors.subtle,
-        suffixIconColor: AppColors.muted,
+        prefixIconColor: t.muted,
+        suffixIconColor: t.muted,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
           vertical: 15,
         ),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: AppColors.outlineStrong),
+          borderRadius: BorderRadius.circular(Mvp3Radii.field),
+          borderSide: BorderSide(color: t.line),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: AppColors.outlineStrong),
+          borderRadius: BorderRadius.circular(Mvp3Radii.field),
+          borderSide: BorderSide(color: t.line),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: AppColors.primary, width: 1.8),
+          borderRadius: BorderRadius.circular(Mvp3Radii.field),
+          borderSide: BorderSide(color: t.accent, width: 1.8),
         ),
         errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: AppColors.error),
+          borderRadius: BorderRadius.circular(Mvp3Radii.field),
+          borderSide: BorderSide(color: t.error),
         ),
         focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: AppColors.error, width: 1.8),
+          borderRadius: BorderRadius.circular(Mvp3Radii.field),
+          borderSide: BorderSide(color: t.error, width: 1.8),
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        height: 66,
+        height: 70,
         elevation: 0,
-        backgroundColor: AppColors.surface,
+        backgroundColor: t.paper,
         surfaceTintColor: Colors.transparent,
-        indicatorColor: AppColors.sand,
+        indicatorColor: t.soft,
         indicatorShape: const StadiumBorder(),
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         iconTheme: WidgetStateProperty.resolveWith(
           (states) => IconThemeData(
             size: 22,
-            color: states.contains(WidgetState.selected)
-                ? AppColors.primary
-                : AppColors.subtle,
+            color: states.contains(WidgetState.selected) ? t.accent : t.muted,
           ),
         ),
         labelTextStyle: WidgetStateProperty.resolveWith(
           (states) => TextStyle(
             fontFamily: 'Be Vietnam Pro',
-            color: states.contains(WidgetState.selected)
-                ? AppColors.primary
-                : AppColors.subtle,
-            fontSize: 11.5,
+            color: states.contains(WidgetState.selected) ? t.accent : t.muted,
+            fontSize: 11,
             fontWeight: states.contains(WidgetState.selected)
                 ? FontWeight.w700
-                : FontWeight.w500,
+                : FontWeight.w600,
           ),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          minimumSize: const Size(48, 50),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
+          minimumSize: const Size(48, Mvp3Spacing.actionMinHeight),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
           elevation: 0,
-          backgroundColor: AppColors.primary,
-          foregroundColor: Colors.white,
-          disabledBackgroundColor: AppColors.surfaceHigh,
-          disabledForegroundColor: AppColors.subtle,
+          backgroundColor: t.accent,
+          foregroundColor: t.onAccent,
+          disabledBackgroundColor: t.ground,
+          disabledForegroundColor: t.muted,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(Mvp3Radii.pill),
           ),
           textStyle: const TextStyle(
             fontFamily: 'Be Vietnam Pro',
             fontWeight: FontWeight.w600,
-            fontSize: 14.5,
-            letterSpacing: -0.1,
+            fontSize: 15,
+            letterSpacing: -0.2,
           ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          minimumSize: const Size(48, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-          backgroundColor: AppColors.surface,
-          foregroundColor: AppColors.ink,
-          side: const BorderSide(color: AppColors.outlineStrong),
+          minimumSize: const Size(48, Mvp3Spacing.actionMinHeight),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          backgroundColor: Colors.transparent,
+          foregroundColor: t.ink,
+          side: BorderSide(color: t.line),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(Mvp3Radii.pill),
           ),
           textStyle: const TextStyle(
             fontFamily: 'Be Vietnam Pro',
             fontWeight: FontWeight.w600,
-            fontSize: 14,
-            letterSpacing: -0.1,
+            fontSize: 15,
+            letterSpacing: -0.2,
           ),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           minimumSize: const Size(44, 42),
-          foregroundColor: AppColors.primary,
+          foregroundColor: t.accent,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(Mvp3Radii.sm),
           ),
           textStyle: const TextStyle(
             fontFamily: 'Be Vietnam Pro',
@@ -378,28 +405,36 @@ abstract final class AppTheme {
         ),
       ),
       chipTheme: ChipThemeData(
-        backgroundColor: AppColors.surface,
-        selectedColor: AppColors.sand,
-        checkmarkColor: AppColors.primaryDark,
-        side: const BorderSide(color: AppColors.outlineStrong),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        labelStyle: const TextStyle(
+        backgroundColor: t.ground,
+        selectedColor: t.soft,
+        checkmarkColor: t.accent,
+        side: BorderSide.none,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(Mvp3Radii.lg),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        labelStyle: TextStyle(
           fontFamily: 'Be Vietnam Pro',
-          color: AppColors.ink,
+          color: t.muted,
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
+        ),
+        secondaryLabelStyle: TextStyle(
+          fontFamily: 'Be Vietnam Pro',
+          color: t.accent,
           fontSize: 12.5,
           fontWeight: FontWeight.w600,
         ),
       ),
-      dividerTheme: const DividerThemeData(
-        color: AppColors.outline,
+      dividerTheme: DividerThemeData(
+        color: t.line,
         thickness: 1,
         space: 1,
       ),
-      dividerColor: AppColors.outline,
-      progressIndicatorTheme: const ProgressIndicatorThemeData(
-        color: AppColors.primary,
-        linearTrackColor: AppColors.surfaceHigh,
+      dividerColor: t.line,
+      progressIndicatorTheme: ProgressIndicatorThemeData(
+        color: t.accent,
+        linearTrackColor: t.trackBackground,
       ),
     );
   }

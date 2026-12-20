@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../app_state.dart';
 import '../../../shared/widgets/app_header.dart';
+import '../../../shared/widgets/mvp3_components.dart';
 import '../../../shared/widgets/surface_card.dart';
 import '../../../theme/app_theme.dart';
 import '../../management/domain/models.dart';
@@ -56,7 +57,30 @@ class TripsScreen extends StatefulWidget {
 }
 
 class _TripsScreenState extends State<TripsScreen> {
-  bool _detail = false;
+  late bool _detail = widget.detailRequest > 0;
+  int _filterIndex = 0;
+
+  String _formatDateRange(Trip trip) {
+    final s = trip.startDate;
+    final e = trip.endDate;
+    if (s.year == e.year && s.month == e.month && s.day == e.day) {
+      return '${s.day} thg ${s.month}, ${s.year}';
+    }
+    if (s.year == e.year && s.month == e.month) {
+      return '${s.day} – ${e.day} thg ${e.month}, ${e.year}';
+    }
+    return '${s.day}/${s.month} – ${e.day}/${e.month}/${e.year}';
+  }
+
+  List<Trip> _filteredTrips(List<Trip> trips) {
+    if (_filterIndex == 0) return trips;
+    final today = DateTime.now();
+    final cutoff = DateTime(today.year, today.month, today.day);
+    if (_filterIndex == 1) {
+      return trips.where((t) => !t.endDate.isBefore(cutoff)).toList();
+    }
+    return trips.where((t) => t.endDate.isBefore(cutoff)).toList();
+  }
 
   @override
   void didUpdateWidget(covariant TripsScreen oldWidget) {
@@ -113,92 +137,142 @@ class _TripsScreenState extends State<TripsScreen> {
         ),
       );
     }
+    final t = context.mvp3;
     final text = Theme.of(context).textTheme;
-    return Column(
-      children: [
-        const AppHeader(section: 'Davel Trace'),
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: state.refresh,
-            child: CustomScrollView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              slivers: [
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
-                  sliver: SliverToBoxAdapter(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                'Chuyến đi của bạn',
-                                style: text.headlineMedium,
-                              ),
-                            ),
-                            if (state.trips.isNotEmpty)
-                              StatusPill(
-                                label: '${state.trips.length} chuyến',
-                                background: AppColors.surfaceLow,
-                                foreground: AppColors.muted,
-                              ),
-                          ],
-                        ),
-                        if (state.isDemoManagement) ...[
-                          const SizedBox(height: 10),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 9,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.warningSoft,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: const Color(0xFFFDE68A),
-                              ),
-                            ),
-                            child: const Row(
-                              children: [
-                                Icon(
-                                  Icons.info_outline_rounded,
-                                  size: 16,
-                                  color: AppColors.warning,
+    final filteredTrips = _filteredTrips(state.trips);
+    final featured = filteredTrips.contains(state.activeTrip)
+        ? state.activeTrip
+        : (filteredTrips.isNotEmpty ? filteredTrips.first : state.activeTrip);
+    final savedTrips = filteredTrips;
+    return ColoredBox(
+      color: t.paper,
+      child: Column(
+        children: [
+          const AppHeader(section: 'Davel Trace', showThemeToggle: true),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: state.refresh,
+              child: CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
+                    sliver: SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Chuyến đi của bạn',
+                                  style: text.headlineMedium,
                                 ),
-                                SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    'Bạn đang xem thử. Thay đổi chỉ lưu trên thiết bị này.',
-                                    key: Key('trip-demo-notice'),
-                                    style: TextStyle(
-                                      color: AppColors.warning,
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w500,
+                              ),
+                              if (state.trips.isNotEmpty)
+                                StatusPill(
+                                  label: '${state.trips.length} chuyến',
+                                  background: t.ground,
+                                  foreground: t.muted,
+                                ),
+                            ],
+                          ),
+                          if (state.trips.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            Mvp3ChoiceChipRow(
+                              items: const ['Tất cả', 'Sắp tới', 'Đã đi'],
+                              selectedIndices: {_filterIndex},
+                              onSelected: (i) =>
+                                  setState(() => _filterIndex = i),
+                            ),
+                          ],
+                          if (state.isDemoManagement) ...[
+                            const SizedBox(height: 12),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 9,
+                              ),
+                              decoration: BoxDecoration(
+                                color: t.toneAt(3).background,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.info_outline_rounded,
+                                    size: 16,
+                                    color: t.toneAt(3).foreground,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Bạn đang xem thử. Thay đổi chỉ lưu trên thiết bị này.',
+                                      key: const Key('trip-demo-notice'),
+                                      style: TextStyle(
+                                        color: t.toneAt(3).foreground,
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w500,
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
+                          ],
+                          const SizedBox(height: 14),
+                          Mvp3DaNangShowcaseBanner(
+                            key: const Key('danang-showcase-banner'),
+                            height: MediaQuery.sizeOf(context).height < 680
+                                ? 188
+                                : 228,
+                            onTap: widget.onOpenMap,
                           ),
+                          if (widget.onOpenGroups != null) ...[
+                            const SizedBox(height: 16),
+                            _GroupEntry(onTap: widget.onOpenGroups!),
+                          ],
+                          if (savedTrips.isNotEmpty) ...[
+                            const SizedBox(height: 18),
+                            Mvp3SectionHeading(
+                              title: 'Lịch đã lưu',
+                              trailingText: '${savedTrips.length} lịch',
+                            ),
+                            for (var index = 0; index < savedTrips.length; index++) ...[
+                              () {
+                                final trip = savedTrips[index];
+                                final isFeatured = trip.id == featured?.id;
+                                final stopCount = isFeatured
+                                    ? state.itinerary?.activities.length
+                                    : null;
+                                final subtitleParts = [
+                                  _formatDateRange(trip),
+                                  if (stopCount != null && stopCount > 0)
+                                    '$stopCount điểm'
+                                  else
+                                    '${trip.travelers} người',
+                                  if (widget.groupTripIds.contains(trip.id))
+                                    'Nhóm',
+                                ];
+                                return Mvp3ListRow(
+                                  key: Key('open-trip-${trip.id}'),
+                                  icon: Icons.calendar_today_rounded,
+                                  toneIndex: index % 4,
+                                  title: trip.title,
+                                  subtitle: subtitleParts.join(' · '),
+                                  showDivider: index < savedTrips.length - 1,
+                                  onTap: state.isMutating || state.isPlanning
+                                      ? null
+                                      : () => _open(trip),
+                                );
+                              }(),
+                            ],
+                          ],
                         ],
-                        if (widget.onOpenGroups != null) ...[
-                          const SizedBox(height: 16),
-                          _GroupEntry(onTap: widget.onOpenGroups!),
-                        ],
-                        if (state.trips.isNotEmpty) ...[
-                          const SizedBox(height: 22),
-                          SectionHeader(
-                            title: widget.onOpenGroups == null
-                                ? 'Chuyến đã lưu'
-                                : 'Chuyến do bạn tạo',
-                          ),
-                        ],
-                      ],
+                      ),
                     ),
                   ),
-                ),
                 if (state.trips.isEmpty)
                   SliverPadding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -231,28 +305,20 @@ class _TripsScreenState extends State<TripsScreen> {
                         ),
                       ),
                     ),
-                  ),
-                SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  sliver: SliverList.builder(
-                    itemCount: state.trips.length,
-                    itemBuilder: (context, index) {
-                      final trip = state.trips[index];
-                      return Padding(
-                        key: ValueKey(trip.id),
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: _TripCard(
-                          trip: trip,
-                          selected: state.activeTrip?.id == trip.id,
-                          isGroup: widget.groupTripIds.contains(trip.id),
-                          onTap: state.isMutating || state.isPlanning
-                              ? null
-                              : () => _open(trip),
+                  )
+                else if (savedTrips.isEmpty)
+                  SliverPadding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    sliver: SliverToBoxAdapter(
+                      child: SurfaceCard(
+                        padding: const EdgeInsets.all(18),
+                        child: Text(
+                          'Chưa có chuyến nào trong mục này.',
+                          style: text.bodyMedium,
                         ),
-                      );
-                    },
+                      ),
+                    ),
                   ),
-                ),
                 if (state.archivedTrips.isNotEmpty ||
                     state.deletedTrips.isNotEmpty)
                   SliverPadding(
@@ -281,6 +347,7 @@ class _TripsScreenState extends State<TripsScreen> {
           ),
         ),
       ],
+    ),
     );
   }
 }
@@ -362,138 +429,4 @@ class _GroupEntry extends StatelessWidget {
       ),
     );
   }
-}
-
-class _TripCard extends StatelessWidget {
-  const _TripCard({
-    required this.trip,
-    required this.selected,
-    required this.isGroup,
-    required this.onTap,
-  });
-  final Trip trip;
-  final bool selected;
-  final bool isGroup;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final days = trip.endDate.difference(trip.startDate).inDays + 1;
-    return SurfaceCard(
-      elevated: true,
-      radius: 18,
-      borderColor: selected ? AppColors.primary : AppColors.outline,
-      padding: EdgeInsets.zero,
-      child: InkWell(
-        key: Key('open-trip-${trip.id}'),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  IconBadge(
-                    icon: isGroup
-                        ? Icons.groups_rounded
-                        : Icons.luggage_rounded,
-                    background: isGroup
-                        ? AppColors.tertiarySoft
-                        : AppColors.sand,
-                    foreground: isGroup
-                        ? AppColors.tertiary
-                        : AppColors.primary,
-                    size: 42,
-                    iconSize: 21,
-                    radius: 13,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          trip.title,
-                          style: text.titleMedium?.copyWith(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.calendar_today_rounded,
-                              size: 13,
-                              color: AppColors.subtle,
-                            ),
-                            const SizedBox(width: 5),
-                            Flexible(
-                              child: Text(
-                                '${_date(trip.startDate)} – ${_date(trip.endDate)}',
-                                style: AppTheme.numeric(text.bodySmall),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Icon(
-                    Icons.chevron_right_rounded,
-                    color: AppColors.subtle,
-                    size: 22,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: [
-                  StatusPill(
-                    icon: Icons.wb_sunny_outlined,
-                    label: '$days ngày',
-                    background: AppColors.surfaceLow,
-                    foreground: AppColors.muted,
-                  ),
-                  StatusPill(
-                    icon: Icons.people_outline_rounded,
-                    label: '${trip.travelers} người',
-                    background: AppColors.surfaceLow,
-                    foreground: AppColors.muted,
-                  ),
-                  StatusPill(
-                    icon: Icons.payments_outlined,
-                    label: moneyVnd(trip.budgetVnd),
-                    background: AppColors.surfaceLow,
-                    foreground: AppColors.ink,
-                  ),
-                  if (isGroup)
-                    const StatusPill(
-                      icon: Icons.groups_outlined,
-                      label: 'Chuyến nhóm',
-                      background: AppColors.tertiarySoft,
-                      foreground: AppColors.tertiary,
-                    ),
-                  if (selected)
-                    const StatusPill(
-                      icon: Icons.check_circle_rounded,
-                      label: 'Đang xem',
-                      background: AppColors.sand,
-                      foreground: AppColors.primaryDark,
-                    ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  String _date(DateTime date) => '${date.day}/${date.month}/${date.year}';
 }

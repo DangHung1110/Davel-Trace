@@ -30,6 +30,11 @@ class MapCanvas extends StatefulWidget {
     this.onMapError,
     this.onMapReady,
     this.onCoverageChanged,
+    this.mapTone = 'a',
+    this.rain = false,
+    this.tilt3d = true,
+    this.zoomInRequest = 0,
+    this.zoomOutRequest = 0,
   });
 
   final List<MapStop> stops;
@@ -45,6 +50,11 @@ class MapCanvas extends StatefulWidget {
   final VoidCallback? onUserPan, onMapReady;
   final ValueChanged<String>? onMapError;
   final ValueChanged<bool>? onCoverageChanged;
+  final String mapTone;
+  final bool rain;
+  final bool tilt3d;
+  final int zoomInRequest;
+  final int zoomOutRequest;
 
   @override
   State<MapCanvas> createState() => _MapCanvasState();
@@ -62,6 +72,9 @@ class _MapCanvasState extends State<MapCanvas> {
     path: 'map_embed.html',
     queryParameters: {
       'api': ApiConfig.baseUrl,
+      'tone': widget.mapTone,
+      'rain': widget.rain ? '1' : '0',
+      'v': '4',
       if (retry > 0) 'retry': '$retry',
     },
   ).toString();
@@ -95,6 +108,8 @@ class _MapCanvasState extends State<MapCanvas> {
         web.window.location.origin.toJS,
       );
     });
+    _bridge.updateAtmosphere(tone: widget.mapTone, rain: widget.rain);
+    _bridge.updateTilt(widget.tilt3d);
     _bridge.updateTrip(widget.stops, widget.routeRevision, widget.routePreview);
     _bridge.updateLocation(
       widget.userLocation,
@@ -143,6 +158,8 @@ class _MapCanvasState extends State<MapCanvas> {
       _iframe.src = _frameUrl(widget.reloadRequest);
       _watchLoading();
     }
+    _bridge.updateAtmosphere(tone: widget.mapTone, rain: widget.rain);
+    _bridge.updateTilt(widget.tilt3d);
     _bridge.updateTrip(widget.stops, widget.routeRevision, widget.routePreview);
     if (widget.playRequest != oldWidget.playRequest) {
       _bridge.command('playRoute');
@@ -152,6 +169,12 @@ class _MapCanvasState extends State<MapCanvas> {
     }
     if (widget.resetRequest != oldWidget.resetRequest) {
       _bridge.command('resetRoute');
+    }
+    if (widget.zoomInRequest != oldWidget.zoomInRequest) {
+      _bridge.command('zoomIn');
+    }
+    if (widget.zoomOutRequest != oldWidget.zoomOutRequest) {
+      _bridge.command('zoomOut');
     }
     if (widget.locateRequest != oldWidget.locateRequest ||
         widget.userLocation != oldWidget.userLocation ||

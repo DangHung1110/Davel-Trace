@@ -23,7 +23,7 @@ void main() {
     await tester.tap(find.byKey(const Key('retry-api-button')));
     await tester.pumpAndSettle();
 
-    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byKey(const Key('phone-bottom-bar')), findsOneWidget);
     expect(find.text('Cuối tuần Đà Nẵng'), findsOneWidget);
   });
 

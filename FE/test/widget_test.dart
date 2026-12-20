@@ -30,7 +30,7 @@ void main() {
     await tester.pumpWidget(DavelTraceApp(repository: repository));
     await tester.pumpAndSettle();
 
-    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byKey(const Key('phone-bottom-bar')), findsOneWidget);
     await tapKey(tester, 'profile-tab');
     await tapKey(tester, 'travel-preferences-button');
     final profileName = find.byKey(const Key('profile-name-field'));

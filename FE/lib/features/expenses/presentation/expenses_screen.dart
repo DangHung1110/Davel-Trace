@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../../../app_state.dart';
 import '../../../shared/widgets/app_header.dart';
+import '../../../shared/widgets/mvp3_components.dart';
 import '../../../shared/widgets/surface_card.dart';
 import '../../../theme/app_theme.dart';
 import '../../management/domain/models.dart';
@@ -119,17 +120,18 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       return (_category == 'all' || expense.category == _category) &&
           (_date == 'all' || expenseDate == _date);
     }).toList();
+    final t = context.mvp3;
     final progress = summary.budgetVnd == 0
         ? 0.0
-        : (summary.spentVnd / summary.budgetVnd).clamp(0.0, 1.0);
-    final percent = (progress * 100).round();
+        : (summary.spentVnd / summary.budgetVnd);
     final text = Theme.of(context).textTheme;
     return Material(
-      color: AppColors.canvas,
+      color: t.paper,
       child: Column(
         children: [
           AppHeader(
             compact: true,
+            showThemeToggle: true,
             section: widget.onOpenGroupExpenses == null
                 ? 'Chi tiêu'
                 : 'Chi tiêu cá nhân',
@@ -145,7 +147,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                     onOpenGroupExpenses: widget.onOpenGroupExpenses,
                   )
                 : ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
                     children: [
                       if (widget.onOpenGroupExpenses != null) ...[
                         SurfaceCard(
@@ -153,8 +155,8 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                           child: GroupedActionRow(
                             key: const Key('open-group-expenses-from-tab'),
                             icon: Icons.groups_rounded,
-                            iconBackground: AppColors.tertiarySoft,
-                            iconColor: AppColors.tertiary,
+                            iconBackground: t.toneAt(2).background,
+                            iconColor: t.toneAt(2).foreground,
                             title: 'Quỹ và chi tiêu nhóm',
                             subtitle: 'Góp quỹ chung và chia tiền ứng trước',
                             onTap: widget.onOpenGroupExpenses,
@@ -162,10 +164,6 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                         ),
                         const SizedBox(height: 16),
                       ],
-                      Text('Ngân sách của bạn', style: text.headlineMedium),
-                      const SizedBox(height: 3),
-                      Text(trip.title, style: text.bodyMedium),
-                      const SizedBox(height: 12),
                       if (state.isDemoManagement || pendingSync) ...[
                         Container(
                           padding: const EdgeInsets.symmetric(
@@ -173,16 +171,15 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                             vertical: 9,
                           ),
                           decoration: BoxDecoration(
-                            color: AppColors.warningSoft,
+                            color: t.toneAt(3).background,
                             borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: const Color(0xFFFDE68A)),
                           ),
                           child: Row(
                             children: [
-                              const Icon(
+                              Icon(
                                 Icons.info_outline_rounded,
                                 size: 16,
-                                color: AppColors.warning,
+                                color: t.toneAt(3).foreground,
                               ),
                               const SizedBox(width: 8),
                               Expanded(
@@ -192,7 +189,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                                       : 'Thay đổi chi tiêu sẽ được lưu vào tài khoản khi kết nối lại.',
                                   key: const Key('expense-source-status'),
                                   style: text.bodySmall?.copyWith(
-                                    color: AppColors.warning,
+                                    color: t.toneAt(3).foreground,
                                   ),
                                 ),
                               ),
@@ -201,105 +198,36 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                         ),
                         const SizedBox(height: 12),
                       ],
-                      HeroBannerCard(
-                        radius: 20,
-                        padding: const EdgeInsets.all(18),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    'Tổng ngân sách',
-                                    style: text.bodySmall?.copyWith(
-                                      color: Colors.white.withValues(
-                                        alpha: 0.84,
-                                      ),
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ),
-                                StatusPill(
-                                  label: summary.alert == '100'
-                                      ? 'Vượt mức'
-                                      : '$percent% đã dùng',
-                                  background: summary.alert == '100'
-                                      ? AppColors.error
-                                      : Colors.white.withValues(alpha: 0.18),
-                                  foreground: Colors.white,
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              moneyVnd(summary.budgetVnd),
-                              style: AppTheme.numeric(
-                                const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 28,
-                                  height: 1.15,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: -0.6,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Đã chi ${moneyVnd(summary.spentVnd)}',
-                              style: AppTheme.numeric(
-                                TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.88),
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 14),
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: LinearProgressIndicator(
-                                value: progress,
-                                semanticsLabel: 'Ngân sách đã sử dụng',
-                                minHeight: 7,
-                                backgroundColor: Colors.white.withValues(
-                                  alpha: 0.22,
-                                ),
-                                color: summary.alert == '100'
-                                    ? const Color(0xFFFDA4AF)
-                                    : Colors.white,
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            Container(
-                              height: 1,
-                              color: Colors.white.withValues(alpha: 0.16),
-                            ),
-                            const SizedBox(height: 14),
-                            _BudgetMetrics(
-                              remainingVnd: summary.remainingVnd,
-                              averageVnd: summary.averageVnd,
-                            ),
-                          ],
-                        ),
+                      Mvp3BudgetCard(
+                        caption: 'Đã chi · ${trip.title}',
+                        spentText: moneyVnd(summary.spentVnd),
+                        unit: '',
+                        remainingText: summary.remainingVnd >= 0
+                            ? 'Còn ${moneyVnd(summary.remainingVnd)}'
+                            : 'Vượt ${moneyVnd(summary.remainingVnd.abs())}',
+                        ratio: progress,
                       ),
+                      const SizedBox(height: 6),
+                      Mvp3SectionHeading(
+                        title: 'Theo danh mục',
+                        trailingText: '${moneyVnd(summary.budgetVnd)} dự chi',
+                      ),
+                      _Mvp3CategoryBreakdown(expenses: state.expenses),
                       if (summary.alert != 'none') ...[
                         const SizedBox(height: 12),
                         SurfaceCard(
                           color: summary.alert == '100'
-                              ? AppColors.errorSoft
-                              : AppColors.warningSoft,
-                          borderColor: summary.alert == '100'
-                              ? const Color(0xFFFECDD3)
-                              : const Color(0xFFFDE68A),
+                              ? t.errorSoft
+                              : t.toneAt(3).background,
+                          borderColor: Colors.transparent,
                           padding: const EdgeInsets.all(12),
                           child: Row(
                             children: [
                               Icon(
                                 Icons.notifications_active_rounded,
                                 color: summary.alert == '100'
-                                    ? AppColors.error
-                                    : AppColors.warning,
+                                    ? t.error
+                                    : t.toneAt(3).foreground,
                                 size: 20,
                               ),
                               const SizedBox(width: 10),
@@ -309,7 +237,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                                       ? 'Bạn đã chạm hoặc vượt ngân sách.'
                                       : 'Bạn đã dùng hơn 80% ngân sách.',
                                   style: text.bodySmall?.copyWith(
-                                    color: AppColors.ink,
+                                    color: t.ink,
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
@@ -547,69 +475,6 @@ class _FilterPill extends StatelessWidget {
       ),
       onSelected: (_) => onSelected(),
     ),
-  );
-}
-
-class _BudgetMetrics extends StatelessWidget {
-  const _BudgetMetrics({required this.remainingVnd, required this.averageVnd});
-
-  final int remainingVnd;
-  final int averageVnd;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Expanded(
-        child: _BudgetMetric(label: 'Còn lại', value: moneyVnd(remainingVnd)),
-      ),
-      Container(
-        width: 1,
-        height: 34,
-        margin: const EdgeInsets.symmetric(horizontal: 12),
-        color: Colors.white.withValues(alpha: 0.16),
-      ),
-      Expanded(
-        child: _BudgetMetric(
-          label: 'Chi trung bình',
-          value: moneyVnd(averageVnd),
-        ),
-      ),
-    ],
-  );
-}
-
-class _BudgetMetric extends StatelessWidget {
-  const _BudgetMetric({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(
-        label,
-        style: TextStyle(
-          color: Colors.white.withValues(alpha: 0.78),
-          fontSize: 12,
-          fontWeight: FontWeight.w500,
-        ),
-      ),
-      const SizedBox(height: 3),
-      Text(
-        value,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: AppTheme.numeric(
-          const TextStyle(
-            color: Colors.white,
-            fontSize: 15.5,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ),
-    ],
   );
 }
 
@@ -859,3 +724,81 @@ String _categoryLabel(String category) => switch (category) {
   'shopping' => 'Mua sắm',
   _ => 'Khác',
 };
+
+class _Mvp3CategoryBreakdown extends StatelessWidget {
+  const _Mvp3CategoryBreakdown({required this.expenses});
+  final List<ExpenseItem> expenses;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.mvp3;
+    final totals = <String, int>{
+      'food': 0,
+      'accommodation': 0,
+      'transport': 0,
+      'ticket': 0,
+    };
+    var grandTotal = 0;
+    for (final e in expenses) {
+      grandTotal += e.amountVnd;
+      final key = totals.containsKey(e.category) ? e.category : 'ticket';
+      totals[key] = (totals[key] ?? 0) + e.amountVnd;
+    }
+    const items = [
+      ('food', 'Ăn uống', Mvp3Primitives.catFood),
+      ('accommodation', 'Lưu trú', Mvp3Primitives.catStay),
+      ('transport', 'Di chuyển', Mvp3Primitives.catTransport),
+      ('ticket', 'Vé & khác', Mvp3Primitives.catTicket),
+    ];
+    return Column(
+      children: [
+        for (final (key, label, dotColor) in items)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: Row(
+              children: [
+                Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: dotColor,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 9),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: t.ink,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  grandTotal > 0
+                      ? '${((totals[key]! * 100) / grandTotal).round()}%'
+                      : '0%',
+                  style: TextStyle(
+                    color: t.muted,
+                    fontSize: 12,
+                    fontFeatures: AppTheme.tabularFigures,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  moneyVnd(totals[key]!),
+                  style: TextStyle(
+                    color: t.ink,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: AppTheme.tabularFigures,
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}

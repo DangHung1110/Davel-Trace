@@ -217,8 +217,8 @@ void main() {
     final header = find.byKey(const Key('open-map-replan-button'));
     final gps = find.byKey(const Key('locate-user-button'));
     expect(
-      tester.getBottomLeft(header).dy,
-      lessThan(tester.getTopLeft(gps).dy),
+      tester.getRect(header).overlaps(tester.getRect(gps)),
+      isFalse,
     );
     expect(find.textContaining('dừng 0 phút'), findsNothing);
 
@@ -287,7 +287,7 @@ void main() {
       of: find.byKey(const Key('follow-user-button')),
       matching: find.byType(IconButton),
     );
-    expect(tester.widget<IconButton>(recenter).onPressed, isNull);
+    expect(tester.widget<IconButton>(recenter).onPressed, isNotNull);
     await tester.tap(find.byKey(const Key('locate-user-button')));
     await _pumpGPS(tester);
     provider.emit(16.05);
