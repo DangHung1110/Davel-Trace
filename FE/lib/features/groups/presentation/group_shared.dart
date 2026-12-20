@@ -355,12 +355,14 @@ Future<bool> confirmGroupAction(
 
 class GroupPlacePicker extends StatefulWidget {
   const GroupPlacePicker({
+    this.showAll = false,
     super.key,
     required this.repository,
     this.title = 'Chọn địa điểm',
   });
 
   final GroupRepository repository;
+  final bool showAll;
   final String title;
 
   @override
@@ -369,7 +371,9 @@ class GroupPlacePicker extends StatefulWidget {
 
 class _GroupPlacePickerState extends State<GroupPlacePicker> {
   final _query = TextEditingController();
-  Future<List<PoiItem>>? _result;
+  late Future<List<PoiItem>>? _result = widget.showAll
+      ? widget.repository.places('')
+      : null;
 
   void _search() {
     final query = _query.text.trim();

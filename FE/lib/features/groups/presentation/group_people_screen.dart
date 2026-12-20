@@ -356,7 +356,9 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
                               ),
                           ],
                         ),
-                    ] else if (me != null && group.canEdit) ...[
+                    ] else if (me != null &&
+                        group.canEdit &&
+                        group.detail?['sample'] != true) ...[
                       const SizedBox(height: 20),
                       SizedBox(
                         width: double.infinity,

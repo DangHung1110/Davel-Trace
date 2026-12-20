@@ -76,6 +76,43 @@ void main() {
   });
 
   testWidgets(
+    'First sign-in saves photo interests and skips setup on the next visit',
+    (tester) async {
+      _viewport(tester, const Size(390, 844));
+      final repo = DemoManagementRepository()
+        ..profiles.clear()
+        ..activeProfileId = null;
+      final auth = AuthController(
+        repository: FakeAuthRepository(),
+        sessionStore: MemoryAuthSessionStore(),
+      );
+      await auth.initialize();
+      await auth.login('demo@example.com', 'test');
+      await tester.pumpWidget(
+        DavelTraceApp(repository: repo, authController: auth),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Bạn thích khám phá gì?'), findsOneWidget);
+      await _tap(tester, 'interest-my-khe');
+      await _tap(tester, 'interest-son-tra');
+      await _tap(tester, 'welcome-next');
+      await tester.enterText(find.byKey(const Key('welcome-name')), 'Vy');
+      await _tap(tester, 'Nhịp độ-1');
+      await _tap(tester, 'welcome-next');
+      expect(repo.profiles.single.displayName, 'Vy');
+      expect(repo.profiles.single.preferredActivities, ['Biển', 'Thiên nhiên']);
+      expect(repo.profiles.single.pace, 1);
+      expect(find.byKey(const Key('profile-tab')), findsOneWidget);
+      await auth.logout();
+      await tester.pumpAndSettle();
+      await auth.login('demo@example.com', 'test');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('welcome-next')), findsNothing);
+      expect(find.byKey(const Key('profile-tab')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'account uses login identity and visibly signs out without a travel profile',
     (tester) async {
       _viewport(tester, const Size(390, 844));
@@ -91,7 +128,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('profile-name-field')), findsNothing);
+      expect(find.text('Bạn thích khám phá gì?'), findsOneWidget);
+      await _tap(tester, 'skip-preferences');
       await _tap(tester, 'profile-tab');
       expect(find.text('demo@example.com'), findsOneWidget);
       expect(find.byKey(const Key('profile-name-field')), findsNothing);

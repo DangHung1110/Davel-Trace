@@ -134,7 +134,11 @@
   // Keep existing screen IDs stable for links across features.
   add(5,'Đặt lại mật khẩu','','','');
   const login=screens[11],register=screens[23],recovery=screens[24],verify=screens[31],google=screens[32],welcome=screens[33],reset=screens[34];
-  const authScreens=[welcome,login,register,verify,recovery,reset,google];
+  add(5,'Chọn sở thích','','','');
+  add(5,'Hồ sơ ban đầu','','','');
+  const interests=screens[35],details=screens[36];
+  const authScreens=[welcome,login,register,verify,recovery,reset,google,interests,details];
+  const picked=new Set(['Biển','Thiên nhiên']);
   const rest=screens.filter(s=>!authScreens.includes(s));
   const accountFirst=[...authScreens,...rest];
   const canvasOrder=[...rest.slice(0,11),...authScreens,...rest.slice(11)];
@@ -147,6 +151,26 @@
     const jump=(id,label,cls='')=>`<button type="button" data-auth="${id}" class="${cls}">${label}</button>`;
     const back=screen===verify?'':jump('back',icon('left')+'<span>Quay lại</span>','dt-back');
     const hero=`<div class="dt-hero">${mark}Lên lịch khám phá Đà Nẵng${art}</div>`;
+    if(screen===interests || screen===details){
+      const first=screen===interests;
+      const choice=(name,asset)=>`<button type="button" data-auth="pick" aria-pressed="${picked.has(name)}" ${asset?`style="background-image:linear-gradient(transparent 25%,#00191ecc),url('../FE/assets/images/danang-${asset}.jpg')"`:''}>${name}</button>`;
+      const options=(label,items,index)=>`<b>${label}</b><div class="dt-tags">${items.split('|').map((name,i)=>`<button type="button" data-auth="single" aria-pressed="${index===i}">${name}</button>`).join('')}</div>`;
+      return `<div class="${desktop?'desktop':'phone'} dt-auth dt-setup">
+        ${desktop?hero:status}
+        <form class="dt-form" autocomplete="off">
+          <div class="dt-setup-bar">${first?mark:jump(35,icon('left')+' Davel Trace')}${jump(7,'Để sau')}</div>
+          <div class="dt-meter ${first?'':'complete'}"></div>
+          ${first?`<strong>Bạn thích khám phá gì?</strong><div>Chọn nhiều sở thích để gợi ý của Davel Trace hợp với bạn hơn.</div>
+            <div class="dt-photos">${choice('Biển','my-khe')}${choice('Thiên nhiên','son-tra')}${choice('Văn hóa','marble-mountains')}${choice('Phố đêm','dragon-bridge')}</div>
+            <div class="dt-tags">${['Ẩm thực','Cà phê','Bảo tàng','Mua sắm'].map(name=>choice(name)).join('')}</div>`:
+            `<strong>Bạn thường đi thế nào?</strong><div>Davel Trace sẽ dùng các lựa chọn này khi gợi ý lịch trình.</div>
+            <div class="dt-field">${icon('user')}<input maxlength="120" required aria-label="Tên bạn muốn được gọi" placeholder="Tên bạn muốn được gọi"></div>
+            ${options('Bạn thường đi cùng ai?','Một mình|Cặp đôi|Gia đình|Nhóm bạn',0)}
+            ${options('Nhịp độ','Thư thả|Vừa phải|Năng động',1)}
+            ${options('Mức chi tiêu','Tiết kiệm|Vừa phải|Thoải mái',1)}`}
+          <button type="submit" class="dt-main">${first?'Tiếp tục · '+picked.size+' đã chọn':'Lưu hồ sơ'}</button>
+        </form></div>`;
+    }
     const actions=`<div class="dt-start">${jump(23,'Tạo tài khoản','dt-main') }${jump(11,'Đăng nhập')}</div>`;
     const glyph=path=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
     const mail=glyph('<rect x="2" y="5" width="20" height="14" rx="3"/><path d="m3 6 9 7 9-7"/>');
@@ -358,7 +382,8 @@
     }else if(screen===verify || screen===reset){
       navigate(login);
       $('#stage .dt-form strong+div').textContent=screen===verify?'Đã xác nhận email mẫu. Hãy đăng nhập.':'Đã đổi mật khẩu mẫu. Hãy đăng nhập lại.';
-    }else navigate(screens[7]);
+    }else if(screen===login || screen===google)navigate(interests);
+    else navigate(screen===interests?details:screens[7]);
   });
   dialog.addEventListener('input',e=>{
     if(e.target.closest('.dt-form')){
@@ -369,7 +394,14 @@
     const auth=e.target.closest('#stage .dt-auth button');
     if(auth){
       const to=auth.dataset.auth;
-      if(to==='eye'){
+      if(to==='pick'){
+        const name=auth.textContent;
+        if(!picked.delete(name))picked.add(name);
+        auth.setAttribute('aria-pressed',String(picked.has(name)));
+        $('#stage .dt-main').textContent=picked.size?'Tiếp tục · '+picked.size+' đã chọn':'Tiếp tục';
+      }else if(to==='single'){
+        for(const option of auth.parentElement.children)option.setAttribute('aria-pressed',String(option===auth));
+      }else if(to==='eye'){
         const input=auth.previousElementSibling;
         const show=input.type==='password';
         input.type=show?'text':'password';

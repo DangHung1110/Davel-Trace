@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../app_state.dart';
+import 'travel_welcome.dart';
 import '../../../shared/widgets/app_header.dart';
 import '../../../shared/widgets/surface_card.dart';
 import '../../../theme/app_theme.dart';
@@ -661,6 +662,34 @@ class ProfileEditorState extends State<ProfileEditor> {
                   ),
                 ),
               ),
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: _activities,
+                builder: (context, value, _) {
+                  final values = _csv(value.text).toList();
+                  return Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      for (final tag in travelInterests)
+                        FilterChip(
+                          label: Text(tag),
+                          selected: values.any(
+                            (v) => v.toLowerCase() == tag.toLowerCase(),
+                          ),
+                          onSelected: (on) {
+                            final next = values
+                                .where(
+                                  (v) => v.toLowerCase() != tag.toLowerCase(),
+                                )
+                                .toList();
+                            if (on) next.add(tag);
+                            _activities.text = next.join(', ');
+                          },
+                        ),
+                    ],
+                  );
+                },
+              ),
               const SizedBox(height: 12),
               _labeledField(
                 t,
@@ -700,7 +729,10 @@ class ProfileEditorState extends State<ProfileEditor> {
                 TextFormField(
                   controller: _allergies,
                   style: TextStyle(color: t.ink, fontSize: 14.5),
-                  decoration: _fieldDecoration(t, hintText: 'hải sản, đậu phộng'),
+                  decoration: _fieldDecoration(
+                    t,
+                    hintText: 'hải sản, đậu phộng',
+                  ),
                 ),
               ),
               const SizedBox(height: 12),

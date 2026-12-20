@@ -48,6 +48,13 @@ class _MainShellState extends State<MainShell> {
   void initState() {
     super.initState();
     unawaited(_loadGroupTripIds());
+    if (widget.state.repository is DemoManagementRepository &&
+        Uri.base.queryParameters['demo'] == '1' &&
+        Uri.base.queryParameters['tab'] == 'group') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_openGroups());
+      });
+    }
     if (widget.initialTab == 1) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) widget.state.loadRoutePreview();
@@ -59,6 +66,8 @@ class _MainShellState extends State<MainShell> {
   void didUpdateWidget(covariant MainShell oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.api != oldWidget.api || widget.state != oldWidget.state) {
+      _sample?.close();
+      _sample = null;
       _groupTripIds = const {};
       unawaited(_loadGroupTripIds());
     }
@@ -113,33 +122,46 @@ class _MainShellState extends State<MainShell> {
     );
   }
 
+  SampleGroupClient? _sample;
+  @override
+  void dispose() {
+    _sample?.close();
+    super.dispose();
+  }
+
   Future<void> _openGroups({bool expenses = false}) async {
     final api = widget.api;
     if (api == null) {
       if (widget.state.repository is! DemoManagementRepository) return;
-      final sample = SampleGroupClient();
-      try {
-        await Navigator.of(context).push<void>(
-          MaterialPageRoute(
-            builder: (_) => GroupTripScreen(
-              repository: GroupRepository(
-                ApiClient(client: sample, baseUrl: 'https://sample.invalid'),
-              ),
-              tripId: 'sample',
-              openExpensesOnStart: expenses,
-              onOpenPlanning: () async {},
-              onSignIn: widget.auth?.status == AuthStatus.demo
-                  ? () {
-                      Navigator.of(context).pop();
-                      widget.auth?.leaveDemo();
-                    }
-                  : null,
+      final sample = _sample ??= SampleGroupClient(
+        catalog: widget.state.repository as DemoManagementRepository,
+        interests: () {
+          final profile = widget.state.activeProfile;
+          return [
+            ...?profile?.preferredActivities,
+            ...?profile?.foodPreferences,
+          ];
+        },
+      );
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => GroupTripScreen(
+            repository: GroupRepository(
+              ApiClient(client: sample, baseUrl: 'https://sample.invalid'),
             ),
+            tripId: 'sample',
+            openExpensesOnStart: expenses,
+            onOpenPlanning: () async {},
+            onSignIn: widget.auth?.status == AuthStatus.demo
+                ? () {
+                    Navigator.of(context).pop();
+                    widget.auth?.leaveDemo();
+                  }
+                : null,
           ),
-        );
-      } finally {
-        sample.close();
-      }
+        ),
+      );
+
       return;
     }
     final state = widget.state;
@@ -785,8 +807,7 @@ class _DesktopContextPane extends StatelessWidget {
               Mvp3StateNotice(
                 icon: Icons.explore_outlined,
                 message: 'Chưa có điểm dừng cho ngày này',
-                detail:
-                    'Tạo lịch trình AI hoặc thêm điểm dừng để xem tuyến đường trên bản đồ.',
+                detail: 'Tạo lịch trình AI hoặc thêm điểm dừng để xem tuyến đường trên bản đồ.',
                 actionLabel: 'Lập lịch AI',
                 onAction: onOpenPlanning,
               )
@@ -797,7 +818,9 @@ class _DesktopContextPane extends StatelessWidget {
                   timeText: _hhmm(activities[i].startAt),
                   title: activities[i].title,
                   subtitle: [
-                    selectedIndex == 1 ? activities[i].category : poiTypeLabel(activities[i].category),
+                    selectedIndex == 1
+                        ? activities[i].category
+                        : poiTypeLabel(activities[i].category),
                     if (activities[i].endAt
                             .difference(activities[i].startAt)
                             .inMinutes >
@@ -810,7 +833,9 @@ class _DesktopContextPane extends StatelessWidget {
                 ),
             const SizedBox(height: 16),
             Mvp3ActionButton(
-              label: selectedIndex == 1 ? 'Mở chi tiết lịch trình' : 'Xem trên bản đồ 3D',
+              label: selectedIndex == 1
+                  ? 'Mở chi tiết lịch trình'
+                  : 'Xem trên bản đồ 3D',
               icon: Icons.arrow_forward_rounded,
               outline: true,
               onPressed: selectedIndex == 1 ? onOpenItinerary : onOpenMap,
@@ -839,7 +864,9 @@ class _PhoneBottomBar extends StatelessWidget {
     final t = context.mvp3;
     return Container(
       key: const Key('phone-bottom-bar'),
-      constraints: const BoxConstraints(minHeight: Mvp3Spacing.standardNavHeight),
+      constraints: const BoxConstraints(
+        minHeight: Mvp3Spacing.standardNavHeight,
+      ),
       decoration: BoxDecoration(
         color: t.paper,
         border: Border(top: BorderSide(color: t.line)),
@@ -1074,11 +1101,7 @@ class _DockIcon extends StatelessWidget {
           child: SizedBox(
             width: 40,
             height: 40,
-            child: Icon(
-              icon,
-              size: 20,
-              color: active ? t.accent : t.muted,
-            ),
+            child: Icon(icon, size: 20, color: active ? t.accent : t.muted),
           ),
         ),
       ),

@@ -108,6 +108,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
           builder: (_) => GroupPlacePicker(
             repository: group.repository,
             title: 'Chọn điểm hẹn',
+            showAll: group.detail?['sample'] == true,
           ),
         ),
       );
@@ -386,9 +387,9 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
             ),
             if (!readOnly)
               Container(
-                decoration: const BoxDecoration(
-                  color: AppColors.surface,
-                  border: Border(top: BorderSide(color: AppColors.outline)),
+                decoration: BoxDecoration(
+                  color: context.mvp3.paper,
+                  border: Border(top: BorderSide(color: context.mvp3.line)),
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -483,7 +484,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                               decoration: InputDecoration(
                                 hintText: 'Nhắn với cả nhóm',
                                 counterText: '',
-                                fillColor: AppColors.canvas,
+                                fillColor: context.mvp3.ground,
                                 contentPadding: const EdgeInsets.symmetric(
                                   horizontal: 14,
                                   vertical: 11,

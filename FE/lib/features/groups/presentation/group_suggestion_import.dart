@@ -137,8 +137,10 @@ class _GroupSuggestionImportState extends State<GroupSuggestionImport> {
                 ),
               ),
               const SizedBox(height: 8),
-              const Text(
-                'Nội dung bạn nhập được gửi đến nhà cung cấp AI để đọc ý chính. Chỉ những mục bạn xác nhận mới được chia sẻ với nhóm.',
+              Text(
+                widget.group.detail?['sample'] == true
+                    ? 'Mỗi dòng là một góp ý mẫu. Nội dung chỉ được xử lý trong phiên này.'
+                    : 'Nội dung bạn nhập được gửi đến nhà cung cấp AI để đọc ý chính. Chỉ những mục bạn xác nhận mới được chia sẻ với nhóm.',
               ),
             ] else ...[
               const Text(

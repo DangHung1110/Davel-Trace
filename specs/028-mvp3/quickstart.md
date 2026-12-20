@@ -15,7 +15,7 @@ In Chrome at 390×844 compare the selected marker's bottom center to map.project
 
 ## Board verification
 
-Chrome rendered 35 phone and 35 desktop screens. Check widths 320, 390, 768, 1024, 1440, both themes and each feature. From the planner open the request review, use the timeline navigation and group avatars to open voting. Move the vote to the night market and verify 2/2/0. Compare previous boards at /FE_preview/board.html and /FE_preview/board-mvp2.html.
+The canvas includes 37 phone and 37 desktop screens, including both first-profile steps. Check widths 320, 390, 768, 1024, 1440, both themes and each feature. From the planner open the request review, use the timeline navigation and group avatars to open voting. Move the vote to the night market and verify 2/2/0. Compare previous boards at /FE_preview/board.html and /FE_preview/board-mvp2.html.
 
 ## Forest lighting and controls
 

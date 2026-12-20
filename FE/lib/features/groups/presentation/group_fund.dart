@@ -493,7 +493,11 @@ class _GroupContributionEditorState extends State<GroupContributionEditor> {
               if (_failure case final failure?)
                 GroupProblem(message: failure, onRetry: _submit)
               else if (!_demo && !editing)
-                const Text('Ghi nhận số tiền đã đóng trực tiếp cho nhóm.'),
+                Text(
+                  group.detail?['sample'] == true
+                      ? 'Chỉ cập nhật quỹ mẫu. Không có giao dịch tiền thật.'
+                      : 'Ghi nhận số tiền đã đóng trực tiếp cho nhóm.',
+                ),
               const SizedBox(height: 16),
               FilledButton(
                 key: const Key('save-group-contribution'),

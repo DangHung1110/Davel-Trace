@@ -13,6 +13,7 @@ import 'features/management/data/management_repository.dart';
 import 'features/management/data/offline_management_repository.dart';
 import 'features/planning/data/planning_repository.dart';
 import 'features/shell/presentation/main_shell.dart';
+import 'features/profile/presentation/travel_welcome.dart';
 import 'shared/widgets/async_state_view.dart';
 import 'theme/app_theme.dart';
 
@@ -54,8 +55,7 @@ class _DavelTraceAppState extends State<DavelTraceApp> {
     return ThemeMode.light;
   }
 
-  bool get _demoPreviewRequested =>
-      Uri.base.queryParameters['demo'] == '1';
+  bool get _demoPreviewRequested => Uri.base.queryParameters['demo'] == '1';
 
   int _resolveInitialTab() {
     return switch (Uri.base.queryParameters['tab']?.toLowerCase()) {
@@ -213,7 +213,53 @@ class _Root extends StatelessWidget {
           ? state.errorMessage
           : null,
       onRetry: state.refresh,
-      child: content,
+      child: _FirstProfile(
+        key: ValueKey(auth?.account?.id),
+        state: state,
+        preview:
+            auth == null &&
+            Uri.base.queryParameters['demo'] == '1' &&
+            Uri.base.queryParameters['onboarding'] == '1',
+        authenticated: auth?.status == AuthStatus.authenticated,
+        child: content,
+      ),
+    );
+  }
+}
+
+class _FirstProfile extends StatefulWidget {
+  const _FirstProfile({
+    super.key,
+    required this.state,
+    required this.preview,
+    required this.authenticated,
+    required this.child,
+  });
+  final AppState state;
+  final bool preview, authenticated;
+  final Widget child;
+  @override
+  State<_FirstProfile> createState() => _FirstProfileState();
+}
+
+class _FirstProfileState extends State<_FirstProfile> {
+  bool _done = false;
+  bool _started = false;
+  @override
+  Widget build(BuildContext context) {
+    final state = widget.state;
+    if (_done || !widget.authenticated && !widget.preview) return widget.child;
+    if (!_started) {
+      if (state.isLoading || state.errorMessage != null) return widget.child;
+      if (!widget.preview && state.profiles.isNotEmpty) {
+        _done = true;
+        return widget.child;
+      }
+      _started = true;
+    }
+    return TravelWelcome(
+      state: state,
+      onDone: () => setState(() => _done = true),
     );
   }
 }

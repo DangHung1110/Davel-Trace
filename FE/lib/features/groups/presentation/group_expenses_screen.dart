@@ -12,6 +12,7 @@ import '../../../shared/widgets/surface_card.dart';
 import '../../../theme/app_theme.dart';
 import '../../management/domain/models.dart';
 import '../data/group_repository.dart';
+import '../data/split_shares.dart';
 import 'group_fund.dart';
 import 'group_shared.dart';
 
@@ -691,6 +692,7 @@ class _GroupExpenseEditorState extends State<_GroupExpenseEditor> {
 
   @override
   Widget build(BuildContext context) {
+    final shares = splitShares(int.tryParse(_amount.text) ?? 0, _included);
     final payers = widget.repayment ? _debtors : _eligible;
     final recipients = _eligible
         .where(
@@ -723,7 +725,8 @@ class _GroupExpenseEditorState extends State<_GroupExpenseEditor> {
                   ),
                   const SizedBox(height: 16),
                 ] else ...[
-                  if (widget.existing == null && group.isLeader) ...[
+                  if (widget.existing == null &&
+                      (group.isLeader || group.detail?['sample'] == true)) ...[
                     DropdownButtonFormField<String>(
                       key: const Key('group-expense-source'),
                       initialValue: _fromFund ? 'fund' : 'personal',
@@ -765,6 +768,7 @@ class _GroupExpenseEditorState extends State<_GroupExpenseEditor> {
                 ],
                 TextFormField(
                   key: const Key('group-expense-amount'),
+                  onChanged: (_) => setState(() {}),
                   controller: _amount,
                   maxLength: 13,
                   enabled: !_busy,
@@ -874,8 +878,30 @@ class _GroupExpenseEditorState extends State<_GroupExpenseEditor> {
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   const SizedBox(height: 4),
+                  if (group.detail?['sample'] == true && _included.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        _fromFund
+                            ? 'Trừ vào quỹ chung, không cộng nợ cá nhân.'
+                            : 'Số tiền bên cạnh từng người là phần được chia.',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
                   for (final person in _eligible)
                     CheckboxListTile(
+                      key: ValueKey('split-${person['id']}'),
+                      subtitle:
+                          group.detail?['sample'] == true &&
+                              shares.containsKey(person['id'])
+                          ? Text(
+                              moneyVnd(shares[person['id']]!),
+                              style: TextStyle(
+                                color: context.mvp3.accent,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            )
+                          : null,
                       contentPadding: EdgeInsets.zero,
                       controlAffinity: ListTileControlAffinity.leading,
                       value: _included.contains(person['id']),

@@ -506,6 +506,27 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
     }
   }
 
+  bool _voting = false;
+  Future<void> _sampleVote(Json round, Json plan) async {
+    if (_voting) return;
+    _voting = true;
+    try {
+      final result = await widget.repository.put(
+        widget.tripId,
+        '/plans/${round['id']}/vote',
+        {'alternative_id': round['my_vote'] == plan['id'] ? null : plan['id']},
+      );
+      if (mounted) setState(() => _plans = result);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(groupError(error))));
+      }
+    } finally {
+      _voting = false;
+    }
+  }
+
   Future<void> _open(Widget child) async {
     if (_childOpen) return;
     _childOpen = true;
@@ -604,7 +625,7 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
                             padding: EdgeInsets.only(bottom: 12),
                             child: GroupStatus(
                               icon: Icons.visibility_outlined,
-                              text: 'Chuyến đi mẫu · Chỉ xem',
+                              text: 'Chuyến đi mẫu · Tải lại trang để đặt lại',
                             ),
                           ),
                         if (_group.failure case String failure)
@@ -630,7 +651,9 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
                           const SizedBox(height: 6),
                           Text(
                             options > 0
-                                ? 'Xem chi tiết $options phương án trước khi chọn.'
+                                ? detail['sample'] == true
+                                      ? 'Chạm để chọn hoặc bỏ phiếu. Mỗi người có một phiếu.'
+                                      : 'Xem chi tiết $options phương án trước khi chọn.'
                                 : active.isNotEmpty
                                 ? 'Xem các điểm dừng và lộ trình của nhóm.'
                                 : _group.isLeader
@@ -647,7 +670,10 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
                               selected:
                                   round['my_vote'] != null &&
                                   round['my_vote'] == plan['id'],
-                              onTap: () => _open(_plansScreen()),
+                              key: ValueKey('group-option-${plan['id']}'),
+                              onTap: detail['sample'] == true
+                                  ? () => _sampleVote(round, plan)
+                                  : () => _open(_plansScreen()),
                             ),
                           SizedBox(
                             width: double.infinity,

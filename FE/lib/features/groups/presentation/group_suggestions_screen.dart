@@ -157,7 +157,11 @@ class _GroupSuggestionsScreenState extends State<GroupSuggestionsScreen> {
                                 Icons.auto_awesome_outlined,
                                 size: 18,
                               ),
-                              label: const Text('Nhập góp ý với AI'),
+                              label: Text(
+                                group.detail?['sample'] == true
+                                    ? 'Nhập nhiều góp ý'
+                                    : 'Nhập góp ý với AI',
+                              ),
                             ),
                           ],
                           if (suggestions.isEmpty && group.detail != null) ...[
@@ -396,7 +400,10 @@ class _SuggestionEditorState extends State<_SuggestionEditor> {
   Future<void> _pick() async {
     final place = await Navigator.of(context).push<PoiItem>(
       MaterialPageRoute(
-        builder: (_) => GroupPlacePicker(repository: group.repository),
+        builder: (_) => GroupPlacePicker(
+          repository: group.repository,
+          showAll: group.detail?['sample'] == true,
+        ),
       ),
     );
     if (place != null && mounted) {

@@ -132,7 +132,7 @@ class DemoManagementRepository implements ManagementRepository {
     );
     profiles.add(item);
     activeProfileId = item.id;
-    return item;
+    return updateProfile(item.id, data);
   }
 
   @override

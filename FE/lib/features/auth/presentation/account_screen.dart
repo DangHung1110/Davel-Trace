@@ -6,6 +6,8 @@ import '../../../shared/widgets/mvp3_components.dart';
 import '../../../shared/widgets/surface_card.dart';
 import '../../../theme/app_theme.dart';
 import '../../profile/profile.dart';
+import '../../profile/presentation/travel_welcome.dart';
+import '../../management/data/demo_management_repository.dart';
 import '../application/auth_controller.dart';
 import 'security_screen.dart';
 
@@ -159,8 +161,26 @@ class AccountScreen extends StatelessWidget {
                     toneIndex: 0,
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
-                        builder: (_) =>
-                            SecurityScreen(controller: controller!),
+                        builder: (_) => SecurityScreen(controller: controller!),
+                      ),
+                    ),
+                  ),
+                if (state.repository is DemoManagementRepository ||
+                    signedIn && state.profiles.isEmpty)
+                  Mvp3ListRow(
+                    key: const Key('open-travel-welcome'),
+                    icon: Icons.interests_outlined,
+                    title: state.profiles.isEmpty
+                        ? 'Tạo hồ sơ du lịch'
+                        : 'Chọn sở thích bằng ảnh',
+                    subtitle: 'Hoạt động, nhịp đi và mức chi tiêu',
+                    toneIndex: 3,
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (page) => TravelWelcome(
+                          state: state,
+                          onDone: () => Navigator.pop(page),
+                        ),
                       ),
                     ),
                   ),
