@@ -2087,11 +2087,12 @@ class _TripEditorState extends State<TripEditor> {
                 },
                 child: InputDecorator(
                   decoration: const InputDecoration(labelText: 'Ngày bắt đầu'),
-                  child: Text(_shortDate(_start)),
+                  child: Text(_shortDate(_start), style: Theme.of(context).textTheme.bodyLarge),
                 ),
               ),
               const SizedBox(height: 10),
               DropdownButtonFormField<int>(
+                style: Theme.of(context).textTheme.bodyLarge,
                 isExpanded: true,
                 key: const Key('trip-duration-field'),
                 initialValue: _days,
@@ -2141,6 +2142,7 @@ class _TripEditorState extends State<TripEditor> {
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
+                style: Theme.of(context).textTheme.bodyLarge,
                 isExpanded: true,
                 key: const Key('trip-transport-field'),
                 initialValue: _transport,
@@ -2211,6 +2213,7 @@ class _TripEditorState extends State<TripEditor> {
               ),
               const SizedBox(height: 16),
               DropdownButtonFormField<double>(
+                style: Theme.of(context).textTheme.bodyLarge,
                 key: const Key('trip-outdoor-bias-field'),
                 isExpanded: true,
                 initialValue: _outdoorBias?.sign ?? 0,
@@ -2567,6 +2570,7 @@ class _ActivityEditorState extends State<ActivityEditor> {
               children: [
                 Expanded(
                   child: DropdownButtonFormField<String>(
+                    style: Theme.of(context).textTheme.bodyLarge,
                     isExpanded: true,
                     initialValue: _category,
                     decoration: const InputDecoration(labelText: 'Loại'),

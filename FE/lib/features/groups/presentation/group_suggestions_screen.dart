@@ -470,6 +470,7 @@ class _SuggestionEditorState extends State<_SuggestionEditor> {
               children: [
                 if (group.isLeader && guests.isNotEmpty) ...[
                   DropdownButtonFormField<String>(
+                    style: Theme.of(context).textTheme.bodyLarge,
                     initialValue: _member,
                     isExpanded: true,
                     decoration: const InputDecoration(labelText: 'Góp ý cho'),
@@ -496,6 +497,7 @@ class _SuggestionEditorState extends State<_SuggestionEditor> {
                   const SizedBox(height: 16),
                 ],
                 DropdownButtonFormField<String>(
+                  style: Theme.of(context).textTheme.bodyLarge,
                   initialValue: _kind,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Loại góp ý'),

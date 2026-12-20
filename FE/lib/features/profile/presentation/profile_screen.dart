@@ -118,6 +118,7 @@ class ProfileScreen extends StatelessWidget {
                 const SizedBox(height: 18),
                 if (state.profiles.length > 1) ...[
                   DropdownButtonFormField<String>(
+                    style: Theme.of(context).textTheme.bodyLarge,
                     isExpanded: true,
                     key: const Key('profile-switcher'),
                     initialValue: profile.id,
@@ -586,13 +587,9 @@ class ProfileEditorState extends State<ProfileEditor> {
                 t,
                 'Bạn thường đi',
                 DropdownButtonFormField<String>(
+                  style: Theme.of(context).textTheme.bodyLarge,
                   isExpanded: true,
                   initialValue: _party,
-                  style: TextStyle(
-                    color: t.ink,
-                    fontSize: 14.5,
-                    fontFamily: 'Be Vietnam Pro',
-                  ),
                   dropdownColor: t.paper,
                   decoration: _fieldDecoration(t),
                   items: const [
@@ -609,13 +606,9 @@ class ProfileEditorState extends State<ProfileEditor> {
                 t,
                 'Mục đích chính',
                 DropdownButtonFormField<String>(
+                  style: Theme.of(context).textTheme.bodyLarge,
                   isExpanded: true,
                   initialValue: _purpose,
-                  style: TextStyle(
-                    color: t.ink,
-                    fontSize: 14.5,
-                    fontFamily: 'Be Vietnam Pro',
-                  ),
                   dropdownColor: t.paper,
                   decoration: _fieldDecoration(t),
                   items: const [

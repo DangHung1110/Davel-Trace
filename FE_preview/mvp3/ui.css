@@ -269,7 +269,7 @@ footer:after{height:4px;bottom:9px}
 .dt-meter:not(.complete):after{background:var(--line)}
 .dt-setup strong{line-height:1.25}
 .dt-photos{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px}
-.dt-photos button{height:122px;background-size:cover;background-position:center;justify-content:flex-start;align-items:flex-end;padding:14px;border-radius:18px;position:relative;color:white;font-size:17px;font-weight:700}
+.dt-photos button{height:112px;background-size:cover;background-position:center;justify-content:flex-start;align-items:flex-end;padding:14px;border-radius:18px;position:relative;color:white;font-size:17px;font-weight:700}
 .dt-photos button:after{content:'';position:absolute;right:12px;top:12px;border:2px solid white;border-radius:50%;width:24px;height:24px;background:#0003}
 .dt-photos button[aria-pressed=true]{box-shadow:inset 0 0 0 3px #8ee6c6}
 .dt-photos button[aria-pressed=true]:after{content:'✓';background:#006954}

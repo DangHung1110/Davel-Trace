@@ -359,7 +359,7 @@ class _GroupEntry extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    return HeroBannerCard(
+    final t=context.mvp3; return SurfaceCard(color:t.soft,borderColor:Colors.transparent,
       padding: EdgeInsets.zero,
       radius: 18,
       child: Material(
@@ -375,13 +375,13 @@ class _GroupEntry extends StatelessWidget {
                   width: 44,
                   height: 44,
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.16),
+                    color: t.accent.withValues(alpha: .10),
                     borderRadius: BorderRadius.circular(13),
                   ),
                   alignment: Alignment.center,
-                  child: const Icon(
+                  child: Icon(
                     Icons.groups_rounded,
-                    color: Colors.white,
+                    color: t.accent,
                     size: 23,
                   ),
                 ),
@@ -393,7 +393,7 @@ class _GroupEntry extends StatelessWidget {
                       Text(
                         'Chuyến đi nhóm',
                         style: text.titleMedium?.copyWith(
-                          color: Colors.white,
+                          color: t.accent,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -401,7 +401,7 @@ class _GroupEntry extends StatelessWidget {
                       Text(
                         'Cùng chọn lịch, trò chuyện và chia chi phí',
                         style: text.bodySmall?.copyWith(
-                          color: Colors.white.withValues(alpha: 0.86),
+                          color: t.accent,
                         ),
                       ),
                     ],
@@ -412,13 +412,13 @@ class _GroupEntry extends StatelessWidget {
                   width: 34,
                   height: 34,
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.18),
+                    color: t.accent.withValues(alpha: .10),
                     shape: BoxShape.circle,
                   ),
                   alignment: Alignment.center,
-                  child: const Icon(
+                  child: Icon(
                     Icons.arrow_forward_rounded,
-                    color: Colors.white,
+                    color: t.accent,
                     size: 18,
                   ),
                 ),

@@ -421,6 +421,7 @@ class _GroupContributionEditorState extends State<GroupContributionEditor> {
                 const SizedBox(height: 16),
               ] else if (group.isLeader) ...[
                 DropdownButtonFormField<String>(
+                  style: Theme.of(context).textTheme.bodyLarge,
                   initialValue: _contributor,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Người đóng'),

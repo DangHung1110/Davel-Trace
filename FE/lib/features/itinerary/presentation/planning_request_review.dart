@@ -242,6 +242,7 @@ class _PlanningRequestReviewState extends State<PlanningRequestReview> {
               const Text('Có nhiều địa điểm phù hợp. Chọn đúng nơi bạn muốn.'),
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
+                style: Theme.of(context).textTheme.bodyLarge,
                 key: Key('choose-place-resolution-$index'),
                 initialValue: _choices[index],
                 isExpanded: true,

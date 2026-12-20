@@ -9,14 +9,12 @@ const travelPhotos = {
   'Thiên nhiên': 'son-tra',
   'Văn hóa': 'marble-mountains',
   'Phố đêm': 'dragon-bridge',
+  'Ẩm thực': 'interest-food',
+  'Cà phê': 'interest-coffee',
+  'Bảo tàng': 'interest-museum',
+  'Mua sắm': 'interest-shopping',
 };
-const travelExtras = {
-  'Ẩm thực': Icons.ramen_dining_rounded,
-  'Cà phê': Icons.local_cafe_outlined,
-  'Bảo tàng': Icons.museum_outlined,
-  'Mua sắm': Icons.shopping_bag_outlined,
-};
-final travelInterests = [...travelPhotos.keys, ...travelExtras.keys];
+final travelInterests = travelPhotos.keys.toList();
 
 class TravelWelcome extends StatefulWidget {
   const TravelWelcome({super.key, required this.state, required this.onDone});
@@ -105,7 +103,7 @@ class _TravelWelcomeState extends State<TravelWelcome> {
             children: [
               Positioned.fill(
                 child: Image.asset(
-                  'assets/images/danang-$asset.jpg',
+                  'assets/images/${asset.startsWith('interest-') ? asset : 'danang-$asset'}.jpg',
                   fit: BoxFit.cover,
                   cacheWidth: 560,
                   excludeFromSemantics: true,
@@ -165,9 +163,9 @@ class _TravelWelcomeState extends State<TravelWelcome> {
                       ),
                     ),
                     SizedBox(
-                      height: (MediaQuery.sizeOf(context).height * .09).clamp(
-                        40.0,
-                        78.0,
+                      height: (MediaQuery.sizeOf(context).height * .065).clamp(
+                        26.0,
+                        60.0,
                       ),
                     ),
                     Text(
@@ -339,20 +337,6 @@ class _TravelWelcomeState extends State<TravelWelcome> {
                                   ),
                               ],
                             ),
-                          ),
-                          const SizedBox(height: 16),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 6,
-                            children: [
-                              for (final item in travelExtras.entries)
-                                FilterChip(
-                                  avatar: Icon(item.value, size: 18),
-                                  label: Text(item.key),
-                                  selected: _choices.contains(item.key),
-                                  onSelected: (_) => _toggle(item.key),
-                                ),
-                            ],
                           ),
                         ] else ...[
                           Form(

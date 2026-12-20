@@ -660,6 +660,7 @@ class _ExpenseEditorState extends State<ExpenseEditor> {
             ),
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
+              style: Theme.of(context).textTheme.bodyLarge,
               isExpanded: true,
               initialValue: _category,
               decoration: const InputDecoration(labelText: 'Nhóm chi'),

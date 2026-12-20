@@ -153,7 +153,7 @@
     const hero=`<div class="dt-hero">${mark}Lên lịch khám phá Đà Nẵng${art}</div>`;
     if(screen===interests || screen===details){
       const first=screen===interests;
-      const choice=(name,asset)=>`<button type="button" data-auth="pick" aria-pressed="${picked.has(name)}" ${asset?`style="background-image:linear-gradient(transparent 25%,#00191ecc),url('../FE/assets/images/danang-${asset}.jpg')"`:''}>${name}</button>`;
+      const choice=(name,asset)=>`<button type="button" data-auth="pick" aria-pressed="${picked.has(name)}" ${asset?`style="background-image:linear-gradient(transparent 25%,#00191ecc),url('../FE/assets/images/${asset.startsWith('interest-')?asset:'danang-'+asset}.jpg')"`:''}>${name}</button>`;
       const options=(label,items,index)=>`<b>${label}</b><div class="dt-tags">${items.split('|').map((name,i)=>`<button type="button" data-auth="single" aria-pressed="${index===i}">${name}</button>`).join('')}</div>`;
       return `<div class="${desktop?'desktop':'phone'} dt-auth dt-setup">
         ${desktop?hero:status}
@@ -161,8 +161,7 @@
           <div class="dt-setup-bar">${first?mark:jump(35,icon('left')+' Davel Trace')}${jump(7,'Để sau')}</div>
           <div class="dt-meter ${first?'':'complete'}"></div>
           ${first?`<strong>Bạn thích khám phá gì?</strong><div>Chọn nhiều sở thích để gợi ý của Davel Trace hợp với bạn hơn.</div>
-            <div class="dt-photos">${choice('Biển','my-khe')}${choice('Thiên nhiên','son-tra')}${choice('Văn hóa','marble-mountains')}${choice('Phố đêm','dragon-bridge')}</div>
-            <div class="dt-tags">${['Ẩm thực','Cà phê','Bảo tàng','Mua sắm'].map(name=>choice(name)).join('')}</div>`:
+            <div class="dt-photos">${choice('Biển','my-khe')}${choice('Thiên nhiên','son-tra')}${choice('Văn hóa','marble-mountains')}${choice('Phố đêm','dragon-bridge')}${choice('Ẩm thực','interest-food')}${choice('Cà phê','interest-coffee')}${choice('Bảo tàng','interest-museum')}${choice('Mua sắm','interest-shopping')}</div>`:
             `<strong>Bạn thường đi thế nào?</strong><div>Davel Trace sẽ dùng các lựa chọn này khi gợi ý lịch trình.</div>
             <div class="dt-field">${icon('user')}<input maxlength="120" required aria-label="Tên bạn muốn được gọi" placeholder="Tên bạn muốn được gọi"></div>
             ${options('Bạn thường đi cùng ai?','Một mình|Cặp đôi|Gia đình|Nhóm bạn',0)}

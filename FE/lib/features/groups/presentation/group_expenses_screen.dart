@@ -526,14 +526,17 @@ class _BalanceRow extends StatelessWidget {
     final mine = person['id'] == group.memberId;
     final name = mine ? 'Bạn' : textField(person, 'display_name');
     final positive = amount > 0;
-    return Mvp3ListRow(
-      icon: positive ? Icons.south_west_rounded : Icons.north_east_rounded,
-      title: name,
-      subtitle: positive
-          ? 'Sẽ nhận lại ${moneyVnd(amount)}'
-          : 'Cần hoàn ${moneyVnd(amount.abs())}',
-      toneIndex: positive ? 0 : 2,
-      trailing: const SizedBox.shrink(),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      child: Mvp3ListRow(
+        icon: positive ? Icons.south_west_rounded : Icons.north_east_rounded,
+        title: name,
+        subtitle: positive
+            ? 'Sẽ nhận lại ${moneyVnd(amount)}'
+            : 'Cần hoàn ${moneyVnd(amount.abs())}',
+        toneIndex: positive ? 0 : 2,
+        trailing: const SizedBox.shrink(),
+      ),
     );
   }
 }
@@ -728,6 +731,7 @@ class _GroupExpenseEditorState extends State<_GroupExpenseEditor> {
                   if (widget.existing == null &&
                       (group.isLeader || group.detail?['sample'] == true)) ...[
                     DropdownButtonFormField<String>(
+                      style: Theme.of(context).textTheme.bodyLarge,
                       key: const Key('group-expense-source'),
                       initialValue: _fromFund ? 'fund' : 'personal',
                       isExpanded: true,
@@ -798,6 +802,7 @@ class _GroupExpenseEditorState extends State<_GroupExpenseEditor> {
                   )
                 else
                   DropdownButtonFormField<String>(
+                    style: Theme.of(context).textTheme.bodyLarge,
                     key: const Key('group-expense-payer'),
                     initialValue: payers.any((person) => person['id'] == _payer)
                         ? _payer
@@ -852,6 +857,7 @@ class _GroupExpenseEditorState extends State<_GroupExpenseEditor> {
                 const SizedBox(height: 16),
                 if (widget.repayment)
                   DropdownButtonFormField<String>(
+                    style: Theme.of(context).textTheme.bodyLarge,
                     key: ValueKey('group-settlement-recipient-$_payer'),
                     initialValue: _recipient,
                     isExpanded: true,

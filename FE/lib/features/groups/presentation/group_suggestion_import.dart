@@ -259,6 +259,7 @@ class _GroupSuggestionImportState extends State<GroupSuggestionImport> {
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: DropdownButtonFormField<String>(
+              style: Theme.of(context).textTheme.bodyLarge,
               initialValue: chosen?['poi_id'] as String?,
               isExpanded: true,
               decoration: const InputDecoration(labelText: 'Chọn địa điểm'),
