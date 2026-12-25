@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../shared/widgets/app_alerts.dart';
 import '../../../shared/widgets/mvp3_components.dart';
 import '../data/group_repository.dart';
 import 'cover_picker.dart' if (dart.library.js_interop) 'cover_picker_web.dart';
@@ -125,7 +126,7 @@ class _GroupBannerState extends State<GroupBanner> {
                 title: const Text('Chọn ảnh từ thiết bị'),
                 subtitle: Text(
                   widget.trip['sample'] == true
-                      ? 'Chỉ dùng trong phiên demo'
+                      ? 'Chỉ lưu trên thiết bị trong phiên này'
                       : 'Mọi thành viên trong nhóm sẽ thấy ảnh này',
                 ),
                 onTap: () => Navigator.pop(context, 'upload'),
@@ -155,17 +156,24 @@ class _GroupBannerState extends State<GroupBanner> {
         data,
         preset: presets.containsKey(choice) ? choice : null,
       );
-      if (mounted) await widget.onChanged?.call();
+      if (mounted) {
+        await widget.onChanged?.call();
+        if (mounted) {
+          showAppSuccess(
+            context,
+            choice == 'reset'
+                ? 'Đã đặt lại màu nền cho chuyến đi.'
+                : 'Đã cập nhật ảnh bìa chuyến đi.',
+          );
+        }
+      }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            e is FormatException
-                ? e.message
-                : 'Không thể cập nhật ảnh bìa. Hãy thử lại.',
-          ),
-        ),
+      showAppError(
+        context,
+        e is FormatException
+            ? e.message
+            : 'Không thể cập nhật ảnh bìa. Hãy thử lại.',
       );
     } finally {
       if (mounted) setState(() => saving = false);

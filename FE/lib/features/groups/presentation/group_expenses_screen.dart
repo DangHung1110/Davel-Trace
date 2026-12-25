@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../../shared/widgets/app_alerts.dart';
 import '../../../shared/widgets/mvp3_components.dart';
 
 import 'package:flutter/services.dart';
@@ -36,6 +38,11 @@ class _GroupExpensesScreenState extends State<GroupExpensesScreen> {
 
   Future<void> _edit({Json? existing, bool repayment = false}) => _openEditor(
     _GroupExpenseEditor(group: group, existing: existing, repayment: repayment),
+    successMessage: repayment
+        ? 'Đã ghi nhận khoản hoàn tiền.'
+        : existing == null
+        ? 'Đã lưu khoản chi mới.'
+        : 'Đã cập nhật khoản chi.',
   );
 
   Future<void> _delete(Json item) async {
@@ -61,11 +68,18 @@ class _GroupExpensesScreenState extends State<GroupExpensesScreen> {
       group.update(
         await group.repository.delete(group.tripId, '/expenses/${item['id']}'),
       );
-    } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(groupError(error))));
+        showAppSuccess(
+          context,
+          contribution
+              ? 'Đã hủy khoản đóng quỹ.'
+              : item['kind'] == 'settlement'
+              ? 'Đã xóa khoản hoàn tiền.'
+              : 'Đã xóa khoản chi.',
+        );
       }
+    } catch (error) {
+      if (mounted) showAppError(context, groupError(error));
     } finally {
       if (mounted) _busy.value = false;
     }
@@ -79,16 +93,23 @@ class _GroupExpensesScreenState extends State<GroupExpensesScreen> {
     );
   }
 
-  Future<void> _contribute([Json? existing]) =>
-      _openEditor(GroupContributionEditor(group: group, existing: existing));
+  Future<void> _contribute([Json? existing]) => _openEditor(
+    GroupContributionEditor(group: group, existing: existing),
+    successMessage: existing == null
+        ? 'Đã ghi nhận khoản đóng quỹ.'
+        : 'Đã cập nhật khoản đóng quỹ.',
+  );
 
-  Future<void> _openEditor(Widget editor) async {
+  Future<void> _openEditor(Widget editor, {String? successMessage}) async {
     if (_busy.value) return;
     _busy.value = true;
     try {
       final response = await Navigator.of(context)
           .push<Json>(MaterialPageRoute(builder: (_) => editor));
-      if (response != null && mounted) group.update(response);
+      if (response != null && mounted) {
+        group.update(response);
+        if (successMessage != null) showAppSuccess(context, successMessage);
+      }
     } finally {
       if (mounted) _busy.value = false;
     }
@@ -298,10 +319,12 @@ class _GroupExpensesScreenState extends State<GroupExpensesScreen> {
                                                 ),
                                               ),
                                             ),
-                                            if (budget > 0)
+                                            if (budget > 0) ...[
+                                              const SizedBox(width: 8),
                                               Flexible(
                                                 child: Text(
                                                   'Ngân sách ${moneyVnd(budget)}',
+                                                  textAlign: TextAlign.end,
                                                   style: AppTheme.numeric(
                                                     Theme.of(context)
                                                         .textTheme
@@ -309,6 +332,7 @@ class _GroupExpensesScreenState extends State<GroupExpensesScreen> {
                                                   ),
                                                 ),
                                               ),
+                                            ],
                                           ],
                                         ),
                                         if (budget > 0) ...[
@@ -324,10 +348,10 @@ class _GroupExpensesScreenState extends State<GroupExpensesScreen> {
                                               ),
                                               minHeight: 6,
                                               backgroundColor:
-                                                  AppColors.surfaceHigh,
+                                                  context.mvp3.line,
                                               color: spent > budget
-                                                  ? AppColors.error
-                                                  : AppColors.primary,
+                                                  ? context.mvp3.error
+                                                  : context.mvp3.accent,
                                             ),
                                           ),
                                         ],
@@ -340,10 +364,12 @@ class _GroupExpensesScreenState extends State<GroupExpensesScreen> {
                                   ),
                                   const SizedBox(height: 10),
                                   if (fundExpenses.isEmpty)
-                                    const SurfaceCard(
-                                      color: AppColors.surfaceLow,
-                                      padding: EdgeInsets.all(14),
-                                      child: Text('Chưa có khoản chi từ quỹ.'),
+                                    SurfaceCard(
+                                      color: context.mvp3.ground,
+                                      padding: const EdgeInsets.all(14),
+                                      child: const Text(
+                                        'Chưa có khoản chi từ quỹ.',
+                                      ),
                                     ),
                                 ],
                               ],
@@ -415,10 +441,10 @@ class _GroupExpensesScreenState extends State<GroupExpensesScreen> {
                                   if (balance.values.every(
                                     (value) => value == 0,
                                   ))
-                                    const SurfaceCard(
-                                      color: AppColors.surfaceLow,
-                                      padding: EdgeInsets.all(14),
-                                      child: Text(
+                                    SurfaceCard(
+                                      color: context.mvp3.ground,
+                                      padding: const EdgeInsets.all(14),
+                                      child: const Text(
                                         'Không còn khoản ứng trước phải hoàn.',
                                       ),
                                     )
@@ -624,6 +650,14 @@ class _GroupExpenseEditorState extends State<_GroupExpenseEditor> {
             )
             .toList();
 
+  int? get _maxSettleable {
+    if (!widget.repayment || _payer == null || _recipient == null) return null;
+    final owes = -integerField(_balance, _payer!);
+    final owed = integerField(_balance, _recipient!);
+    if (owes <= 0 || owed <= 0) return null;
+    return math.min(owes, owed);
+  }
+
   Future<void> _submit() async {
     if (_busy || !(_form.currentState?.validate() ?? false)) return;
     final payer = _payer;
@@ -778,9 +812,12 @@ class _GroupExpenseEditorState extends State<_GroupExpenseEditor> {
                   enabled: !_busy,
                   keyboardType: TextInputType.number,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Số tiền',
                     suffixText: '₫',
+                    helperText: _maxSettleable != null
+                        ? 'Tối đa có thể hoàn: ${moneyVnd(_maxSettleable!)}'
+                        : null,
                   ),
                   validator: (value) {
                     final amount = int.tryParse(value ?? '') ?? 0;
@@ -790,6 +827,12 @@ class _GroupExpenseEditorState extends State<_GroupExpenseEditor> {
                     }
                     if (_fromFund && amount > _availableFund) {
                       return 'Số dư khả dụng là ${moneyVnd(_availableFund)}.';
+                    }
+                    final maxSettle = _maxSettleable;
+                    if (widget.repayment &&
+                        maxSettle != null &&
+                        amount > maxSettle) {
+                      return 'Số tiền hoàn tối đa giữa hai người này là ${moneyVnd(maxSettle)}.';
                     }
                     return null;
                   },
@@ -876,7 +919,16 @@ class _GroupExpenseEditorState extends State<_GroupExpenseEditor> {
                         value == null ? 'Chọn người nhận.' : null,
                     onChanged: _busy
                         ? null
-                        : (value) => setState(() => _recipient = value),
+                        : (value) => setState(() {
+                            _recipient = value;
+                            final suggested = _maxSettleable;
+                            if (suggested != null &&
+                                (_amount.text.trim().isEmpty ||
+                                    (int.tryParse(_amount.text) ?? 0) >
+                                        suggested)) {
+                              _amount.text = '$suggested';
+                            }
+                          }),
                   )
                 else ...[
                   Text(
@@ -884,22 +936,20 @@ class _GroupExpenseEditorState extends State<_GroupExpenseEditor> {
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   const SizedBox(height: 4),
-                  if (group.detail?['sample'] == true && _included.isNotEmpty)
+                  if (_included.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: Text(
                         _fromFund
                             ? 'Trừ vào quỹ chung, không cộng nợ cá nhân.'
-                            : 'Số tiền bên cạnh từng người là phần được chia.',
+                            : 'Số tiền bên cạnh từng người là phần được chia dự kiến.',
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ),
                   for (final person in _eligible)
                     CheckboxListTile(
                       key: ValueKey('split-${person['id']}'),
-                      subtitle:
-                          group.detail?['sample'] == true &&
-                              shares.containsKey(person['id'])
+                      subtitle: shares.containsKey(person['id'])
                           ? Text(
                               moneyVnd(shares[person['id']]!),
                               style: TextStyle(
@@ -924,13 +974,13 @@ class _GroupExpenseEditorState extends State<_GroupExpenseEditor> {
                             }),
                     ),
                 ],
-                if (_failure case String failure)
-                  Text(
-                    failure,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
+                if (_failure case String failure) ...[
+                  const SizedBox(height: 10),
+                  AppInlineAlert(
+                    message: failure,
+                    onDismiss: () => setState(() => _failure = null),
                   ),
+                ],
                 const SizedBox(height: 16),
                 FilledButton(
                   key: const Key('save-group-expense'),

@@ -24,11 +24,12 @@ class GoogleContinueButton extends StatelessWidget {
 
   void _showConsent(BuildContext context) {
     Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (page) => AuthPage(
+      authSlideUpRoute<void>(
+        (page) => AuthPage(
           title: 'Tiếp tục bằng Google',
           subtitle: 'Đăng nhập bằng email Google của bạn.',
           back: () => Navigator.pop(page),
+          busy: controller.busy,
           children: [
             const ListTile(
               contentPadding: EdgeInsets.zero,
@@ -44,11 +45,13 @@ class GoogleContinueButton extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             FilledButton(
-              onPressed: () {
-                Navigator.pop(page);
-                // Preserve user activation for the browser sign-in popup.
-                unawaited(_login(context));
-              },
+              onPressed: controller.busy
+                  ? null
+                  : () {
+                      Navigator.pop(page);
+                      // Preserve user activation for the browser sign-in popup.
+                      unawaited(_login(context));
+                    },
               child: const Text('Đồng ý và tiếp tục'),
             ),
             TextButton(

@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-import '../../management/data/demo_management_repository.dart';
+import '../../management/management.dart';
 import 'group_repository.dart';
 import 'split_shares.dart';
 
@@ -121,6 +121,7 @@ class SampleGroupClient extends http.BaseClient {
         'source': 'fund',
         'payer_id': 'vy',
         'member_ids': ids,
+        'split': splitShares(650000, ids),
       },
       {
         'id': 'taxi',
@@ -128,6 +129,7 @@ class SampleGroupClient extends http.BaseClient {
         'payer_id': 'vy',
         'member_ids': ['vy', 'an'],
         'amount_vnd': 120000,
+        'split': splitShares(120000, ['vy', 'an']),
       },
     ],
   };

@@ -78,7 +78,10 @@ class _DavelTraceAppState extends State<DavelTraceApp> {
         !Uri.base.queryParameters.containsKey('tone')) {
       unawaited(_themeController.load());
     }
-    _state = AppState(widget.repository ?? DemoManagementRepository());
+    _state = AppState(
+      widget.repository ??
+          DemoManagementRepository(roadRouteFetcher: fetchDemoRoadRoute),
+    );
     _state.initialize();
     if (!_demoPreviewRequested &&
         (widget.repository == null || widget.authController != null)) {

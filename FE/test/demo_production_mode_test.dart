@@ -51,7 +51,7 @@ void main() {
     await state.acceptAlternative(_FailingAcceptanceRepository.alternative);
 
     expect(state.acceptance, isNull);
-    expect(state.plannerMessage, contains('Chưa thể chốt trên server'));
+    expect(state.plannerMessage, contains('Chưa thể lưu lịch trình'));
     expect(state.errorMessage, 'Không thể lưu trên server.');
   });
 
@@ -64,6 +64,6 @@ void main() {
     await state.acceptAlternative(alternative);
 
     expect(state.acceptance, isNull);
-    expect(state.plannerMessage, contains('chưa tạo acceptance trên server'));
+    expect(state.plannerMessage, contains('chưa lưu vào tài khoản'));
   });
 }

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../../app_state.dart';
+import '../../../core/networking/api_client.dart';
+import '../../../shared/widgets/app_alerts.dart';
 import '../../../shared/widgets/app_header.dart';
 import '../../../shared/widgets/mvp3_components.dart';
 import '../../../shared/widgets/surface_card.dart';
@@ -16,6 +18,7 @@ class TripsScreen extends StatefulWidget {
     required this.onOpenMap,
     this.onOpenGroups,
     this.groupTripIds = const {},
+    this.groupApi,
     this.onOpenManualMap,
     this.detailRequest = 0,
     this.collectionRequest = 0,
@@ -24,6 +27,7 @@ class TripsScreen extends StatefulWidget {
   final VoidCallback onOpenMap;
   final VoidCallback? onOpenGroups;
   final Set<String> groupTripIds;
+  final ApiClient? groupApi;
   final VoidCallback? onOpenManualMap;
   final int detailRequest;
   final int collectionRequest;
@@ -94,7 +98,10 @@ class _TripsScreenState extends State<TripsScreen> {
   Future<void> _create() async {
     try {
       final created = await TripsScreen.createTrip(context, widget.state);
-      if (mounted && created != null) setState(() => _detail = true);
+      if (mounted && created != null) {
+        setState(() => _detail = true);
+        showAppSuccess(context, 'Đã tạo chuyến đi "${created.title}".');
+      }
     } catch (_) {
       _error();
     }
@@ -111,19 +118,20 @@ class _TripsScreenState extends State<TripsScreen> {
 
   void _error() {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          widget.state.errorMessage ?? 'Không thể mở chuyến đi. Hãy thử lại.',
-        ),
-      ),
+    showAppError(
+      context,
+      widget.state.errorMessage ?? 'Không thể mở chuyến đi. Hãy thử lại.',
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final state = widget.state;
+    if (state.activeTrip == null && _detail) {
+      _detail = false;
+    }
     if (_detail && state.activeTrip != null) {
+      final activeId = state.activeTrip!.id;
       return PopScope(
         canPop: false,
         onPopInvokedWithResult: (didPop, _) {
@@ -131,6 +139,9 @@ class _TripsScreenState extends State<TripsScreen> {
         },
         child: ItineraryScreen(
           state: state,
+          groupApi: widget.groupTripIds.contains(activeId)
+              ? widget.groupApi
+              : null,
           onOpenMap: widget.onOpenMap,
           onOpenManualMap: widget.onOpenManualMap,
           onBack: () => setState(() => _detail = false),
@@ -140,9 +151,6 @@ class _TripsScreenState extends State<TripsScreen> {
     final t = context.mvp3;
     final text = Theme.of(context).textTheme;
     final filteredTrips = _filteredTrips(state.trips);
-    final featured = filteredTrips.contains(state.activeTrip)
-        ? state.activeTrip
-        : (filteredTrips.isNotEmpty ? filteredTrips.first : state.activeTrip);
     final savedTrips = filteredTrips;
     return ColoredBox(
       color: t.paper,
@@ -242,13 +250,23 @@ class _TripsScreenState extends State<TripsScreen> {
                             for (var index = 0; index < savedTrips.length; index++) ...[
                               () {
                                 final trip = savedTrips[index];
-                                final isFeatured = trip.id == featured?.id;
-                                final stopCount = isFeatured
-                                    ? state.itinerary?.activities.length
-                                    : null;
+                                final isActiveTrip =
+                                    trip.id == state.activeTrip?.id;
+                                final savedCount = isActiveTrip
+                                    ? (state.savedPlanForSelectedDay?.plan
+                                              .activities
+                                              .length ??
+                                          0)
+                                    : 0;
+                                final manualCount = isActiveTrip
+                                    ? (state.itinerary?.activities.length ?? 0)
+                                    : 0;
+                                final stopCount = savedCount > 0
+                                    ? savedCount
+                                    : manualCount;
                                 final subtitleParts = [
                                   _formatDateRange(trip),
-                                  if (stopCount != null && stopCount > 0)
+                                  if (stopCount > 0)
                                     '$stopCount điểm'
                                   else
                                     '${trip.travelers} người',

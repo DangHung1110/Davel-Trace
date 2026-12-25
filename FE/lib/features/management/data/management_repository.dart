@@ -235,6 +235,7 @@ class HttpManagementRepository
     final activities = <Map<String, dynamic>>[];
     final warnings = <String>[];
     _dayByTripDate[id] = {};
+    _firstDayByTrip.remove(id);
     for (final rawDay in days) {
       final day = rawDay as Map<String, dynamic>;
       final dayId = day['id'] as String;
@@ -281,9 +282,15 @@ class HttpManagementRepository
     Map<String, dynamic> data,
   ) async {
     final date = data['start_at']?.toString().split('T').first;
-    final dayId = date == null
+    var dayId = date == null
         ? _firstDayByTrip[tripId]
         : _dayByTripDate[tripId]?[date];
+    if (dayId == null) {
+      await getTrip(tripId);
+      dayId = date == null
+          ? _firstDayByTrip[tripId]
+          : _dayByTripDate[tripId]?[date];
+    }
     if (dayId == null) throw StateError('Chuyến đi chưa có ngày hợp lệ.');
     await _api.post(
       '/v1/trips/$tripId/days/$dayId/activities',
@@ -317,6 +324,7 @@ class HttpManagementRepository
           'estimated_cost': data['estimated_cost_vnd'],
         if (data['notes'] != null) 'notes': data['notes'],
         if (data['category'] != null) 'kind': data['category'],
+        if (data.containsKey('poi_id')) 'poi_id': data['poi_id'],
         if (data['progress_state'] != null)
           'progress_state': data['progress_state'],
       },
@@ -332,11 +340,13 @@ class HttpManagementRepository
     int itineraryVersion,
   ) async {
     final tripId = _tripByActivity[activity.id];
+    if (tripId == null) {
+      throw StateError('Hãy tải lại chuyến đi trước khi xóa hoạt động.');
+    }
     await _api.delete(
       '/v1/activities/${activity.id}',
       query: {'expected_version': '${activity.version}'},
     );
-    if (tripId == null) throw StateError('Thiếu trip_id để làm mới hoạt động.');
     return (await getTrip(tripId)).$2;
   }
 
@@ -346,7 +356,11 @@ class HttpManagementRepository
     List<String> ids,
     int itineraryVersion,
   ) async {
-    final dayId = ids.isEmpty ? null : _dayByActivity[ids.first];
+    var dayId = ids.isEmpty ? null : _dayByActivity[ids.first];
+    if (dayId == null && ids.isNotEmpty) {
+      await getTrip(tripId);
+      dayId = _dayByActivity[ids.first];
+    }
     if (dayId == null) throw StateError('Chuyến đi chưa có ngày hợp lệ.');
     await _api.put(
       '/v1/trips/$tripId/days/$dayId/activities/order',

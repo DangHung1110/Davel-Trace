@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -157,6 +158,12 @@ class ApiClient {
         'Không thể kết nối. Kiểm tra mạng rồi thử lại.',
         correlationId: correlationId,
       );
+    } on TimeoutException {
+      throw ApiException(
+        'NETWORK_ERROR',
+        'Kết nối quá lâu. Vui lòng kiểm tra mạng và thử lại.',
+        correlationId: correlationId,
+      );
     }
 
     if (response.statusCode == 204) return null;
@@ -211,11 +218,15 @@ class ApiClient {
       }
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
+      final rawMessage =
+          nested?['message'] as String? ?? map?['message'] as String?;
       throw ApiException(
         code ?? 'HTTP_${response.statusCode}',
-        nested?['message'] as String? ??
-            map?['message'] as String? ??
-            'Yêu cầu không thành công.',
+        _friendlyErrorMessage(
+          rawMessage,
+          statusCode: response.statusCode,
+          code: code,
+        ),
         statusCode: response.statusCode,
         correlationId:
             _header(response.headers, 'X-Correlation-ID') ??
@@ -224,5 +235,61 @@ class ApiClient {
       );
     }
     return payload;
+  }
+
+  String _friendlyErrorMessage(
+    String? raw, {
+    required int statusCode,
+    String? code,
+  }) {
+    final text = raw?.trim() ?? '';
+    final lower = text.toLowerCase();
+    if (text.isEmpty ||
+        lower == 'loi noi bo' ||
+        lower == 'internal server error' ||
+        statusCode >= 500 &&
+            (lower.contains('traceback') ||
+                lower.contains('exception') ||
+                lower.contains('database') ||
+                lower.contains('cơ sở dữ liệu'))) {
+      return 'Hệ thống đang bận. Vui lòng thử lại sau ít phút.';
+    }
+    if (lower.startsWith('du lieu khong hop le') ||
+        lower.startsWith('thông tin nhập chưa hợp lệ:') ||
+        lower == 'yeu cau khong hop le' ||
+        lower.contains('idempotency-key') ||
+        lower.contains('khóa thao tác') ||
+        lower.contains('remaining_from') ||
+        lower.contains('day_end must follow') ||
+        lower.contains('text must contain')) {
+      return 'Thông tin chưa hợp lệ. Vui lòng kiểm tra lại và thử lại.';
+    }
+    if (lower == 'not found' || lower == 'place not found.') {
+      return 'Không tìm thấy dữ liệu bạn yêu cầu.';
+    }
+    if (lower == 'method not allowed') {
+      return 'Thao tác này hiện không khả dụng.';
+    }
+    if (lower.contains('catalog is temporarily unavailable') ||
+        lower.contains('catalog version not found')) {
+      return 'Danh mục địa điểm tạm thời chưa sẵn sàng. Vui lòng thử lại sau.';
+    }
+    if (lower.contains('a route requires')) {
+      return 'Cần ít nhất hai địa điểm khác nhau để xem tuyến đường.';
+    }
+    if (lower.contains('api key') ||
+        lower.contains('cấu hình backend') ||
+        lower.contains('token của nhà cung cấp')) {
+      return 'Trợ lý AI tạm thời chưa sẵn sàng. Bạn vẫn có thể lập lịch bằng thông tin chuyến đi.';
+    }
+    if (lower.contains('cổng khả thi')) {
+      return 'Phương án này không còn phù hợp với lịch hiện tại. Vui lòng tạo lại phương án mới.';
+    }
+    if (code == 'RATE_LIMITED' || statusCode == 429) {
+      return text.isNotEmpty
+          ? text
+          : 'Bạn thao tác quá nhanh. Vui lòng chờ một lát rồi thử lại.';
+    }
+    return text;
   }
 }

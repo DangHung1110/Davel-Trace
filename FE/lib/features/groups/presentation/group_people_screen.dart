@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter/services.dart';
 
+import '../../../shared/widgets/app_alerts.dart';
 import '../../../shared/widgets/surface_card.dart';
 import '../../../theme/app_theme.dart';
 import '../data/group_repository.dart';
@@ -51,10 +52,7 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
     try {
       await action();
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(groupError(error))));
-      }
+      if (mounted) showAppError(context, groupError(error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -94,9 +92,7 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
               await Clipboard.setData(ClipboardData(text: code));
               if (context.mounted) {
                 Navigator.pop(context);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Đã sao chép mã mời.')),
-                );
+                showAppSuccess(context, 'Đã sao chép mã mời.');
               }
             },
             child: const Text('Sao chép mã'),
@@ -121,7 +117,7 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               const Text(
-                'Dành cho người đi cùng không dùng app. Bạn có thể nhập góp ý và ghi khoản chia cho họ.',
+                'Dành cho người đi cùng chưa dùng ứng dụng. Bạn có thể nhập góp ý và ghi khoản chia cho họ.',
               ),
               const SizedBox(height: 12),
               TextFormField(
@@ -167,6 +163,7 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
         'display_name': selected,
       }),
     );
+    if (mounted) showAppSuccess(context, 'Đã thêm "$selected" vào nhóm.');
   });
 
   Future<void> _remove(Json member) async {
@@ -189,6 +186,12 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
         Navigator.pop(context, true);
       } else {
         await _refresh();
+        if (mounted) {
+          showAppSuccess(
+            context,
+            'Đã ngừng quyền tham gia của ${textField(member, 'display_name')}.',
+          );
+        }
       }
     });
   }
@@ -204,7 +207,10 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
     if (!confirmed || !mounted) return;
     await _run(() async {
       await group.repository.delete(group.tripId, '/invites/${invite['id']}');
-      if (mounted) await _refresh();
+      if (mounted) {
+        await _refresh();
+        if (mounted) showAppSuccess(context, 'Đã thu hồi mã mời.');
+      }
     });
   }
 
@@ -250,7 +256,7 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Người đi thực tế được tính theo thông tin chuyến đi, kể cả người chưa tham gia app.',
+                      'Người đi thực tế được tính theo thông tin chuyến đi, kể cả người chưa dùng ứng dụng.',
                       style: TextStyle(
                         color: context.mvp3.muted,
                         fontSize: 13,
@@ -326,10 +332,10 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
                       if (_inviteFailure case String failure)
                         GroupProblem(message: failure, onRetry: _refresh)
                       else if (active.isEmpty)
-                        const SurfaceCard(
-                          color: AppColors.surfaceLow,
-                          padding: EdgeInsets.all(14),
-                          child: Text('Chưa có mã đang chờ sử dụng.'),
+                        SurfaceCard(
+                          color: context.mvp3.ground,
+                          padding: const EdgeInsets.all(14),
+                          child: const Text('Chưa có mã đang chờ sử dụng.'),
                         )
                       else
                         GroupedSettingsCard(
@@ -337,8 +343,8 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
                             for (final invite in active)
                               GroupedActionRow(
                                 icon: Icons.key_rounded,
-                                iconBackground: AppColors.sand,
-                                iconColor: AppColors.primary,
+                                iconBackground: context.mvp3.soft,
+                                iconColor: context.mvp3.accent,
                                 title:
                                     'Hết hạn ${groupDate(textField(invite, 'expires_at'))}',
                                 subtitle: 'Gửi mã mới nếu người nhận không còn giữ mã.',
@@ -357,16 +363,17 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
                           ],
                         ),
                     ] else if (me != null &&
-                        group.canEdit &&
                         group.detail?['sample'] != true) ...[
                       const SizedBox(height: 20),
                       SizedBox(
                         width: double.infinity,
                         child: OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.error,
-                            side: const BorderSide(color: Color(0xFFFECDD3)),
-                            backgroundColor: AppColors.surface,
+                            foregroundColor: context.mvp3.error,
+                            side: BorderSide(
+                              color: context.mvp3.error.withValues(alpha: 0.35),
+                            ),
+                            backgroundColor: context.mvp3.paper,
                           ),
                           onPressed: _busy ? null : () => _remove(me),
                           icon: const Icon(Icons.exit_to_app_rounded, size: 19),
@@ -392,7 +399,7 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
                     OutlinedButton(
                       key: const Key('add-group-guest'),
                       onPressed: _busy ? null : _guest,
-                      child: const Text('Thêm người không dùng app'),
+                      child: const Text('Thêm người chưa dùng ứng dụng'),
                     ),
                   ],
                 ),

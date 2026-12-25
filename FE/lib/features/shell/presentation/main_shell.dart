@@ -6,15 +6,14 @@ import 'package:pointer_interceptor/pointer_interceptor.dart';
 
 import '../../../app_state.dart';
 import '../../../core/networking/api_client.dart';
+import '../../../shared/widgets/app_alerts.dart';
 import '../../../shared/widgets/mvp3_components.dart';
 import '../../../theme/app_theme.dart';
 import '../../auth/auth.dart';
 import '../../expenses/expenses.dart';
 import '../../groups/groups.dart';
-import '../../groups/data/sample_group.dart';
-import '../../management/data/demo_management_repository.dart';
 import '../../itinerary/itinerary.dart';
-import '../../management/domain/models.dart';
+import '../../management/management.dart';
 import '../../map/map.dart';
 
 class MainShell extends StatefulWidget {
@@ -43,6 +42,7 @@ class _MainShellState extends State<MainShell> {
   late final Set<int> _visited = {0, widget.initialTab};
   bool _showManualRoute = false;
   Set<String> _groupTripIds = const {};
+  String? _requestedRouteKey;
 
   @override
   void initState() {
@@ -95,12 +95,11 @@ class _MainShellState extends State<MainShell> {
     setState(() {
       _selectedIndex = index;
       _visited.add(index);
-      if (index == 1) _showManualRoute = manualRoute;
+      if (index == 1) {
+        _showManualRoute = manualRoute;
+        _requestedRouteKey = null;
+      }
     });
-    if (index == 1 &&
-        (manualRoute || widget.state.savedPlanForSelectedDay == null)) {
-      widget.state.loadRoutePreview();
-    }
   }
 
   void _openItineraryFromMap() {
@@ -111,13 +110,28 @@ class _MainShellState extends State<MainShell> {
   Future<void> _openQuickPlanning() async {
     final state = widget.state;
     if (state.activeTrip == null) {
-      final created = await TripsScreen.createTrip(context, state);
-      if (!mounted || created == null) return;
+      try {
+        final created = await TripsScreen.createTrip(context, state);
+        if (!mounted || created == null) return;
+      } catch (_) {
+        if (mounted) {
+          showAppError(
+            context,
+            state.errorMessage ?? 'Không thể tạo chuyến đi. Hãy thử lại.',
+          );
+        }
+        return;
+      }
     }
     if (!mounted) return;
+    final tripId = state.activeTrip?.id;
+    final isGroupTrip = tripId != null && _groupTripIds.contains(tripId);
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (_) => PlanningScreen(state: state, groupApi: widget.api),
+        builder: (_) => PlanningScreen(
+          state: state,
+          groupApi: isGroupTrip ? widget.api : null,
+        ),
       ),
     );
   }
@@ -174,44 +188,72 @@ class _MainShellState extends State<MainShell> {
             openExpensesOnSelection: expenses,
             createTrip: () => TripsScreen.createTrip(context, state),
             editTrip: (id) async {
-              final (trip, _, _) = await state.repository.getTrip(id);
-              if (!routeContext.mounted) return;
-              await state.selectTrip(trip);
-              if (!routeContext.mounted || state.activeTrip?.id != id) return;
-              await ItineraryScreen(
-                state: state,
-                onOpenMap: () => _select(1),
-              ).openTripEditor(routeContext, trip: state.activeTrip!);
+              try {
+                final (trip, _, _) = await state.repository.getTrip(id);
+                if (!routeContext.mounted) return;
+                await state.selectTrip(trip);
+                if (!routeContext.mounted || state.activeTrip?.id != id) return;
+                await ItineraryScreen(
+                  state: state,
+                  groupApi: api,
+                  onOpenMap: () => _select(1),
+                ).openTripEditor(routeContext, trip: state.activeTrip!);
+              } catch (_) {
+                if (routeContext.mounted) {
+                  showAppError(
+                    routeContext,
+                    state.errorMessage ?? 'Không thể mở thông tin chuyến đi.',
+                  );
+                }
+              }
             },
             openPlanning: (id) async {
-              final trip =
-                  state.trips.where((trip) => trip.id == id).firstOrNull ??
-                  (await state.repository.getTrip(id)).$1;
-              if (!routeContext.mounted) return;
-              await state.selectTrip(trip);
-              if (!routeContext.mounted || state.activeTrip?.id != id) return;
-              await Navigator.of(routeContext).push<void>(
-                MaterialPageRoute(
-                  builder: (_) => PlanningScreen(state: state, groupApi: api),
-                ),
-              );
+              try {
+                final trip =
+                    state.trips.where((trip) => trip.id == id).firstOrNull ??
+                    (await state.repository.getTrip(id)).$1;
+                if (!routeContext.mounted) return;
+                await state.selectTrip(trip);
+                if (!routeContext.mounted || state.activeTrip?.id != id) return;
+                await Navigator.of(routeContext).push<void>(
+                  MaterialPageRoute(
+                    builder: (_) => PlanningScreen(state: state, groupApi: api),
+                  ),
+                );
+              } catch (_) {
+                if (routeContext.mounted) {
+                  showAppError(
+                    routeContext,
+                    state.errorMessage ?? 'Không thể mở lập lịch cho nhóm.',
+                  );
+                }
+              }
             },
             openReplan: (id) async {
-              final trip =
-                  state.trips.where((trip) => trip.id == id).firstOrNull ??
-                  (await state.repository.getTrip(id)).$1;
-              if (!routeContext.mounted) return;
-              await state.selectTrip(trip);
-              if (!routeContext.mounted || state.activeTrip?.id != id) return;
-              await Navigator.of(routeContext).push<void>(
-                MaterialPageRoute(
-                  builder: (_) => GroupReplanScreen(
-                    state: state,
-                    api: api,
-                    trip: state.activeTrip!,
+              try {
+                final trip =
+                    state.trips.where((trip) => trip.id == id).firstOrNull ??
+                    (await state.repository.getTrip(id)).$1;
+                if (!routeContext.mounted) return;
+                await state.selectTrip(trip);
+                if (!routeContext.mounted || state.activeTrip?.id != id) return;
+                await Navigator.of(routeContext).push<void>(
+                  MaterialPageRoute(
+                    builder: (_) => GroupReplanScreen(
+                      state: state,
+                      api: api,
+                      trip: state.activeTrip!,
+                    ),
                   ),
-                ),
-              );
+                );
+              } catch (_) {
+                if (routeContext.mounted) {
+                  showAppError(
+                    routeContext,
+                    state.errorMessage ?? 'Không thể mở lập lại lịch nhóm.',
+                  );
+                }
+              }
             },
           ),
         ),
@@ -245,6 +287,24 @@ class _MainShellState extends State<MainShell> {
         )
         .where((stop) => stop.hasLocation)
         .toList();
+    if (_selectedIndex == 1 &&
+        (_showManualRoute || savedPlan == null) &&
+        state.routePreview == null &&
+        state.activeTrip != null &&
+        state.activitiesForSelectedDay.any((a) => a.poiId != null)) {
+      final routeKey =
+          '${state.activeTrip!.id}:${state.selectedTripDate}:${state.itinerary?.version}:${state.activitiesForSelectedDay.map((a) => a.id).join(',')}';
+      if (_requestedRouteKey != routeKey) {
+        _requestedRouteKey = routeKey;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && state.routePreview == null) {
+            unawaited(state.loadRoutePreview());
+          }
+        });
+      }
+    } else if (state.routePreview != null) {
+      _requestedRouteKey = null;
+    }
 
     final pages = IndexedStack(
       index: _selectedIndex,
@@ -257,6 +317,7 @@ class _MainShellState extends State<MainShell> {
               ? null
               : _openGroups,
           groupTripIds: _groupTripIds,
+          groupApi: widget.api,
           onOpenMap: () => _select(1),
           onOpenManualMap: () => _select(1, manualRoute: true),
           detailRequest: _tripDetailRequest,
@@ -315,6 +376,7 @@ class _MainShellState extends State<MainShell> {
           _StaleDataBanner(
             message: state.errorMessage!,
             onRetry: state.refresh,
+            onDismiss: state.clearError,
           ),
       ],
     );
@@ -741,17 +803,31 @@ class _DesktopContextPane extends StatelessWidget {
       return '${s.day} thg ${s.month}, ${s.year} · ${trip.travelers} người';
     }
     final nights = (days - 1).clamp(0, 364);
-    return '${s.day} – ${e.day} thg ${e.month}, ${e.year} · $days ngày $nights đêm';
+    final span = s.year == e.year && s.month == e.month
+        ? '${s.day} – ${e.day} thg ${e.month}, ${e.year}'
+        : s.year == e.year
+        ? '${s.day} thg ${s.month} – ${e.day} thg ${e.month}, ${e.year}'
+        : '${s.day}/${s.month}/${s.year} – ${e.day}/${e.month}/${e.year}';
+    return '$span · $days ngày $nights đêm';
   }
 
   String _hhmm(DateTime dt) =>
       '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
 
+  String _transportLabel(String value) => switch (value) {
+    'car' => 'Ô tô',
+    'walk' => 'Đi bộ',
+    'mixed' => 'Linh hoạt',
+    _ => 'Xe máy',
+  };
+
   @override
   Widget build(BuildContext context) {
     final t = context.mvp3;
     final trip = state.activeTrip;
+    final savedPlan = state.savedPlanForSelectedDay;
     final activities = state.activitiesForSelectedDay;
+    final plannedStops = savedPlan?.plan.activities ?? const [];
 
     return ColoredBox(
       color: t.paper,
@@ -774,8 +850,10 @@ class _DesktopContextPane extends StatelessWidget {
             ),
             Mvp3ListRow(
               icon: Icons.calendar_today_outlined,
-              title:
-                  '${trip.startDate.day} – ${trip.endDate.day} tháng ${trip.endDate.month}',
+              title: trip.startDate.month == trip.endDate.month &&
+                      trip.startDate.year == trip.endDate.year
+                  ? '${trip.startDate.day} – ${trip.endDate.day} tháng ${trip.endDate.month}'
+                  : '${trip.startDate.day}/${trip.startDate.month} – ${trip.endDate.day}/${trip.endDate.month}',
               subtitle:
                   '${(trip.endDate.difference(trip.startDate).inDays + 1).clamp(1, 365)} ngày · ${trip.dayStart.substring(0, 5)} – ${trip.dayEnd.substring(0, 5)}',
               toneIndex: 0,
@@ -783,7 +861,7 @@ class _DesktopContextPane extends StatelessWidget {
             Mvp3ListRow(
               icon: Icons.groups_outlined,
               title: '${trip.travelers} người lớn',
-              subtitle: 'Phương tiện: ${trip.transport}',
+              subtitle: 'Phương tiện: ${_transportLabel(trip.transport)}',
               toneIndex: 2,
             ),
             Mvp3ListRow(
@@ -800,16 +878,41 @@ class _DesktopContextPane extends StatelessWidget {
               title: selectedIndex == 1
                   ? 'Lịch trình hôm nay'
                   : 'Điểm dừng trong ngày',
-              trailingText: '${activities.length} điểm dừng',
+              trailingText:
+                  '${plannedStops.isNotEmpty ? plannedStops.length : activities.length} điểm dừng',
             ),
-            if (activities.isEmpty)
+            if (plannedStops.isEmpty && activities.isEmpty)
               Mvp3StateNotice(
                 icon: Icons.explore_outlined,
                 message: 'Chưa có điểm dừng cho ngày này',
-                detail: 'Tạo lịch trình AI hoặc thêm điểm dừng để xem tuyến đường trên bản đồ.',
+                detail:
+                    'Tạo lịch trình AI hoặc thêm điểm dừng để xem tuyến đường trên bản đồ.',
                 actionLabel: 'Lập lịch AI',
                 onAction: onOpenPlanning,
               )
+            else if (plannedStops.isNotEmpty)
+              for (var i = 0; i < plannedStops.length; i++)
+                Mvp3StopRow(
+                  index: i + 1,
+                  timeText: plannedStops[i]['start']?.toString() ?? '',
+                  title:
+                      plannedStops[i]['name']?.toString() ??
+                      state.mapPlaces[plannedStops[i]['poi_id']?.toString()]
+                          ?.name ??
+                      'Điểm dừng ${i + 1}',
+                  subtitle: [
+                    poiTypeLabel(
+                      plannedStops[i]['category']?.toString() ??
+                          plannedStops[i]['type']?.toString() ??
+                          '',
+                    ),
+                    if (plannedStops[i]['duration_min'] != null)
+                      '${plannedStops[i]['duration_min']} phút',
+                  ].where((s) => s.isNotEmpty).join(' · '),
+                  active: i == 0,
+                  showConnector: i < plannedStops.length - 1,
+                  onTap: onOpenMap,
+                )
             else
               for (var i = 0; i < activities.length; i++)
                 Mvp3StopRow(
@@ -817,9 +920,7 @@ class _DesktopContextPane extends StatelessWidget {
                   timeText: _hhmm(activities[i].startAt),
                   title: activities[i].title,
                   subtitle: [
-                    selectedIndex == 1
-                        ? activities[i].category
-                        : poiTypeLabel(activities[i].category),
+                    poiTypeLabel(activities[i].category),
                     if (activities[i].endAt
                             .difference(activities[i].startAt)
                             .inMinutes >
@@ -1171,7 +1272,23 @@ class OfflineSyncBanner extends StatelessWidget {
                           ),
                         );
                         if (discard == true && context.mounted) {
-                          await state.discardOfflineConflicts();
+                          try {
+                            await state.discardOfflineConflicts();
+                            if (context.mounted) {
+                              showAppSuccess(
+                                context,
+                                'Đã khôi phục bản lưu mới nhất.',
+                              );
+                            }
+                          } catch (_) {
+                            if (context.mounted) {
+                              showAppError(
+                                context,
+                                state.errorMessage ??
+                                    'Chưa thể khôi phục dữ liệu. Hãy thử lại.',
+                              );
+                            }
+                          }
                         }
                       },
                 child: const Text('Xem lựa chọn'),
@@ -1181,7 +1298,43 @@ class OfflineSyncBanner extends StatelessWidget {
                 key: const Key('sync-offline-changes-button'),
                 onPressed: state.isMutating
                     ? null
-                    : () => unawaited(state.synchronizeOfflineChanges()),
+                    : () async {
+                        try {
+                          await state.synchronizeOfflineChanges();
+                          if (context.mounted) {
+                            final after = state.syncStatus;
+                            if (state.errorMessage != null) {
+                              showAppError(context, state.errorMessage!);
+                            } else if (after != null &&
+                                (after.conflictCount > 0 ||
+                                    after.failedCount > 0)) {
+                              showAppAlert(
+                                context,
+                                'Có thay đổi cần bạn xem lại trước khi đồng bộ.',
+                                kind: AppAlertKind.warning,
+                              );
+                            } else if (after != null && after.pendingCount > 0) {
+                              showAppError(
+                                context,
+                                'Chưa thể đồng bộ lúc này. Kiểm tra mạng rồi thử lại.',
+                              );
+                            } else {
+                              showAppSuccess(
+                                context,
+                                'Đã đồng bộ thay đổi của bạn.',
+                              );
+                            }
+                          }
+                        } catch (_) {
+                          if (context.mounted) {
+                            showAppError(
+                              context,
+                              state.errorMessage ??
+                                  'Chưa thể đồng bộ lúc này. Hãy thử lại.',
+                            );
+                          }
+                        }
+                      },
                 child: const Text('Đồng bộ'),
               ),
           ],
@@ -1192,46 +1345,28 @@ class OfflineSyncBanner extends StatelessWidget {
 }
 
 class _StaleDataBanner extends StatelessWidget {
-  const _StaleDataBanner({required this.message, required this.onRetry});
+  const _StaleDataBanner({
+    required this.message,
+    required this.onRetry,
+    required this.onDismiss,
+  });
 
   final String message;
   final VoidCallback onRetry;
+  final VoidCallback onDismiss;
 
   @override
   Widget build(BuildContext context) {
-    final t = context.mvp3;
-    return Material(
+    return Padding(
       key: const Key('stale-data-error-banner'),
-      color: t.toneAt(3).background,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
-        child: Row(
-          children: [
-            Icon(
-              Icons.cloud_off_outlined,
-              color: t.toneAt(3).foreground,
-              size: 18,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                '$message Dữ liệu gần nhất vẫn được giữ.',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: t.ink,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            TextButton(
-              key: const Key('retry-stale-data-button'),
-              onPressed: onRetry,
-              child: const Text('Thử lại'),
-            ),
-          ],
-        ),
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+      child: AppInlineAlert(
+        message: message,
+        kind: AppAlertKind.warning,
+        actionLabel: 'Thử lại',
+        actionKey: const Key('retry-stale-data-button'),
+        onAction: onRetry,
+        onDismiss: onDismiss,
       ),
     );
   }

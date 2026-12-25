@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../app_state.dart';
 import 'travel_welcome.dart';
+import '../../../shared/widgets/app_alerts.dart';
 import '../../../shared/widgets/app_header.dart';
 import '../../../shared/widgets/surface_card.dart';
 import '../../../theme/app_theme.dart';
@@ -35,10 +36,58 @@ class ProfileScreen extends StatelessWidget {
     try {
       if (profile == null) {
         await state.createProfile(data);
+        if (context.mounted) {
+          showAppSuccess(context, 'Đã tạo hồ sơ du lịch.');
+        }
       } else {
         await state.updateActiveProfile(data);
+        if (context.mounted) {
+          showAppSuccess(context, 'Đã lưu sở thích du lịch.');
+        }
       }
       onReady?.call();
+    } catch (_) {
+      if (context.mounted) _showError(context, state.errorMessage);
+    }
+  }
+
+  Future<void> _resetPreferences(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(
+          state.isDemoManagement
+              ? 'Đặt lại lịch mẫu?'
+              : 'Đặt lại sở thích mặc định?',
+        ),
+        content: Text(
+          state.isDemoManagement
+              ? 'Các phương án gợi ý mẫu sẽ được đưa về trạng thái ban đầu.'
+              : 'Các sở thích ăn uống, hoạt động và nhịp đi hiện tại sẽ quay về mặc định.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Đặt lại'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    try {
+      if (state.isDemoManagement) {
+        state.resetDemoPlanning();
+        if (context.mounted) showAppSuccess(context, 'Đã đặt lại lịch mẫu.');
+      } else {
+        await state.resetActiveProfile();
+        if (context.mounted) {
+          showAppSuccess(context, 'Đã đặt lại sở thích về mặc định.');
+        }
+      }
     } catch (_) {
       if (context.mounted) _showError(context, state.errorMessage);
     }
@@ -71,6 +120,7 @@ class ProfileScreen extends StatelessWidget {
     if (confirmed != true || !context.mounted) return;
     try {
       await state.deleteActiveProfile();
+      if (context.mounted) showAppSuccess(context, 'Đã xóa hồ sơ.');
     } catch (_) {
       if (context.mounted) _showError(context, state.errorMessage);
     }
@@ -78,10 +128,12 @@ class ProfileScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.mvp3;
     final profile = state.activeProfile;
     if (profile == null) {
       return ProfileOnboarding(
         busy: state.isMutating,
+        errorMessage: state.errorMessage,
         onSubmit: (data) async {
           await state.createProfile(data);
           onReady?.call();
@@ -89,7 +141,7 @@ class ProfileScreen extends StatelessWidget {
       );
     }
     return ColoredBox(
-      color: AppColors.canvas,
+      color: t.ground,
       child: Column(
         children: [
           if (showHeader)
@@ -114,6 +166,7 @@ class ProfileScreen extends StatelessWidget {
                   state.isDemoManagement
                       ? 'Sở thích trong chuyến đi mẫu.'
                       : 'Sở thích này dùng cho các chuyến đi mới.',
+                  style: TextStyle(color: t.muted),
                 ),
                 const SizedBox(height: 18),
                 if (state.profiles.length > 1) ...[
@@ -135,13 +188,19 @@ class ProfileScreen extends StatelessWidget {
                         .toList(),
                     onChanged: state.isMutating
                         ? null
-                        : (id) {
+                        : (id) async {
                             if (id == null) return;
-                            state.selectProfile(
-                              state.profiles.firstWhere(
-                                (item) => item.id == id,
-                              ),
-                            );
+                            try {
+                              await state.selectProfile(
+                                state.profiles.firstWhere(
+                                  (item) => item.id == id,
+                                ),
+                              );
+                            } catch (_) {
+                              if (context.mounted) {
+                                _showError(context, state.errorMessage);
+                              }
+                            }
                           },
                   ),
                   const SizedBox(height: 14),
@@ -168,14 +227,14 @@ class ProfileScreen extends StatelessWidget {
                           StatusPill(
                             icon: Icons.people_outline_rounded,
                             label: _party(profile.partyType),
-                            background: AppColors.sand,
-                            foreground: AppColors.primaryDark,
+                            background: t.soft,
+                            foreground: t.accent,
                           ),
                           StatusPill(
                             icon: Icons.explore_outlined,
                             label: _purpose(profile.tripPurpose),
-                            background: AppColors.tertiarySoft,
-                            foreground: AppColors.tertiary,
+                            background: t.toneAt(1).background,
+                            foreground: t.toneAt(1).foreground,
                           ),
                         ],
                       ),
@@ -203,6 +262,18 @@ class ProfileScreen extends StatelessWidget {
                         value:
                             _spendingLabels[profile.spendingLevel.clamp(1, 3) -
                                 1],
+                      ),
+                      _ProfileRow(
+                        label: 'Hoạt động',
+                        value: profile.preferredActivities.isEmpty
+                            ? 'Chưa đặt'
+                            : profile.preferredActivities.join(', '),
+                      ),
+                      _ProfileRow(
+                        label: 'Phương tiện',
+                        value: profile.usualTransport.isEmpty
+                            ? 'Chưa đặt'
+                            : profile.usualTransport.join(', '),
                       ),
                       _ProfileRow(
                         label: 'Ẩm thực',
@@ -245,23 +316,11 @@ class ProfileScreen extends StatelessWidget {
                   key: const Key('offline-reset-action'),
                   onPressed: state.isMutating
                       ? null
-                      : () async {
-                          try {
-                            if (state.isDemoManagement) {
-                              state.resetDemoPlanning();
-                            } else {
-                              await state.resetActiveProfile();
-                            }
-                          } catch (_) {
-                            if (context.mounted) {
-                              _showError(context, state.errorMessage);
-                            }
-                          }
-                        },
+                      : () => _resetPreferences(context),
                   icon: const Icon(Icons.restart_alt_rounded),
                   label: Text(
                     state.isDemoManagement
-                        ? 'Dùng lại dữ liệu demo'
+                        ? 'Đặt lại lịch mẫu'
                         : 'Đặt lại sở thích mặc định',
                   ),
                 ),
@@ -269,13 +328,13 @@ class ProfileScreen extends StatelessWidget {
                 if (state.isDemoManagement)
                   TextButton.icon(
                     onPressed: state.isMutating ? null : () => _delete(context),
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.delete_outline,
-                      color: AppColors.error,
+                      color: t.error,
                     ),
-                    label: const Text(
+                    label: Text(
                       'Xóa hồ sơ',
-                      style: TextStyle(color: AppColors.error),
+                      style: TextStyle(color: t.error),
                     ),
                   ),
               ],
@@ -292,9 +351,11 @@ class ProfileOnboarding extends StatefulWidget {
     super.key,
     required this.onSubmit,
     required this.busy,
+    this.errorMessage,
   });
   final Future<void> Function(Map<String, dynamic>) onSubmit;
   final bool busy;
+  final String? errorMessage;
 
   @override
   State<ProfileOnboarding> createState() => _ProfileOnboardingState();
@@ -302,41 +363,57 @@ class ProfileOnboarding extends StatefulWidget {
 
 class _ProfileOnboardingState extends State<ProfileOnboarding> {
   final _editor = GlobalKey<ProfileEditorState>();
+  String? _submitError;
 
   @override
-  Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.all(16),
-    children: [
-      Text(
-        'Tạo hồ sơ du lịch',
-        style: Theme.of(context).textTheme.headlineMedium,
-      ),
-      const SizedBox(height: 8),
-      const Text(
-        'Cho Davel Trace biết nên gọi bạn là gì. Bạn có thể thêm sở thích bất cứ lúc nào.',
-      ),
-      const SizedBox(height: 24),
-      ProfileEditor(key: _editor, inline: true),
-      const SizedBox(height: 16),
-      FilledButton(
-        key: const Key('create-first-profile-button'),
-        onPressed: widget.busy
-            ? null
-            : () async {
-                final data = _editor.currentState?.submit();
-                if (data == null) return;
-                try {
-                  await widget.onSubmit(data);
-                } catch (_) {
-                  if (context.mounted) {
-                    _showError(context, 'Không thể lưu sở thích. Hãy thử lại.');
+  Widget build(BuildContext context) {
+    final err = _submitError ?? widget.errorMessage;
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Text(
+          'Tạo hồ sơ du lịch',
+          style: Theme.of(context).textTheme.headlineMedium,
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'Cho Davel Trace biết nên gọi bạn là gì. Bạn có thể thêm sở thích bất cứ lúc nào.',
+        ),
+        const SizedBox(height: 24),
+        ProfileEditor(key: _editor, inline: true),
+        if (err != null) ...[
+          const SizedBox(height: 12),
+          AppInlineAlert(
+            message: err,
+            onDismiss: () => setState(() => _submitError = null),
+          ),
+        ],
+        const SizedBox(height: 16),
+        FilledButton(
+          key: const Key('create-first-profile-button'),
+          onPressed: widget.busy
+              ? null
+              : () async {
+                  final data = _editor.currentState?.submit();
+                  if (data == null) return;
+                  setState(() => _submitError = null);
+                  try {
+                    await widget.onSubmit(data);
+                  } catch (_) {
+                    if (mounted) {
+                      final message =
+                          widget.errorMessage ??
+                          'Không thể lưu hồ sơ lúc này. Hãy thử lại.';
+                      setState(() => _submitError = message);
+                      if (context.mounted) showAppError(context, message);
+                    }
                   }
-                }
-              },
-        child: Text(widget.busy ? 'Đang lưu…' : 'Lưu hồ sơ'),
-      ),
-    ],
-  );
+                },
+          child: Text(widget.busy ? 'Đang lưu…' : 'Lưu hồ sơ'),
+        ),
+      ],
+    );
+  }
 }
 
 class ProfileEditor extends StatefulWidget {
@@ -555,8 +632,12 @@ class ProfileEditorState extends State<ProfileEditor> {
             TextFormField(
               key: const Key('profile-name-field'),
               controller: _name,
+              maxLength: 120,
               style: TextStyle(color: t.ink, fontSize: 14.5),
-              decoration: _fieldDecoration(t, hintText: 'Ví dụ: Minh An'),
+              decoration: _fieldDecoration(
+                t,
+                hintText: 'Ví dụ: Minh An',
+              ).copyWith(counterText: ''),
               validator: (value) => value == null || value.trim().isEmpty
                   ? 'Nhập tên hiển thị'
                   : null,
@@ -833,28 +914,31 @@ class _ProfileRow extends StatelessWidget {
   final String value;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 7),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 90,
-          child: Text(
-            label,
-            style: const TextStyle(color: AppColors.muted, fontSize: 12),
+  Widget build(BuildContext context) {
+    final t = context.mvp3;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 90,
+            child: Text(
+              label,
+              style: TextStyle(color: t.muted, fontSize: 12),
+            ),
           ),
-        ),
-        Expanded(
-          child: Text(
-            value,
-            textAlign: TextAlign.right,
-            style: const TextStyle(fontWeight: FontWeight.w700),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: TextStyle(color: t.ink, fontWeight: FontWeight.w700),
+            ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }
 
 String _party(String value) => switch (value) {
@@ -878,7 +962,5 @@ List<String> _csv(String value) => value
     .toList();
 
 void _showError(BuildContext context, String? message) {
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(content: Text(message ?? 'Không thể hoàn tất thao tác.')),
-  );
+  showAppError(context, message ?? 'Không thể hoàn tất thao tác.');
 }

@@ -33,8 +33,12 @@ String _validationError(String message) {
 }
 
 String groupDate(String value) {
-  final date = DateTime.tryParse(value);
-  return date == null ? value : '${date.day}/${date.month}/${date.year}';
+  final parsed = DateTime.tryParse(value);
+  if (parsed == null) return value;
+  final date = value.contains('T')
+      ? parsed.toUtc().add(const Duration(hours: 7))
+      : parsed;
+  return '${date.day}/${date.month}/${date.year}';
 }
 
 String groupDateRange(Json item) {
@@ -229,55 +233,58 @@ class GroupProblem extends StatelessWidget {
   final VoidCallback onRetry;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    liveRegion: true,
-    child: Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.fromLTRB(14, 12, 12, 8),
-      decoration: BoxDecoration(
-        color: AppColors.errorSoft,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFFECDD3)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Padding(
-            padding: EdgeInsets.only(top: 2),
-            child: Icon(
-              Icons.error_outline_rounded,
-              color: AppColors.error,
-              size: 19,
+  Widget build(BuildContext context) {
+    final t = context.mvp3;
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.fromLTRB(14, 12, 12, 8),
+        decoration: BoxDecoration(
+          color: t.errorSoft,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: t.error.withValues(alpha: 0.28)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Icon(
+                Icons.error_outline_rounded,
+                color: t.error,
+                size: 19,
+              ),
             ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  message,
-                  style: const TextStyle(
-                    color: AppColors.ink,
-                    fontSize: 13.5,
-                    height: 1.4,
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    message,
+                    style: TextStyle(
+                      color: t.ink,
+                      fontSize: 13.5,
+                      height: 1.4,
+                    ),
                   ),
-                ),
-                TextButton(
-                  onPressed: onRetry,
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    minimumSize: const Size(44, 36),
+                  TextButton(
+                    onPressed: onRetry,
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      minimumSize: const Size(44, 36),
+                    ),
+                    child: const Text('Thử lại'),
                   ),
-                  child: const Text('Thử lại'),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class GroupStatus extends StatelessWidget {
@@ -372,14 +379,21 @@ class GroupPlacePicker extends StatefulWidget {
 class _GroupPlacePickerState extends State<GroupPlacePicker> {
   final _query = TextEditingController();
   late Future<List<PoiItem>>? _result = widget.showAll
-      ? widget.repository.places('')
+      ? _fetch('')
       : null;
+
+  Future<List<PoiItem>> _fetch(String query) async {
+    final items = await widget.repository.places(query);
+    if (widget.showAll) return items;
+    final verified = items.where((place) => place.verified).toList();
+    return verified.isNotEmpty ? verified : items;
+  }
 
   void _search() {
     final query = _query.text.trim();
-    if (query.isEmpty) return;
+    if (query.isEmpty && !widget.showAll) return;
     FocusScope.of(context).unfocus();
-    final result = widget.repository.places(query);
+    final result = _fetch(query);
     setState(() {
       _result = result;
     });

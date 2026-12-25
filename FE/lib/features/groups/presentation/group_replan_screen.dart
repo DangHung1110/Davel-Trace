@@ -4,6 +4,7 @@ import 'package:geolocator/geolocator.dart';
 import '../../../app_state.dart';
 import '../../../core/errors/api_exception.dart';
 import '../../../core/networking/api_client.dart';
+import '../../../shared/widgets/app_alerts.dart';
 import '../../management/domain/models.dart';
 import '../../map/map.dart';
 import '../data/group_repository.dart';
@@ -213,7 +214,7 @@ class _GroupReplanScreenState extends State<GroupReplanScreen> {
     final time =
         '${_time.hour.toString().padLeft(2, '0')}:${_time.minute.toString().padLeft(2, '0')}';
     try {
-      await widget.state.requestReplan(
+      final ok = await widget.state.requestReplan(
         sourceVersionId: source,
         completedActivityIds: [
           for (final item in _progress.entries)
@@ -227,16 +228,23 @@ class _GroupReplanScreenState extends State<GroupReplanScreen> {
         remainingFrom: '${isoDate(_day)}T$time:00+07:00',
         includeCurrentStop: place != null && _keepPlace,
       );
-      if (mounted && widget.state.errorMessage == null) {
+      if (!mounted) return;
+      if (ok && widget.state.errorMessage == null) {
+        showAppSuccess(context, widget.state.plannerMessage);
         Navigator.of(context).pop();
+      } else {
+        final msg =
+            widget.state.errorMessage ?? 'Chưa lập lại được lịch. Hãy thử lại.';
+        setState(() => _submitError = msg);
+        showAppError(context, msg);
       }
     } catch (error) {
       if (mounted) {
-        setState(
-          () => _submitError = error is ApiException
-              ? error.message
-              : 'Chưa lập lại được lịch. Hãy thử lại.',
-        );
+        final msg = error is ApiException
+            ? error.message
+            : 'Chưa lập lại được lịch. Hãy thử lại.';
+        setState(() => _submitError = msg);
+        showAppError(context, msg);
       }
     } finally {
       if (mounted) setState(() => _submitting = false);
@@ -339,7 +347,14 @@ class _GroupReplanScreenState extends State<GroupReplanScreen> {
                 ),
               ),
               if (_looking) const LinearProgressIndicator(),
-              if (_placeMessage != null) Text(_placeMessage!),
+              if (_placeMessage != null) ...[
+                const SizedBox(height: 8),
+                AppInlineAlert(
+                  message: _placeMessage!,
+                  kind: AppAlertKind.warning,
+                  onDismiss: () => setState(() => _placeMessage = null),
+                ),
+              ],
               if (_place == null)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
@@ -446,11 +461,12 @@ class _GroupReplanScreenState extends State<GroupReplanScreen> {
               if (_submitError ?? widget.state.errorMessage case final error?)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Text(
-                    error,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
+                  child: AppInlineAlert(
+                    message: error,
+                    onDismiss: () {
+                      widget.state.clearError();
+                      setState(() => _submitError = null);
+                    },
                   ),
                 ),
               const SizedBox(height: 12),

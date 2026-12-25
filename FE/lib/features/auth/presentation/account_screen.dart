@@ -5,9 +5,8 @@ import '../../../shared/widgets/app_header.dart';
 import '../../../shared/widgets/mvp3_components.dart';
 import '../../../shared/widgets/surface_card.dart';
 import '../../../theme/app_theme.dart';
+import '../../management/management.dart';
 import '../../profile/profile.dart';
-import '../../profile/presentation/travel_welcome.dart';
-import '../../management/data/demo_management_repository.dart';
 import '../application/auth_controller.dart';
 import 'security_screen.dart';
 
@@ -18,6 +17,15 @@ class AccountScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final ctrl = controller;
+    if (ctrl == null) return _buildBody(context);
+    return AnimatedBuilder(
+      animation: ctrl,
+      builder: (context, _) => _buildBody(context),
+    );
+  }
+
+  Widget _buildBody(BuildContext context) {
     final t = context.mvp3;
     final themeCtrl = ThemeControllerScope.maybeOf(context);
     final account = controller?.account;
@@ -159,14 +167,17 @@ class AccountScreen extends StatelessWidget {
                     title: 'Bảo mật và dữ liệu',
                     subtitle: 'Thiết bị đăng nhập và quyền riêng tư',
                     toneIndex: 0,
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => SecurityScreen(controller: controller!),
-                      ),
-                    ),
+                    onTap: () {
+                      controller!.clearMessages();
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) =>
+                              SecurityScreen(controller: controller!),
+                        ),
+                      );
+                    },
                   ),
-                if (state.repository is DemoManagementRepository ||
-                    signedIn && state.profiles.isEmpty)
+                if (state.repository is DemoManagementRepository || signedIn)
                   Mvp3ListRow(
                     key: const Key('open-travel-welcome'),
                     icon: Icons.interests_outlined,

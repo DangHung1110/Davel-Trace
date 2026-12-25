@@ -23,6 +23,7 @@ class PlanAlternative {
     this.mustVisitOverride = const [],
     this.window = const {},
     this.gpsOrigin = const {},
+    this.selectabilityState = 'selectable',
   });
 
   final String id;
@@ -44,6 +45,9 @@ class PlanAlternative {
   final List<String> mustVisitOverride;
   final Map<String, dynamic> window;
   final Map<String, dynamic> gpsOrigin;
+  final String selectabilityState;
+
+  bool get selectable => selectabilityState != 'superseded';
 
   PlanAlternative copyWith({List<Map<String, dynamic>>? activities}) =>
       PlanAlternative(
@@ -66,6 +70,7 @@ class PlanAlternative {
         mustVisitOverride: mustVisitOverride,
         window: window,
         gpsOrigin: gpsOrigin,
+        selectabilityState: selectabilityState,
       );
 
   factory PlanAlternative.fromJson(
@@ -114,6 +119,8 @@ class PlanAlternative {
       mustVisitOverride: _planningStrings(plan['must_visit_override']),
       window: _planningMap(plan['window']),
       gpsOrigin: _planningMap(plan['gps_origin']),
+      selectabilityState:
+          json['selectability_state'] as String? ?? 'selectable',
     );
   }
 

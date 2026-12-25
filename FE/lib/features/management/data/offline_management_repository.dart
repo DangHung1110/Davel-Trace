@@ -810,10 +810,15 @@ ExpenseSummaryData _recalculate(List<ExpenseItem> items, int budget) {
   for (final item in items) {
     byCategory[item.category] =
         (byCategory[item.category] ?? 0) + item.amountVnd;
-    final day = isoDate(item.spentAt);
+    final localDate = item.spentAt.isUtc
+        ? item.spentAt.add(const Duration(hours: 7))
+        : item.spentAt;
+    final day = isoDate(localDate);
     byDay[day] = (byDay[day] ?? 0) + item.amountVnd;
   }
-  final utilization = budget == 0 ? 0.0 : spent / budget * 100;
+  final utilization = budget <= 0
+      ? (spent > 0 ? 100.0 : 0.0)
+      : spent / budget * 100;
   return ExpenseSummaryData(
     budgetVnd: budget,
     spentVnd: spent,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter/services.dart';
 
+import '../../../core/errors/api_exception.dart';
 import '../../../core/observability/correlation_id.dart';
 import '../../../theme/app_theme.dart';
 import '../../management/domain/models.dart';
@@ -332,6 +333,7 @@ class _GroupContributionEditorState extends State<GroupContributionEditor> {
   );
   late String _contributor = group.memberId;
   late String _requestId = CorrelationId.create();
+  late int? _version = widget.existing?['version'] as int?;
   Json? _lastSubmission;
   String? _failure;
   bool _demo = false;
@@ -348,7 +350,7 @@ class _GroupContributionEditorState extends State<GroupContributionEditor> {
         'member_id': _contributor,
         'method': _demo ? 'demo' : 'manual',
       },
-      'version': ?existing?['version'],
+      'version': ?_version,
     };
     final last = _lastSubmission;
     if (last != null &&
@@ -364,10 +366,10 @@ class _GroupContributionEditorState extends State<GroupContributionEditor> {
       if (_demo) {
         final approved = await confirmGroupAction(
           context,
-          title: 'Xác nhận mô phỏng thanh toán?',
+          title: 'Xác nhận đóng quỹ thử?',
           description:
-              'Ghi ${moneyVnd(amount)} vào quỹ demo bằng thanh toán mô phỏng.',
-          action: 'Xác nhận mô phỏng',
+              'Ghi ${moneyVnd(amount)} vào quỹ dùng thử. Không phát sinh giao dịch tiền thật.',
+          action: 'Xác nhận',
         );
         if (!approved || !mounted) return;
       }
@@ -384,6 +386,21 @@ class _GroupContributionEditorState extends State<GroupContributionEditor> {
             );
       if (mounted) Navigator.pop(context, response);
     } catch (error) {
+      if (error is ApiException && error.statusCode == 409) {
+        await group.refresh();
+        if (existing != null) {
+          final id = textField(existing, 'id');
+          final contributions = jsonObjects(
+            jsonObject(group.detail?['fund'])['contributions'],
+          );
+          for (final item in contributions) {
+            if (textField(item, 'id') == id) {
+              _version = item['version'] as int?;
+              break;
+            }
+          }
+        }
+      }
       if (mounted) {
         setState(() => _failure = groupError(error));
       }
@@ -483,8 +500,8 @@ class _GroupContributionEditorState extends State<GroupContributionEditor> {
                 SwitchListTile(
                   key: const Key('group-contribution-demo'),
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Mô phỏng thanh toán'),
-                  subtitle: const Text('Chỉ dùng với quỹ demo.'),
+                  title: const Text('Thanh toán thử'),
+                  subtitle: const Text('Chỉ dùng trong chế độ dùng thử.'),
                   value: _demo,
                   onChanged: _busy
                       ? null
@@ -509,7 +526,7 @@ class _GroupContributionEditorState extends State<GroupContributionEditor> {
                       : editing
                       ? 'Lưu thay đổi'
                       : _demo
-                      ? 'Tiếp tục mô phỏng'
+                      ? 'Xác nhận đóng thử'
                       : 'Ghi đã đóng quỹ',
                 ),
               ),

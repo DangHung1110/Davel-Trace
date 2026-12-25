@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../shared/widgets/app_alerts.dart';
 import 'planning_steps.dart';
 
 import '../../management/management.dart';
@@ -12,12 +13,16 @@ class PlanningRequestReview extends StatefulWidget {
     required this.values,
     required this.repository,
     this.placeResolutions = const [],
+    this.unresolved = const [],
+    this.assumptions = const [],
     this.trip,
     this.useGroupDetails = false,
   });
   final Map<String, dynamic> values;
   final ManagementRepository repository;
   final List<PlaceNameResolution> placeResolutions;
+  final List<String> unresolved;
+  final List<String> assumptions;
   final Trip? trip;
   final bool useGroupDetails;
 
@@ -100,6 +105,7 @@ class _PlanningRequestReviewState extends State<PlanningRequestReview> {
     try {
       return await widget.repository.getPoiDetails(id);
     } catch (_) {
+      _names.remove(id);
       return null;
     }
   });
@@ -313,14 +319,13 @@ class _PlanningRequestReviewState extends State<PlanningRequestReview> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (_placeError != null)
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  _placeError!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
+            if (_placeError != null) ...[
+              AppInlineAlert(
+                message: _placeError!,
+                onDismiss: () => setState(() => _placeError = null),
               ),
+              const SizedBox(height: 10),
+            ],
             FilledButton(
               key: const Key('save-planning-review'),
               onPressed: _save,
@@ -350,6 +355,21 @@ class _PlanningRequestReviewState extends State<PlanningRequestReview> {
                     ? 'Kiểm tra các mong muốn bên dưới. Đổi số người, ngân sách hoặc giờ đi trong Cài đặt chuyến.'
                     : 'Kiểm tra mong muốn AI vừa đọc. Bạn chỉ cần sửa những mục muốn thay đổi cho lần lập lịch này.',
               ),
+              if (widget.unresolved.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                AppInlineAlert(
+                  kind: AppAlertKind.warning,
+                  message:
+                      'Một số mục chưa xác minh được nên sẽ không tự động áp dụng: ${widget.unresolved.join(', ')}.',
+                ),
+              ],
+              if (widget.assumptions.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                AppInlineAlert(
+                  kind: AppAlertKind.info,
+                  message: 'Ghi chú từ AI: ${widget.assumptions.join(' · ')}',
+                ),
+              ],
               const SizedBox(height: 20),
               for (final entry in _labels.entries.where(
                 (entry) => _showField(entry.key),

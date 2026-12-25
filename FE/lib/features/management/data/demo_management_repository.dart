@@ -1,20 +1,113 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
 import '../domain/models.dart';
 import 'management_repository.dart';
 
+typedef DemoRoadRouteFetcher = Future<RoutePreviewData?> Function(
+  List<List<double>> coordinates,
+);
+
+/// Fetches a real OSRM road route for device-local demo mode, returning null
+/// whenever the public routing service is unreachable or invalid so callers can
+/// fall back explicitly to an illustrative straight line.
+Future<RoutePreviewData?> fetchDemoRoadRoute(
+  List<List<double>> coordinates, {
+  http.Client? client,
+  Duration timeout = const Duration(seconds: 6),
+}) async {
+  final deduped = <List<double>>[];
+  for (final pair in coordinates) {
+    if (pair.length < 2 || !pair[0].isFinite || !pair[1].isFinite) continue;
+    if (deduped.isNotEmpty &&
+        (deduped.last[0] - pair[0]).abs() < 1e-6 &&
+        (deduped.last[1] - pair[1]).abs() < 1e-6) {
+      continue;
+    }
+    deduped.add([pair[0], pair[1]]);
+  }
+  if (deduped.length < 2) return null;
+  final waypoints = deduped
+      .map(
+        (pair) => '${pair[0].toStringAsFixed(6)},${pair[1].toStringAsFixed(6)}',
+      )
+      .join(';');
+  final uri = Uri.parse(
+    'https://router.project-osrm.org/route/v1/driving/$waypoints'
+    '?overview=full&geometries=geojson&steps=false',
+  );
+  final owned = client == null;
+  final httpClient = client ?? http.Client();
+  try {
+    final response = await httpClient.get(uri).timeout(timeout);
+    if (response.statusCode != 200) return null;
+    final payload = jsonDecode(response.body);
+    if (payload is! Map<String, dynamic> || payload['code'] != 'Ok') {
+      return null;
+    }
+    final routes = payload['routes'];
+    if (routes is! List || routes.isEmpty || routes.first is! Map) {
+      return null;
+    }
+    final first = Map<String, dynamic>.from(routes.first as Map);
+    final geometry = first['geometry'];
+    if (geometry is! Map || geometry['type'] != 'LineString') return null;
+    final rawCoords = geometry['coordinates'];
+    if (rawCoords is! List || rawCoords.length < 2) return null;
+    final routeCoords = <List<double>>[];
+    for (final item in rawCoords) {
+      if (item is! List || item.length < 2) return null;
+      final lon = (item[0] as num?)?.toDouble();
+      final lat = (item[1] as num?)?.toDouble();
+      if (lon == null ||
+          lat == null ||
+          !lon.isFinite ||
+          !lat.isFinite ||
+          lon < -180 ||
+          lon > 180 ||
+          lat < -90 ||
+          lat > 90) {
+        return null;
+      }
+      routeCoords.add([lon, lat]);
+    }
+    return RoutePreviewData(
+      source: 'osrm',
+      quality: 'road_route',
+      isRealRoute: true,
+      distanceM: ((first['distance'] as num?)?.round() ?? 0).clamp(0, 1 << 30),
+      durationS: ((first['duration'] as num?)?.round() ?? 0).clamp(0, 1 << 30),
+      geometry: routeCoords,
+    );
+  } catch (_) {
+    return null;
+  } finally {
+    if (owned) httpClient.close();
+  }
+}
+
 /// Device-local management kit used by the laptop demo. Planner intelligence
 /// still comes from FastAPI; these CRUD objects keep the UI usable offline.
-class DemoManagementRepository implements ManagementRepository {
-  DemoManagementRepository() {
+class DemoManagementRepository
+    implements ManagementRepository, DraftRouteRepository {
+  DemoManagementRepository({this.roadRouteFetcher}) {
     profiles.add(_profile('profile-demo', 'Đặng Hùng'));
     trips.add(_trip('trip-demo', 'profile-demo', 'Một ngày Đà Nẵng'));
     activities.addAll(_seedActivities());
   }
+
+  final DemoRoadRouteFetcher? roadRouteFetcher;
+  final Map<String, RoutePreviewData> _roadRouteCache = {};
 
   final profiles = <UserProfile>[];
   final trips = <Trip>[];
   final archivedTrips = <Trip>[];
   final activities = <ActivityItem>[];
   final expenses = <ExpenseItem>[];
+  final _expenseTripById = <String, String>{};
+  int _nextExpenseId = 1;
+  int _nextActivityId = 10;
   String? activeProfileId = 'profile-demo';
   int itineraryVersion = 1;
 
@@ -99,27 +192,41 @@ class DemoManagementRepository implements ManagementRepository {
     tripId: trips.first.id,
     version: itineraryVersion,
     activities: [...activities],
-    warnings: const ['Dữ liệu lịch quản lý đang ở chế độ demo trên thiết bị.'],
+    warnings: const [],
   );
 
-  ExpenseSummaryData get summary {
-    final spent = expenses.fold<int>(0, (sum, item) => sum + item.amountVnd);
-    final budget = trips.isEmpty ? 0 : trips.first.budgetVnd;
+  ExpenseSummaryData _summaryFor(String tripId) {
+    final tripExpenses = expenses
+        .where((e) => (_expenseTripById[e.id] ?? 'trip-demo') == tripId)
+        .toList();
+    final spent = tripExpenses.fold<int>(
+      0,
+      (sum, item) => sum + item.amountVnd,
+    );
+    final trip = trips.where((t) => t.id == tripId).firstOrNull;
+    final budget = trip?.budgetVnd ?? (trips.isEmpty ? 0 : trips.first.budgetVnd);
+    final byCategory = <String, int>{};
+    for (final item in tripExpenses) {
+      byCategory[item.category] = (byCategory[item.category] ?? 0) + item.amountVnd;
+    }
     return ExpenseSummaryData(
       budgetVnd: budget,
       spentVnd: spent,
       remainingVnd: budget - spent,
-      byCategory: const {},
+      byCategory: byCategory,
       alert: spent >= budget && spent > 0
           ? '100'
           : spent * 100 >= budget * 80 && spent > 0
           ? '80'
           : 'none',
-      averageVnd: expenses.isEmpty ? 0 : spent ~/ expenses.length,
-      entryCount: expenses.length,
+      averageVnd: tripExpenses.isEmpty ? 0 : spent ~/ tripExpenses.length,
+      entryCount: tripExpenses.length,
       utilizationPercent: budget == 0 ? 0 : spent / budget * 100,
     );
   }
+
+  ExpenseSummaryData get summary =>
+      _summaryFor(trips.isEmpty ? 'trip-demo' : trips.first.id);
 
   @override
   Future<(List<UserProfile>, String?)> listProfiles() async =>
@@ -233,7 +340,7 @@ class DemoManagementRepository implements ManagementRepository {
 
   @override
   Future<(Trip, ItineraryData, ExpenseSummaryData)> getTrip(String id) async =>
-      (trips.firstWhere((item) => item.id == id), itinerary, summary);
+      (trips.firstWhere((item) => item.id == id), itinerary, _summaryFor(id));
   @override
   Future<ItineraryData> addActivity(
     String tripId,
@@ -241,17 +348,17 @@ class DemoManagementRepository implements ManagementRepository {
   ) async {
     activities.add(
       ActivityItem(
-        id: 'act-${activities.length + 1}',
+        id: 'act-${_nextActivityId++}',
         position: activities.length,
         poiId: data['poi_id'] as String?,
         title: data['title'] as String,
-        notes: data['notes'] as String,
-        latitude: data['latitude'] as double,
-        longitude: data['longitude'] as double,
+        notes: data['notes'] as String? ?? '',
+        latitude: (data['latitude'] as num?)?.toDouble() ?? 0.0,
+        longitude: (data['longitude'] as num?)?.toDouble() ?? 0.0,
         startAt: DateTime.parse(data['start_at'] as String),
         endAt: DateTime.parse(data['end_at'] as String),
-        category: data['category'] as String,
-        estimatedCostVnd: data['estimated_cost_vnd'] as int,
+        category: data['category'] as String? ?? 'visit',
+        estimatedCostVnd: data['estimated_cost_vnd'] as int? ?? 0,
         source: 'manual',
         version: 1,
       ),
@@ -269,11 +376,11 @@ class DemoManagementRepository implements ManagementRepository {
     final updated = ActivityItem(
       id: old.id,
       position: old.position,
-      poiId: old.poiId,
+      poiId: data.containsKey('poi_id') ? data['poi_id'] as String? : old.poiId,
       title: data['title'] as String? ?? old.title,
       notes: data['notes'] as String? ?? old.notes,
-      latitude: old.latitude,
-      longitude: old.longitude,
+      latitude: (data['latitude'] as num?)?.toDouble() ?? old.latitude,
+      longitude: (data['longitude'] as num?)?.toDouble() ?? old.longitude,
       startAt: data['start_at'] == null
           ? old.startAt
           : DateTime.parse(data['start_at'] as String),
@@ -308,10 +415,14 @@ class DemoManagementRepository implements ManagementRepository {
     List<String> ids,
     int version,
   ) async {
+    final subset = ids.toSet();
     final byId = {for (final item in activities) item.id: item};
+    final reorderedSubset = ids.map((id) => byId[id]).whereType<ActivityItem>().toList();
+    final otherDays = activities.where((item) => !subset.contains(item.id)).toList();
     activities
       ..clear()
-      ..addAll(ids.map((id) => byId[id]!));
+      ..addAll(otherDays)
+      ..addAll(reorderedSubset);
     itineraryVersion++;
     return itinerary;
   }
@@ -319,14 +430,20 @@ class DemoManagementRepository implements ManagementRepository {
   @override
   Future<(List<ExpenseItem>, ExpenseSummaryData)> listExpenses(
     String tripId,
-  ) async => ([...expenses], summary);
+  ) async => (
+    expenses
+        .where((e) => (_expenseTripById[e.id] ?? 'trip-demo') == tripId)
+        .toList(),
+    _summaryFor(tripId),
+  );
   @override
   Future<(ExpenseItem, ExpenseSummaryData)> addExpense(
     String tripId,
     Map<String, dynamic> data,
   ) async {
+    final id = 'expense-${_nextExpenseId++}';
     final item = ExpenseItem(
-      id: 'expense-${expenses.length + 1}',
+      id: id,
       label: data['label'] as String,
       amountVnd: data['amount_vnd'] as int,
       category: data['category'] as String,
@@ -335,7 +452,8 @@ class DemoManagementRepository implements ManagementRepository {
       version: 1,
     );
     expenses.add(item);
-    return (item, summary);
+    _expenseTripById[id] = tripId;
+    return (item, _summaryFor(tripId));
   }
 
   @override
@@ -356,13 +474,14 @@ class DemoManagementRepository implements ManagementRepository {
       version: old.version + 1,
     );
     expenses[expenses.indexOf(old)] = updated;
-    return (updated, summary);
+    return (updated, _summaryFor(_expenseTripById[id] ?? 'trip-demo'));
   }
 
   @override
   Future<ExpenseSummaryData> deleteExpense(ExpenseItem expense) async {
+    final tripId = _expenseTripById.remove(expense.id) ?? 'trip-demo';
     expenses.remove(expense);
-    return summary;
+    return _summaryFor(tripId);
   }
 
   @override
@@ -468,6 +587,48 @@ class DemoManagementRepository implements ManagementRepository {
     return (await searchPois('')).firstWhere((item) => item.id == id);
   }
 
+  Future<RoutePreviewData> _previewCoordinates(
+    List<List<double>> coordinates,
+  ) async {
+    if (coordinates.length < 2) {
+      return const RoutePreviewData(
+        source: 'none',
+        isRealRoute: false,
+        distanceM: 0,
+        durationS: 0,
+        quality: 'unavailable',
+        warning: 'Cần ít nhất hai địa điểm để xem tuyến.',
+      );
+    }
+    final fetcher = roadRouteFetcher;
+    if (fetcher != null) {
+      final cacheKey = coordinates
+          .map(
+            (pair) =>
+                '${pair[0].toStringAsFixed(5)},${pair[1].toStringAsFixed(5)}',
+          )
+          .join(';');
+      final cached = _roadRouteCache[cacheKey];
+      if (cached != null) return cached;
+      final fetched = await fetcher(coordinates);
+      if (fetched != null &&
+          fetched.isRealRoute &&
+          fetched.geometry.length >= 2) {
+        _roadRouteCache[cacheKey] = fetched;
+        return fetched;
+      }
+    }
+    return RoutePreviewData(
+      source: 'demo_seed',
+      isRealRoute: false,
+      distanceM: 0,
+      durationS: 0,
+      quality: 'interpolated',
+      geometry: coordinates,
+      warning: 'Đường nối minh họa thứ tự điểm dừng.',
+    );
+  }
+
   @override
   Future<RoutePreviewData> previewRoute(String tripId, List<String> ids) async {
     final byId = {for (final activity in activities) activity.id: activity};
@@ -476,14 +637,25 @@ class DemoManagementRepository implements ManagementRepository {
         .whereType<ActivityItem>()
         .map((activity) => [activity.longitude, activity.latitude])
         .toList();
-    return RoutePreviewData(
-      source: 'demo_seed',
-      isRealRoute: false,
-      distanceM: 0,
-      durationS: 0,
-      quality: 'interpolated',
-      geometry: coordinates,
-      warning: 'Đường nối minh họa từ dữ liệu demo.',
-    );
+    return _previewCoordinates(coordinates);
+  }
+
+  @override
+  Future<RoutePreviewData> previewDraftRoute(
+    String tripId,
+    List<String> poiIds,
+  ) async {
+    final coordinates = <List<double>>[];
+    for (final poiId in poiIds) {
+      try {
+        final place = await getPoiDetails(poiId);
+        if (place.latitude.isFinite && place.longitude.isFinite) {
+          coordinates.add([place.longitude, place.latitude]);
+        }
+      } catch (_) {
+        // Skip unknown demo places rather than inventing coordinates.
+      }
+    }
+    return _previewCoordinates(coordinates);
   }
 }

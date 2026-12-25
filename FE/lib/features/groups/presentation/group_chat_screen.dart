@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../../shared/widgets/app_alerts.dart';
 import '../../../shared/widgets/mvp3_components.dart';
 
 import '../../../core/errors/api_exception.dart';
@@ -28,6 +29,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   final _scroll = ScrollController();
   final _messages = <String, Json>{};
   bool _loading = false;
+  bool _loadingOlder = false;
   bool _sending = false;
   bool _pinning = false;
   bool _openingPlace = false;
@@ -45,14 +47,19 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   }
 
   Future<void> _refresh({String? before}) async {
-    if (_loading) return;
-    _loading = true;
+    if (before == null) {
+      if (_loading) return;
+      _loading = true;
+    } else {
+      if (_loadingOlder) return;
+      _loadingOlder = true;
+    }
     try {
       final response = await group.repository.chat(
         group.tripId,
         before: before,
       );
-      await group.refresh();
+      if (before == null) await group.refresh();
       if (!mounted) return;
       final rows = jsonObjects(response['items']);
       setState(() {
@@ -74,13 +81,18 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
               {401, 403, 404}.contains(error.statusCode)) {
             _messages.clear();
             _more = false;
+            _olderCursor = null;
           }
           _failure = groupError(error);
         });
-        unawaited(group.refresh());
+        if (before == null) unawaited(group.refresh());
       }
     } finally {
-      _loading = false;
+      if (before == null) {
+        _loading = false;
+      } else {
+        _loadingOlder = false;
+      }
       if (mounted && _initial) setState(() => _initial = false);
     }
   }
@@ -88,10 +100,13 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   List<Json> _ordered(Iterable<Json> rows) {
     final ordered = rows.toList();
     ordered.sort((a, b) {
-      final time = textField(
-        b,
-        'created_at',
-      ).compareTo(textField(a, 'created_at'));
+      final rawA = textField(a, 'created_at');
+      final rawB = textField(b, 'created_at');
+      final dtA = DateTime.tryParse(rawA);
+      final dtB = DateTime.tryParse(rawB);
+      final time = dtA != null && dtB != null
+          ? dtB.compareTo(dtA)
+          : rawB.compareTo(rawA);
       return time == 0
           ? textField(b, 'id').compareTo(textField(a, 'id'))
           : time;
@@ -162,8 +177,16 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
         'pinned_meeting': result['pinned_meeting'],
       });
       setState(() => _failure = null);
+      showAppSuccess(
+        context,
+        message == null ? 'Đã bỏ ghim điểm hẹn.' : 'Đã ghim điểm hẹn cho nhóm.',
+      );
     } catch (error) {
-      if (mounted) setState(() => _failure = groupError(error));
+      if (mounted) {
+        final msg = groupError(error);
+        setState(() => _failure = msg);
+        showAppError(context, msg);
+      }
     } finally {
       if (mounted) setState(() => _pinning = false);
     }
@@ -196,6 +219,8 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                 ],
                 tripTitle: 'Điểm hẹn · ${place.name}',
                 planRevision: 0,
+                showBackButton: true,
+                hasFloatingDock: false,
                 onOpenItinerary: () => Navigator.pop(context),
               ),
             ),
@@ -253,10 +278,10 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
           children: [
             if (pinned.isNotEmpty)
               Container(
-                decoration: const BoxDecoration(
-                  color: AppColors.surface,
-                  border: Border(bottom: BorderSide(color: AppColors.outline)),
-                  boxShadow: [
+                decoration: BoxDecoration(
+                  color: context.mvp3.paper,
+                  border: Border(bottom: BorderSide(color: context.mvp3.line)),
+                  boxShadow: const [
                     BoxShadow(
                       color: Color(0x0A0F172A),
                       blurRadius: 8,
@@ -272,10 +297,10 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                       padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
                       child: Row(
                         children: [
-                          const IconBadge(
+                          IconBadge(
                             icon: Icons.push_pin_rounded,
-                            background: AppColors.sand,
-                            foreground: AppColors.primary,
+                            background: context.mvp3.soft,
+                            foreground: context.mvp3.accent,
                             size: 36,
                             iconSize: 18,
                             radius: 11,
@@ -360,10 +385,18 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                           );
                         }
                         final item = rows[index];
+                        final pinnedId = pinned['id'] ?? pinned['message_id'];
+                        final isPinnedMessage =
+                            pinned.isNotEmpty &&
+                            (pinnedId != null
+                                ? pinnedId == item['id']
+                                : (pinned['poi_id'] != null &&
+                                      pinned['poi_id'] == item['poi_id']));
                         return _ChatMessage(
                           key: ValueKey('group-chat-${item['id']}'),
                           item: item,
                           isMine: item['member_id'] == group.memberId,
+                          isPinned: isPinnedMessage,
                           onOpenPlans: widget.onOpenPlans,
                           onReply: readOnly || item['kind'] == 'system'
                               ? null
@@ -379,7 +412,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                                   !readOnly &&
                                   group.isLeader &&
                                   item['kind'] == 'meeting'
-                              ? () => _pin(item)
+                              ? () => _pin(isPinnedMessage ? null : item)
                               : null,
                         );
                       },
@@ -396,14 +429,14 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                   children: [
                     if (_replyingTo case final reply?)
                       Container(
-                        color: AppColors.surfaceLow,
+                        color: context.mvp3.ground,
                         padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
                         child: Row(
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.reply_rounded,
                               size: 18,
-                              color: AppColors.primary,
+                              color: context.mvp3.accent,
                             ),
                             const SizedBox(width: 8),
                             Expanded(
@@ -536,6 +569,7 @@ class _ChatMessage extends StatelessWidget {
     super.key,
     required this.item,
     required this.isMine,
+    this.isPinned = false,
     this.onReply,
     this.onOpenPlace,
     this.onPin,
@@ -544,6 +578,7 @@ class _ChatMessage extends StatelessWidget {
 
   final Json item;
   final bool isMine;
+  final bool isPinned;
   final VoidCallback? onReply;
   final VoidCallback? onOpenPlace;
   final VoidCallback? onPin;
@@ -557,7 +592,7 @@ class _ChatMessage extends StatelessWidget {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 10),
         child: SurfaceCard(
-          color: AppColors.surfaceLow,
+          color: context.mvp3.ground,
           radius: 14,
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           child: Column(
@@ -707,9 +742,13 @@ class _ChatMessage extends StatelessWidget {
                                 child: Text('Trả lời'),
                               ),
                             if (onPin != null)
-                              const PopupMenuItem(
+                              PopupMenuItem(
                                 value: 'pin',
-                                child: Text('Ghim điểm hẹn'),
+                                child: Text(
+                                  isPinned
+                                      ? 'Bỏ ghim điểm hẹn'
+                                      : 'Ghim điểm hẹn',
+                                ),
                               ),
                           ],
                         ),

@@ -1,7 +1,58 @@
 import 'package:flutter/material.dart';
 
+import '../../../shared/widgets/app_alerts.dart';
+
 const authArt = 'assets/images/travel-kit.png';
 const authSea = Color(0xff006954);
+const authSeaDark = Color(0xff074b42);
+
+Color authBackground(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark ? authSeaDark : authSea;
+
+/// Smooth bottom-to-top route transition for auth flows (Register, Recovery, Google consent).
+Route<T> authSlideUpRoute<T>(WidgetBuilder builder) => PageRouteBuilder<T>(
+  transitionDuration: const Duration(milliseconds: 360),
+  reverseTransitionDuration: const Duration(milliseconds: 280),
+  pageBuilder: (context, animation, secondaryAnimation) => builder(context),
+  transitionsBuilder: (context, animation, secondaryAnimation, child) {
+    if (MediaQuery.disableAnimationsOf(context)) return child;
+    final curved = CurvedAnimation(
+      parent: animation,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    return SlideTransition(
+      position: Tween<Offset>(
+        begin: const Offset(0, 1),
+        end: Offset.zero,
+      ).animate(curved),
+      child: FadeTransition(
+        opacity: Tween<double>(begin: 0.72, end: 1).animate(curved),
+        child: child,
+      ),
+    );
+  },
+);
+
+class AuthAlertBanner extends StatelessWidget {
+  const AuthAlertBanner({
+    super.key,
+    required this.message,
+    this.isError = true,
+    this.onDismiss,
+  });
+
+  final String message;
+  final bool isError;
+  final VoidCallback? onDismiss;
+
+  @override
+  Widget build(BuildContext context) => AppInlineAlert(
+    message: message,
+    kind: isError ? AppAlertKind.error : AppAlertKind.info,
+    onDismiss: onDismiss,
+  );
+}
 Widget authWordmark(double size) => FittedBox(
   fit: BoxFit.scaleDown,
   child: Row(
@@ -53,7 +104,7 @@ class AuthPage extends StatelessWidget {
     final ink = dark ? const Color(0xffeff7f9) : const Color(0xff102c3a);
     final muted = dark ? const Color(0xffb0c2ca) : const Color(0xff516772);
     return Scaffold(
-      backgroundColor: dark ? const Color(0xff074b42) : authSea,
+      backgroundColor: dark ? authSeaDark : authSea,
       body: SafeArea(
         bottom: false,
         child: Center(

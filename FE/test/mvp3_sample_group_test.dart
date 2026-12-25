@@ -1,5 +1,4 @@
 import 'package:davel_trace/core/networking/api_client.dart';
-import 'package:davel_trace/features/groups/data/sample_group.dart';
 import 'package:davel_trace/features/groups/groups.dart';
 import 'package:davel_trace/shared/widgets/mvp3_components.dart';
 import 'package:davel_trace/theme/app_theme.dart';

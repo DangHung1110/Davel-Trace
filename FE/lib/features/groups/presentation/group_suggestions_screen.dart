@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../shared/widgets/app_alerts.dart';
 import '../../../shared/widgets/mvp3_components.dart';
 
 import '../../../shared/widgets/surface_card.dart';
@@ -30,16 +31,19 @@ class _GroupSuggestionsScreenState extends State<GroupSuggestionsScreen> {
   GroupState get group => widget.group;
   bool _busy = false;
 
-  Future<void> _run(Future<Json> Function() request) async {
+  Future<void> _run(
+    Future<Json> Function() request, {
+    String? successMessage,
+  }) async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
       group.update(await request());
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(groupError(error))));
+      if (mounted && successMessage != null) {
+        showAppSuccess(context, successMessage);
       }
+    } catch (error) {
+      if (mounted) showAppError(context, groupError(error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -49,14 +53,20 @@ class _GroupSuggestionsScreenState extends State<GroupSuggestionsScreen> {
     final result = await Navigator.of(context).push<Json>(
       MaterialPageRoute(builder: (_) => _SuggestionEditor(group: group)),
     );
-    if (result != null && mounted) group.update(result);
+    if (result != null && mounted) {
+      group.update(result);
+      showAppSuccess(context, 'Đã gửi góp ý cho nhóm.');
+    }
   }
 
   Future<void> _addByText() async {
     final result = await Navigator.of(context).push<Json>(
       MaterialPageRoute(builder: (_) => GroupSuggestionImport(group: group)),
     );
-    if (result != null && mounted) group.update(result);
+    if (result != null && mounted) {
+      group.update(result);
+      showAppSuccess(context, 'Đã thêm các góp ý cho nhóm.');
+    }
   }
 
   Future<void> _import() async {
@@ -73,6 +83,7 @@ class _GroupSuggestionsScreenState extends State<GroupSuggestionsScreen> {
         'title': 'Sở thích từ hồ sơ',
         'use_profile': true,
       }),
+      successMessage: 'Đã thêm sở thích từ hồ sơ vào góp ý nhóm.',
     );
   }
 
@@ -88,6 +99,7 @@ class _GroupSuggestionsScreenState extends State<GroupSuggestionsScreen> {
     if (!confirmed || !mounted) return;
     await _run(
       () => group.repository.delete(group.tripId, '/suggestions/${item['id']}'),
+      successMessage: 'Đã xóa góp ý.',
     );
   }
 
@@ -167,7 +179,7 @@ class _GroupSuggestionsScreenState extends State<GroupSuggestionsScreen> {
                           if (suggestions.isEmpty && group.detail != null) ...[
                             const SizedBox(height: 16),
                             SurfaceCard(
-                              color: AppColors.surfaceLow,
+                              color: context.mvp3.ground,
                               padding: const EdgeInsets.all(18),
                               child: const GroupStatus(
                                 icon: Icons.place_outlined,
@@ -188,7 +200,8 @@ class _GroupSuggestionsScreenState extends State<GroupSuggestionsScreen> {
                   final voted = item['voted'] == true;
                   final mayRemove =
                       group.canEdit &&
-                      (member == group.memberId ||
+                      ((member == group.memberId &&
+                              (!enabled || group.isLeader)) ||
                           (group.isLeader &&
                               group.members.any(
                                 (person) =>
@@ -562,13 +575,13 @@ class _SuggestionEditorState extends State<_SuggestionEditor> {
                     labelText: 'Ghi chú cho cả nhóm (tùy chọn)',
                   ),
                 ),
-                if (_error case final error?)
-                  Text(
-                    error,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
+                if (_error case final error?) ...[
+                  const SizedBox(height: 8),
+                  AppInlineAlert(
+                    message: error,
+                    onDismiss: () => setState(() => _error = null),
                   ),
+                ],
                 const SizedBox(height: 8),
                 FilledButton(
                   key: const Key('submit-group-suggestion'),

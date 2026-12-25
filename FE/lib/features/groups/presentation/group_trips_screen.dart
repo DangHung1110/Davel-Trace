@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import '../../../shared/widgets/app_alerts.dart';
 import '../../../shared/widgets/mvp3_components.dart';
 
 import '../../../core/networking/api_client.dart';
@@ -92,10 +93,7 @@ class _GroupTripsScreenState extends State<GroupTripsScreen> {
     try {
       await open();
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(groupError(error))));
-      }
+      if (mounted) showAppError(context, groupError(error));
     } finally {
       if (mounted) setState(() => _opening = false);
     }
@@ -103,7 +101,10 @@ class _GroupTripsScreenState extends State<GroupTripsScreen> {
 
   Future<void> _enable(Trip trip) async {
     final group = await _repository.enable(trip.id);
-    if (mounted) await _open(trip.id, group);
+    if (mounted) {
+      showAppSuccess(context, 'Đã bật không gian nhóm cho "${trip.title}".');
+      await _open(trip.id, group);
+    }
   }
 
   Future<void> _create() async {
@@ -119,11 +120,7 @@ class _GroupTripsScreenState extends State<GroupTripsScreen> {
         )
         .toList();
     if (trips.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Chưa có chuyến cá nhân để chuyển sang đi nhóm.'),
-        ),
-      );
+      showAppInfo(context, 'Chưa có chuyến cá nhân để chuyển sang đi nhóm.');
       return;
     }
     final trip = await Navigator.of(context).push<Trip>(
@@ -155,7 +152,15 @@ class _GroupTripsScreenState extends State<GroupTripsScreen> {
         ),
       ),
     );
-    if (trip != null && mounted) await _enable(trip);
+    if (trip == null || !mounted) return;
+    final confirmed = await confirmGroupAction(
+      context,
+      title: 'Chuyển sang chuyến đi nhóm?',
+      description:
+          'Chuyến "${trip.title}" sẽ mở không gian mời bạn bè, góp ý lịch trình và chia chi phí chung.',
+      action: 'Chuyển sang nhóm',
+    );
+    if (confirmed && mounted) await _enable(trip);
   }
 
   Future<void> _join() async {
@@ -353,14 +358,13 @@ class _JoinGroupState extends State<_JoinGroup> {
                 helperText: 'Tên này sẽ hiện với thành viên trong chuyến.',
               ),
             ),
-            if (_error case final error?)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Text(
-                  error,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
+            if (_error case final error?) ...[
+              const SizedBox(height: 10),
+              AppInlineAlert(
+                message: error,
+                onDismiss: () => setState(() => _error = null),
               ),
+            ],
             const SizedBox(height: 12),
             FilledButton(
               key: const Key('submit-group-join'),
@@ -436,7 +440,11 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
         setState(() => _plans = null);
       }
     } catch (_) {
-      _plansFailed = true;
+      if (mounted) {
+        setState(() => _plansFailed = true);
+      } else {
+        _plansFailed = true;
+      }
     } finally {
       _readingPlans = false;
     }
@@ -454,10 +462,7 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
       );
       if (mounted) setState(() => _plans = result);
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(groupError(error))));
-      }
+      if (mounted) showAppError(context, groupError(error));
     } finally {
       _voting = false;
     }
@@ -504,10 +509,7 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
       await widget.onEditTrip?.call();
       if (mounted) await _refresh();
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(groupError(error))));
-      }
+      if (mounted) showAppError(context, groupError(error));
     } finally {
       _childOpen = false;
     }
@@ -566,6 +568,12 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
                           ),
                         if (_group.failure case String failure)
                           GroupProblem(message: failure, onRetry: _refresh),
+                        if (_plansFailed && _group.failure == null)
+                          GroupProblem(
+                            message:
+                                'Chưa tải được lịch và bình chọn của nhóm. Hãy thử lại.',
+                            onRetry: _refresh,
+                          ),
                         if (detail != null) ...[
                           GroupBanner(
                             trip: detail,

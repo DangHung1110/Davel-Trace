@@ -35,7 +35,7 @@ class _State extends AppState {
   Map<String, Object?>? chosen;
 
   @override
-  Future<void> requestReplan({
+  Future<bool> requestReplan({
     String? sourceVersionId,
     List<String> completedActivityIds = const [],
     List<String> skippedActivityIds = const [],
@@ -53,6 +53,7 @@ class _State extends AppState {
       'skipped': skippedActivityIds,
       'from': remainingFrom,
     };
+    return true;
   }
 }
 

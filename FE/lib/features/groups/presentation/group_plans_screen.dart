@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../../shared/widgets/app_alerts.dart';
 import '../../../shared/widgets/mvp3_components.dart';
 
 import '../../../core/errors/api_exception.dart';
@@ -113,9 +114,9 @@ class _GroupPlansScreenState extends State<GroupPlansScreen> {
       }
     } catch (error) {
       if (mounted) {
-        setState(() => _failure = groupError(error));
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(groupError(error))));
+        final msg = groupError(error);
+        setState(() => _failure = msg);
+        showAppError(context, msg);
       }
     } finally {
       if (mounted) _working.value = false;
@@ -138,16 +139,11 @@ class _GroupPlansScreenState extends State<GroupPlansScreen> {
     try {
       await group.repository.acceptPlan(textField(alternative, 'id'));
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Đã chốt lịch cho cả nhóm.')),
-        );
+        showAppSuccess(context, 'Đã chốt lịch cho cả nhóm.');
       }
       return true;
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(groupError(error))));
-      }
+      if (mounted) showAppError(context, groupError(error));
       return false;
     } finally {
       if (mounted) {
@@ -197,11 +193,11 @@ class _GroupPlansScreenState extends State<GroupPlansScreen> {
           ModalRoute.of(detailContext)?.isCurrent == true) {
         Navigator.pop(detailContext);
       }
-    } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(groupError(error))));
+        showAppSuccess(context, 'Đã tính lại phương án với "$name".');
       }
+    } catch (error) {
+      if (mounted) showAppError(context, groupError(error));
     } finally {
       if (mounted) {
         _working.value = false;
@@ -351,7 +347,7 @@ class _GroupPlansScreenState extends State<GroupPlansScreen> {
                     ],
                     if (current.isEmpty && !unavailable)
                       SurfaceCard(
-                        color: AppColors.surfaceLow,
+                        color: context.mvp3.ground,
                         padding: const EdgeInsets.all(18),
                         child: const GroupStatus(
                           icon: Icons.event_note_outlined,
@@ -431,10 +427,12 @@ class _GroupPlansScreenState extends State<GroupPlansScreen> {
                       ),
                     ] else if (round['status'] == 'failed') ...[
                       const SizedBox(height: 20),
-                      const SurfaceCard(
-                        color: AppColors.warningSoft,
-                        padding: EdgeInsets.all(14),
-                        child: GroupStatus(
+                      SurfaceCard(
+                        color: context.mvp3.isDark
+                            ? const Color(0xFF332917)
+                            : AppColors.warningSoft,
+                        padding: const EdgeInsets.all(14),
+                        child: const GroupStatus(
                           icon: Icons.info_outline_rounded,
                           text: 'Chưa có phương án phù hợp. Nhóm trưởng có thể điều chỉnh điều kiện hoặc giờ đi rồi thử lại.',
                         ),
@@ -547,20 +545,20 @@ class _PlanOption extends StatelessWidget {
                             StatusPill(
                               icon: Icons.place_outlined,
                               label: '${activities.length} hoạt động',
-                              background: AppColors.surfaceLow,
-                              foreground: AppColors.muted,
+                              background: context.mvp3.ground,
+                              foreground: context.mvp3.muted,
                             ),
                             StatusPill(
                               icon: Icons.route_outlined,
                               label: _distance(plan),
-                              background: AppColors.surfaceLow,
-                              foreground: AppColors.muted,
+                              background: context.mvp3.ground,
+                              foreground: context.mvp3.muted,
                             ),
                             StatusPill(
                               icon: Icons.payments_outlined,
                               label: 'Dự kiến ${moneyVnd(costs)}',
-                              background: AppColors.surfaceLow,
-                              foreground: AppColors.ink,
+                              background: context.mvp3.ground,
+                              foreground: context.mvp3.ink,
                             ),
                           ],
                         ),
@@ -568,9 +566,9 @@ class _PlanOption extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 6),
-                  const Icon(
+                  Icon(
                     Icons.chevron_right_rounded,
-                    color: AppColors.subtle,
+                    color: context.mvp3.muted,
                   ),
                 ],
               ),
@@ -767,8 +765,8 @@ class _GroupPlanDetail extends StatelessWidget {
                     'Ngày $day${textField(days[day]!.first, 'date').isEmpty ? '' : ' · ${groupDate(textField(days[day]!.first, 'date'))}'}',
                 trailing: StatusPill(
                   label: '${days[day]!.length} điểm',
-                  background: AppColors.surfaceLow,
-                  foreground: AppColors.muted,
+                  background: context.mvp3.ground,
+                  foreground: context.mvp3.muted,
                 ),
               ),
               const SizedBox(height: 10),
@@ -1003,6 +1001,8 @@ class _GroupRouteScreenState extends State<_GroupRouteScreen> {
               routePreview: map.$2,
               tripTitle: widget.title,
               isDraft: !widget.active,
+              showBackButton: true,
+              hasFloatingDock: false,
               onOpenItinerary: () => Navigator.pop(context),
             );
             if (!map.$3) return screen;

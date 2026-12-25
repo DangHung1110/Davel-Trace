@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../../../app_state.dart';
+import '../../../shared/widgets/app_alerts.dart';
 import '../../../theme/app_theme.dart';
-import '../../auth/presentation/auth_page.dart' show authSea;
+
+const _welcomeSea = Color(0xff006954);
 
 const travelPhotos = {
   'Biển': 'my-khe',
@@ -40,8 +42,18 @@ class _TravelWelcomeState extends State<TravelWelcome> {
     super.dispose();
   }
 
+  bool _hasChoice(String name) =>
+      _choices.any((c) => c.toLowerCase() == name.toLowerCase());
+
   void _toggle(String name) => setState(() {
-    if (!_choices.remove(name)) _choices.add(name);
+    final existing = _choices
+        .where((c) => c.toLowerCase() == name.toLowerCase())
+        .toList();
+    if (existing.isNotEmpty) {
+      _choices.removeAll(existing);
+    } else {
+      _choices.add(name);
+    }
   });
   Future<void> _continue() async {
     if (!_details) {
@@ -88,14 +100,14 @@ class _TravelWelcomeState extends State<TravelWelcome> {
   }
 
   Widget _photo(String label, String asset) {
-    final selected = _choices.contains(label);
+    final selected = _hasChoice(label);
     return Semantics(
       selected: selected,
       button: true,
       child: Material(
         clipBehavior: Clip.antiAlias,
         borderRadius: BorderRadius.circular(18),
-        color: authSea,
+        color: _welcomeSea,
         child: InkWell(
           key: ValueKey('interest-$asset'),
           onTap: () => _toggle(label),
@@ -151,7 +163,7 @@ class _TravelWelcomeState extends State<TravelWelcome> {
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           border: Border.all(color: Colors.white, width: 1.6),
-                          color: selected ? authSea : Colors.black26,
+                          color: selected ? _welcomeSea : Colors.black26,
                         ),
                         child: selected
                             ? const Icon(
@@ -346,6 +358,7 @@ class _TravelWelcomeState extends State<TravelWelcome> {
                               controller: _name,
                               enabled: !_saving,
                               textInputAction: TextInputAction.done,
+                              onFieldSubmitted: (_) => _continue(),
                               maxLength: 120,
                               decoration: const InputDecoration(
                                 labelText: 'Tên bạn muốn được gọi',
@@ -394,8 +407,13 @@ class _TravelWelcomeState extends State<TravelWelcome> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (_error != null)
-                          Text(_error!, style: TextStyle(color: t.error)),
+                        if (_error != null) ...[
+                          AppInlineAlert(
+                            message: _error!,
+                            onDismiss: () => setState(() => _error = null),
+                          ),
+                          const SizedBox(height: 10),
+                        ],
                         FilledButton(
                           key: const Key('welcome-next'),
                           style: FilledButton.styleFrom(

@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../../theme/app_theme.dart';
 import '../application/auth_controller.dart';
 import 'auth_page.dart';
 import 'google_continue_button.dart';
@@ -17,16 +16,37 @@ class SignInScreen extends StatefulWidget {
   State<SignInScreen> createState() => _SignInScreenState();
 }
 
-class _SignInScreenState extends State<SignInScreen> {
+class _SignInScreenState extends State<SignInScreen>
+    with SingleTickerProviderStateMixin {
   final email = TextEditingController();
   final password = TextEditingController();
   final _form = GlobalKey<FormState>();
   bool obscure = true;
+  late bool _showForm =
+      widget.controller.message != null ||
+      widget.controller.errorMessage != null;
+  late final AnimationController _sheetController = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 360),
+    reverseDuration: const Duration(milliseconds: 280),
+    value: _showForm ? 1.0 : 0.0,
+  );
+
+  void _openForm() {
+    widget.controller.clearMessages();
+    setState(() => _showForm = true);
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _sheetController.value = 1.0;
+    } else {
+      unawaited(_sheetController.forward());
+    }
+  }
 
   void _openRecovery() {
+    widget.controller.clearMessages();
     Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => RecoveryScreen(controller: widget.controller),
+      authSlideUpRoute<void>(
+        (_) => RecoveryScreen(controller: widget.controller),
       ),
     );
   }
@@ -39,66 +59,116 @@ class _SignInScreenState extends State<SignInScreen> {
 
   @override
   void dispose() {
+    _sheetController.dispose();
     email.dispose();
     password.dispose();
     super.dispose();
   }
 
-  late bool _showForm =
-      widget.controller.message != null ||
-      widget.controller.errorMessage != null;
-
   void _back() {
     if (widget.controller.busy) return;
     FocusScope.of(context).unfocus();
     password.clear();
+    widget.controller.clearMessages();
     setState(() {
       obscure = true;
       _showForm = false;
     });
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _sheetController.value = 0.0;
+    } else {
+      unawaited(_sheetController.reverse());
+    }
   }
 
   void _register() {
+    widget.controller.clearMessages();
     Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => RegisterScreen(controller: widget.controller),
+      authSlideUpRoute<void>(
+        (_) => RegisterScreen(
+          controller: widget.controller,
+          onOpenSignIn: () {
+            Navigator.of(context).pop();
+            if (mounted && !_showForm) _openForm();
+          },
+        ),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return PopScope(
-      canPop: !_showForm,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _showForm) _back();
-      },
-      child: _showForm
-          ? _credentials(context)
-          : Scaffold(
-              backgroundColor: authSea,
-              body: SafeArea(
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 480),
-                    child: LayoutBuilder(
-                      builder: (context, size) {
-                        return SingleChildScrollView(
-                          keyboardDismissBehavior:
-                              ScrollViewKeyboardDismissBehavior.onDrag,
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(
-                              minHeight: size.maxHeight,
+    final bg = authBackground(context);
+    return AnimatedBuilder(
+      animation: Listenable.merge([widget.controller, _sheetController]),
+      builder: (context, _) {
+        final t = Curves.easeOutCubic.transform(_sheetController.value);
+        final sheetVisible = _showForm || _sheetController.value > 0.001;
+        return PopScope(
+          canPop: !_showForm,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop && _showForm) _back();
+          },
+          child: ColoredBox(
+            color: bg,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Offstage(
+                  offstage: _showForm && _sheetController.value >= 0.999,
+                  child: IgnorePointer(
+                    ignoring: _showForm,
+                    child: ExcludeSemantics(
+                      excluding: _showForm,
+                      child: Transform.scale(
+                        scale: 1.0 - (0.04 * t),
+                        child: Opacity(
+                          opacity: (1.0 - (0.28 * t)).clamp(0.0, 1.0),
+                          child: Scaffold(
+                            backgroundColor: bg,
+                            body: SafeArea(
+                              child: Center(
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 480,
+                                  ),
+                                  child: LayoutBuilder(
+                                    builder: (context, size) {
+                                      return SingleChildScrollView(
+                                        keyboardDismissBehavior:
+                                            ScrollViewKeyboardDismissBehavior
+                                                .onDrag,
+                                        child: ConstrainedBox(
+                                          constraints: BoxConstraints(
+                                            minHeight: size.maxHeight,
+                                          ),
+                                          child: _welcome(size),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ),
+                              ),
                             ),
-                            child: _welcome(size),
                           ),
-                        );
-                      },
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
+                if (sheetVisible)
+                  FractionalTranslation(
+                    translation: Offset(0, 1.0 - t),
+                    child: Opacity(
+                      opacity: (0.72 + 0.28 * t).clamp(0.0, 1.0),
+                      child: _credentials(context),
+                    ),
+                  ),
+              ],
             ),
+          ),
+        );
+      },
     );
   }
 
@@ -167,7 +237,7 @@ class _SignInScreenState extends State<SignInScreen> {
                   foregroundColor: Colors.white,
                   minimumSize: const Size(0, 52),
                 ),
-                onPressed: () => setState(() => _showForm = true),
+                onPressed: _openForm,
                 child: const Text('Đăng nhập'),
               ),
             ],
@@ -197,9 +267,15 @@ class _SignInScreenState extends State<SignInScreen> {
                   keyboardType: TextInputType.emailAddress,
                   textInputAction: TextInputAction.next,
                   autofillHints: const [AutofillHints.email],
-                  validator: (value) => (value ?? '').trim().isEmpty
-                      ? 'Nhập email của bạn.'
-                      : null,
+                  validator: (value) {
+                    final trimmed = (value ?? '').trim();
+                    if (trimmed.isEmpty) return 'Nhập email của bạn.';
+                    if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
+                        .hasMatch(trimmed)) {
+                      return 'Nhập địa chỉ email hợp lệ.';
+                    }
+                    return null;
+                  },
                   decoration: const InputDecoration(
                     labelText: 'Email',
                     prefixIcon: Icon(Icons.mail_outline_rounded),
@@ -232,16 +308,18 @@ class _SignInScreenState extends State<SignInScreen> {
                 ),
                 if (widget.controller.errorMessage != null) ...[
                   const SizedBox(height: 12),
-                  _AuthBanner(
+                  AuthAlertBanner(
                     message: widget.controller.errorMessage!,
                     isError: true,
+                    onDismiss: widget.controller.clearMessages,
                   ),
                 ],
                 if (widget.controller.message != null) ...[
                   const SizedBox(height: 12),
-                  _AuthBanner(
+                  AuthAlertBanner(
                     message: widget.controller.message!,
                     isError: false,
+                    onDismiss: widget.controller.clearMessages,
                   ),
                 ],
 
@@ -278,47 +356,6 @@ class _SignInScreenState extends State<SignInScreen> {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _AuthBanner extends StatelessWidget {
-  const _AuthBanner({required this.message, required this.isError});
-  final String message;
-  final bool isError;
-
-  @override
-  Widget build(BuildContext context) {
-    final bg = isError ? AppColors.errorSoft : AppColors.sand;
-    final fg = isError ? AppColors.error : AppColors.primaryDark;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            isError ? Icons.error_outline_rounded : Icons.info_outline_rounded,
-            size: 18,
-            color: fg,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              message,
-              style: TextStyle(
-                color: fg,
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-                height: 1.4,
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

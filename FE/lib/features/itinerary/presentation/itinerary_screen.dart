@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../shared/widgets/app_alerts.dart';
 import '../../../shared/widgets/mvp3_components.dart';
 import 'planning_steps.dart';
 
@@ -23,11 +24,13 @@ class ItineraryScreen extends StatelessWidget {
     super.key,
     required this.state,
     required this.onOpenMap,
+    this.groupApi,
     this.onOpenManualMap,
     this.onBack,
   });
 
   final AppState state;
+  final ApiClient? groupApi;
   final VoidCallback? onBack;
 
   Future<void> openTripEditor(BuildContext context, {Trip? trip}) =>
@@ -35,10 +38,14 @@ class ItineraryScreen extends StatelessWidget {
 
   Future<void> _runAction(
     BuildContext context,
-    Future<void> Function() action,
-  ) async {
+    Future<void> Function() action, {
+    String? successMessage,
+  }) async {
     try {
       await action();
+      if (successMessage != null && context.mounted) {
+        showAppSuccess(context, successMessage);
+      }
     } catch (_) {
       if (context.mounted) _error(context, state.errorMessage);
     }
@@ -57,6 +64,8 @@ class ItineraryScreen extends StatelessWidget {
           values: proposal.confirmedOverrides,
           repository: state.repository,
           placeResolutions: proposal.placeResolutions,
+          unresolved: proposal.unresolved,
+          assumptions: proposal.assumptions,
           trip: state.activeTrip,
           useGroupDetails: group,
         ),
@@ -69,6 +78,15 @@ class ItineraryScreen extends StatelessWidget {
         corrections: corrections,
         group: group,
       );
+      if (context.mounted) {
+        if (state.errorMessage != null) {
+          showAppError(context, state.errorMessage!);
+        } else if (state.aiMessage != null) {
+          showAppAlert(context, state.aiMessage!, kind: AppAlertKind.warning);
+        } else if (state.planAlternatives.isNotEmpty) {
+          showAppSuccess(context, state.plannerMessage);
+        }
+      }
     }
   }
 
@@ -83,19 +101,36 @@ class ItineraryScreen extends StatelessWidget {
     try {
       if (trip == null) {
         await state.createTrip(data);
+        if (context.mounted) {
+          showAppSuccess(context, 'Đã tạo chuyến đi mới.');
+        }
       } else {
         await state.updateActiveTrip(data);
+        if (context.mounted) {
+          showAppSuccess(context, 'Đã cập nhật thông tin chuyến đi.');
+        }
       }
     } on ApiException catch (error) {
       if (trip != null &&
           error.code == 'DATE_REDUCTION_CONFIRMATION_REQUIRED' &&
-          context.mounted &&
-          await _confirm(
-            context,
-            'Xóa các ngày bị rút ngắn?',
-            'Các hoạt động trong những ngày bị loại khỏi chuyến đi sẽ bị xóa.',
-          )) {
-        await state.updateActiveTrip(data, confirmRemovedDays: true);
+          context.mounted) {
+        final confirmed = await _confirm(
+          context,
+          'Xóa các ngày bị rút ngắn?',
+          'Các hoạt động trong những ngày bị loại khỏi chuyến đi sẽ bị xóa.',
+        );
+        if (!confirmed) {
+          state.clearError();
+          return;
+        }
+        try {
+          await state.updateActiveTrip(data, confirmRemovedDays: true);
+          if (context.mounted) {
+            showAppSuccess(context, 'Đã cập nhật thời gian chuyến đi.');
+          }
+        } catch (_) {
+          if (context.mounted) _error(context, state.errorMessage);
+        }
         return;
       }
       if (context.mounted) _error(context, state.errorMessage);
@@ -118,6 +153,12 @@ class ItineraryScreen extends StatelessWidget {
     if (data == null || !context.mounted) return;
     try {
       await state.saveActivity(existing: activity, data: data);
+      if (context.mounted) {
+        showAppSuccess(
+          context,
+          activity == null ? 'Đã thêm hoạt động mới.' : 'Đã cập nhật hoạt động.',
+        );
+      }
     } catch (_) {
       if (context.mounted) _error(context, state.errorMessage);
     }
@@ -133,6 +174,9 @@ class ItineraryScreen extends StatelessWidget {
     }
     try {
       await state.deleteActiveTrip();
+      if (context.mounted) {
+        showAppSuccess(context, 'Đã chuyển chuyến đi vào thùng rác.');
+      }
     } catch (_) {
       if (context.mounted) _error(context, state.errorMessage);
     }
@@ -149,6 +193,9 @@ class ItineraryScreen extends StatelessWidget {
     }
     try {
       await state.archiveActiveTrip();
+      if (context.mounted) {
+        showAppSuccess(context, 'Đã lưu trữ chuyến đi.');
+      }
     } catch (_) {
       if (context.mounted) _error(context, state.errorMessage);
     }
@@ -285,19 +332,29 @@ class ItineraryScreen extends StatelessWidget {
                         const SizedBox(height: 14),
                         LayoutBuilder(
                           builder: (context, constraints) {
+                            final t = context.mvp3;
                             final compactRow =
                                 !state.isDemoManagement &&
-                                constraints.maxWidth >= 340 &&
+                                constraints.maxWidth >= 320 &&
                                 MediaQuery.textScalerOf(context).scale(14) <=
-                                    17;
+                                    18;
+                            final btnShape = RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            );
                             final planButton = FilledButton.icon(
                               key: const Key('open-planning-button'),
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size(0, 46),
+                                shape: btnShape,
+                              ),
                               onPressed: state.isMutating
                                   ? null
                                   : () => Navigator.of(context).push(
                                       MaterialPageRoute<void>(
-                                        builder: (_) =>
-                                            PlanningScreen(state: state),
+                                        builder: (_) => PlanningScreen(
+                                          state: state,
+                                          groupApi: groupApi,
+                                        ),
                                       ),
                                     ),
                               icon: const Icon(
@@ -313,6 +370,13 @@ class ItineraryScreen extends StatelessWidget {
                             if (state.isDemoManagement) return planButton;
                             final aiButton = OutlinedButton.icon(
                               key: const Key('open-plan-with-ai-button'),
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(0, 46),
+                                shape: btnShape,
+                                backgroundColor: t.paper,
+                                foregroundColor: t.accent,
+                                side: BorderSide(color: t.line),
+                              ),
                               onPressed:
                                   state.isMutating ||
                                       state.isPlanning ||
@@ -322,28 +386,27 @@ class ItineraryScreen extends StatelessWidget {
                                       MaterialPageRoute(
                                         builder: (_) => PlanningScreen(
                                           state: state,
+                                          groupApi: groupApi,
                                           startWithPrompt: true,
                                         ),
                                       ),
                                     ),
-                              icon: const Icon(
+                              icon: Icon(
                                 Icons.auto_awesome_outlined,
                                 size: 18,
-                                color: AppColors.primary,
+                                color: t.accent,
                               ),
                               label: Text(
                                 compactRow ? 'Hỏi AI' : 'Nhập mong muốn với AI',
-                                style: const TextStyle(
-                                  color: AppColors.primary,
-                                ),
+                                style: TextStyle(color: t.accent),
                               ),
                             );
                             if (compactRow) {
                               return Row(
                                 children: [
-                                  Expanded(flex: 11, child: planButton),
+                                  Expanded(child: planButton),
                                   const SizedBox(width: 10),
-                                  Expanded(flex: 9, child: aiButton),
+                                  Expanded(child: aiButton),
                                 ],
                               );
                             }
@@ -357,39 +420,44 @@ class ItineraryScreen extends StatelessWidget {
                             );
                           },
                         ),
-                        if (itinerary != null &&
-                            itinerary.warnings.isNotEmpty) ...[
-                          const SizedBox(height: 12),
-                          ...itinerary.warnings.map(
-                            (warning) => Padding(
-                              padding: const EdgeInsets.only(bottom: 6),
-                              child: SurfaceCard(
-                                color: AppColors.warningSoft,
-                                borderColor: const Color(0xFFFDE68A),
-                                padding: const EdgeInsets.all(12),
-                                child: Row(
-                                  children: [
-                                    const Icon(
-                                      Icons.warning_amber_rounded,
-                                      color: AppColors.warning,
-                                      size: 20,
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Text(
-                                        warning,
-                                        style: const TextStyle(
-                                          color: AppColors.ink,
-                                          fontSize: 12.5,
-                                          height: 1.4,
-                                        ),
+                        if (itinerary != null) ...[
+                          for (final warning
+                              in itinerary.warnings
+                                  .map(friendlyPlanWarning)
+                                  .whereType<String>()
+                                  .toSet()) ...[
+                            const SizedBox(height: 10),
+                            SurfaceCard(
+                              color: context.mvp3.isDark
+                                  ? const Color(0xFF282218)
+                                  : const Color(0xFFFAF6EC),
+                              borderColor: context.mvp3.line,
+                              padding: const EdgeInsets.all(12),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Icon(
+                                    Icons.info_outline_rounded,
+                                    color: context.mvp3.isDark
+                                        ? const Color(0xFFF3C669)
+                                        : const Color(0xFF9A6700),
+                                    size: 18,
+                                  ),
+                                  const SizedBox(width: 9),
+                                  Expanded(
+                                    child: Text(
+                                      warning,
+                                      style: TextStyle(
+                                        color: context.mvp3.ink,
+                                        fontSize: 12.5,
+                                        height: 1.45,
                                       ),
                                     ),
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ),
                             ),
-                          ),
+                          ],
                         ],
                         const SizedBox(height: 18),
                         if (state.tripDates.length > 1) ...[
@@ -482,6 +550,12 @@ class ItineraryScreen extends StatelessWidget {
                                 }
                                 try {
                                   await state.deleteActivity(entry.$2);
+                                  if (context.mounted) {
+                                    showAppSuccess(
+                                      context,
+                                      'Đã xóa hoạt động "${entry.$2.title}".',
+                                    );
+                                  }
                                 } catch (_) {
                                   if (context.mounted) {
                                     _error(context, state.errorMessage);
@@ -695,6 +769,7 @@ class _PlanningPanelState extends State<_PlanningPanel> {
         try {
           return await state.repository.getPoiDetails(id);
         } catch (_) {
+          _placeNames.remove(id);
           return null;
         }
       });
@@ -753,9 +828,9 @@ class _PlanningPanelState extends State<_PlanningPanel> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'App đã có thông tin chuyến đi. Hãy thêm nơi muốn ghé, nơi cần tránh hoặc sở thích. Đoạn bạn nhập được gửi cho nhà cung cấp AI để đọc yêu cầu.',
-                style: TextStyle(fontSize: 12, color: AppColors.muted),
+              Text(
+                'Chuyến đi đã có thông tin cơ bản. Hãy thêm nơi muốn ghé, nơi cần tránh hoặc sở thích để trợ lý AI gợi ý lịch phù hợp hơn.',
+                style: TextStyle(fontSize: 12, color: context.mvp3.muted),
               ),
               const SizedBox(height: 10),
               TextField(
@@ -774,6 +849,10 @@ class _PlanningPanelState extends State<_PlanningPanel> {
             ],
           ),
           actions: [
+            OutlinedButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Hủy'),
+            ),
             FilledButton(
               key: const Key('submit-planning-ai-prompt'),
               onPressed: draft.length < 3
@@ -792,7 +871,8 @@ class _PlanningPanelState extends State<_PlanningPanel> {
       return;
     }
     await state.interpretPlanningRequest(text);
-    if (context.mounted && state.activeTrip?.id == tripId) {
+    if (!context.mounted || state.activeTrip?.id != tripId) return;
+    if (state.aiProposal != null) {
       await ItineraryScreen._reviewProposal(
         context,
         state,
@@ -839,6 +919,19 @@ class _PlanningPanelState extends State<_PlanningPanel> {
                                   await state.activateItineraryVersion(version);
                                   if (sheetContext.mounted) {
                                     Navigator.pop(sheetContext);
+                                  }
+                                  if (context.mounted) {
+                                    if (state.errorMessage != null) {
+                                      showAppError(
+                                        context,
+                                        state.errorMessage!,
+                                      );
+                                    } else {
+                                      showAppSuccess(
+                                        context,
+                                        'Đã chuyển sang lịch ${version.ordinal}.',
+                                      );
+                                    }
                                   }
                                 },
                           child: const Text('Dùng lại'),
@@ -1018,14 +1111,18 @@ class _PlanningPanelState extends State<_PlanningPanel> {
         if (stale || state.isDemoManagement)
           SurfaceCard(
             key: const Key('source-status-banner'),
-            color: stale ? const Color(0xFFFFF1E3) : AppColors.surfaceLow,
+            color: stale
+                ? (context.mvp3.isDark
+                      ? const Color(0xFF332917)
+                      : const Color(0xFFFFF1E3))
+                : context.mvp3.ground,
             padding: const EdgeInsets.all(12),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Icon(
                   stale ? Icons.cloud_off_outlined : Icons.info_outline,
-                  color: stale ? AppColors.warning : AppColors.primary,
+                  color: stale ? AppColors.warning : context.mvp3.accent,
                   size: 20,
                 ),
                 const SizedBox(width: 9),
@@ -1043,10 +1140,12 @@ class _PlanningPanelState extends State<_PlanningPanel> {
         if (state.errorMessage != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
-            child: Text(
-              state.errorMessage!,
+            child: KeyedSubtree(
               key: const Key('planning-action-error'),
-              style: const TextStyle(color: AppColors.error),
+              child: AppInlineAlert(
+                message: state.errorMessage!,
+                onDismiss: state.clearError,
+              ),
             ),
           ),
         if (!state.isDemoManagement)
@@ -1054,7 +1153,15 @@ class _PlanningPanelState extends State<_PlanningPanel> {
             key: const Key('request-plan-button'),
             onPressed: busy
                 ? null
-                : () => state.requestPlan(group: widget.groupApi != null),
+                : () async {
+                    await state.requestPlan(group: widget.groupApi != null);
+                    if (!context.mounted) return;
+                    if (state.errorMessage != null) {
+                      showAppError(context, state.errorMessage!);
+                    } else if (state.planAlternatives.isNotEmpty) {
+                      showAppSuccess(context, state.plannerMessage);
+                    }
+                  },
             child: Text(
               state.isPlanning
                   ? 'Đang lập phương án…'
@@ -1064,18 +1171,20 @@ class _PlanningPanelState extends State<_PlanningPanel> {
             ),
           ),
         if (state.aiMessage != null) ...[
-          const SizedBox(height: 6),
-          Text(
-            state.aiMessage!,
+          const SizedBox(height: 8),
+          KeyedSubtree(
             key: const Key('planning-ai-message'),
-            style: const TextStyle(fontSize: 11, color: AppColors.muted),
+            child: AppInlineAlert(
+              message: state.aiMessage!,
+              kind: AppAlertKind.info,
+            ),
           ),
         ],
         if (state.aiProposal case final proposal?) ...[
           const SizedBox(height: 8),
           SurfaceCard(
             key: const Key('planning-ai-proposal'),
-            color: AppColors.surfaceLow,
+            color: context.mvp3.ground,
             padding: const EdgeInsets.all(12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1149,6 +1258,7 @@ class _PlanningPanelState extends State<_PlanningPanel> {
               busy: busy || state.isDemoManagement || stale,
               previewOnly: state.isDemoManagement,
               resolvePlace: _resolvePlace,
+              onInspect: () => state.selectPreviewAlternative(plan),
               onSelect: () async {
                 if (widget.groupApi != null &&
                     !await _confirm(
@@ -1161,6 +1271,12 @@ class _PlanningPanelState extends State<_PlanningPanel> {
                 }
                 if (context.mounted && state.planAlternatives.contains(plan)) {
                   await state.acceptAlternative(plan);
+                  if (!context.mounted) return;
+                  if (state.errorMessage != null) {
+                    showAppError(context, state.errorMessage!);
+                  } else if (state.acceptance != null) {
+                    showAppSuccess(context, 'Đã lưu lịch trình vào chuyến đi.');
+                  }
                 }
               },
               onKeepPlace: (id, name) async {
@@ -1174,15 +1290,22 @@ class _PlanningPanelState extends State<_PlanningPanel> {
                     context.mounted &&
                     state.planAlternatives.contains(plan)) {
                   await state.retryWithMustVisits([id]);
+                  if (!context.mounted) return;
+                  if (state.errorMessage != null) {
+                    showAppError(context, state.errorMessage!);
+                  } else {
+                    showAppSuccess(context, 'Đã tính lại lịch với "$name".');
+                  }
                 }
               },
               onPreview: state.activeTrip == null
                   ? null
                   : () => _previewPlan(plan),
+              onViewSaved: () => Navigator.of(context).pop(),
             ),
           ),
         ),
-        if (state.activeAlternative != null) ...[
+        if (!state.isDemoManagement && state.activeAlternative != null) ...[
           TextButton.icon(
             key: const Key('explain-active-plan'),
             onPressed: state.isExplaining
@@ -1261,10 +1384,17 @@ class _PlanningPanelState extends State<_PlanningPanel> {
                           if (input != null &&
                               context.mounted &&
                               state.activeTrip?.id == trip.id) {
-                            await state.requestReplan(
+                            final ok = await state.requestReplan(
                               remainingFrom: input.remainingFrom,
                               currentLocation: input.currentLocation,
                             );
+                            if (context.mounted) {
+                              if (ok) {
+                                showAppSuccess(context, state.plannerMessage);
+                              } else if (state.errorMessage != null) {
+                                showAppError(context, state.errorMessage!);
+                              }
+                            }
                           }
                         }
                       },
@@ -1293,8 +1423,10 @@ class _AlternativeCard extends StatelessWidget {
     required this.busy,
     required this.onSelect,
     required this.resolvePlace,
+    this.onInspect,
     this.onKeepPlace,
     this.onPreview,
+    this.onViewSaved,
     this.previewOnly = false,
   });
 
@@ -1304,9 +1436,11 @@ class _AlternativeCard extends StatelessWidget {
   final bool isLive;
   final bool busy;
   final VoidCallback onSelect;
+  final VoidCallback? onInspect;
   final void Function(String id, String name)? onKeepPlace;
   final Future<PoiItem?> Function(String) resolvePlace;
   final VoidCallback? onPreview;
+  final VoidCallback? onViewSaved;
   final bool previewOnly;
 
   @override
@@ -1325,12 +1459,9 @@ class _AlternativeCard extends StatelessWidget {
       key: Key('alternative-${plan.id}'),
       elevated: true,
       radius: 18,
-      borderColor: accepted
-          ? AppColors.success
-          : selected
-          ? AppColors.primary
-          : AppColors.outline,
-      padding: const EdgeInsets.all(15),
+      onTap: onInspect,
+      borderColor: accepted || selected ? context.mvp3.accent : context.mvp3.line,
+      padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1341,25 +1472,36 @@ class _AlternativeCard extends StatelessWidget {
                   profileTitle,
                   style: text.titleMedium?.copyWith(
                     fontWeight: FontWeight.w700,
+                    color: context.mvp3.ink,
                   ),
                 ),
               ),
-              if (accepted)
-                const StatusPill(
+              if (!plan.selectable)
+                StatusPill(
+                  label: 'Đã lỗi thời',
+                  background: context.mvp3.isDark
+                      ? const Color(0xFF282218)
+                      : const Color(0xFFFAF6EC),
+                  foreground: context.mvp3.isDark
+                      ? const Color(0xFFF3C669)
+                      : const Color(0xFF9A6700),
+                )
+              else if (accepted)
+                StatusPill(
                   icon: Icons.check_circle_rounded,
                   label: 'Đã lưu',
-                  background: AppColors.successSoft,
-                  foreground: AppColors.success,
+                  background: context.mvp3.soft,
+                  foreground: context.mvp3.accent,
                 )
               else if (selected)
-                const StatusPill(
+                StatusPill(
                   label: 'Đang chọn',
-                  background: AppColors.sand,
-                  foreground: AppColors.primaryDark,
+                  background: context.mvp3.soft,
+                  foreground: context.mvp3.accent,
                 ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           Wrap(
             spacing: 6,
             runSpacing: 6,
@@ -1367,80 +1509,201 @@ class _AlternativeCard extends StatelessWidget {
               StatusPill(
                 icon: Icons.place_outlined,
                 label: '${plan.activities.length} điểm',
-                background: AppColors.surfaceLow,
-                foreground: AppColors.muted,
+                background: context.mvp3.ground,
+                foreground: context.mvp3.muted,
               ),
               StatusPill(
                 icon: Icons.route_outlined,
-                label: '${plan.totalKm.toStringAsFixed(1)} km',
-                background: AppColors.surfaceLow,
-                foreground: AppColors.muted,
+                label:
+                    '${plan.totalKm.toStringAsFixed(1).replaceAll('.', ',')} km',
+                background: context.mvp3.ground,
+                foreground: context.mvp3.muted,
               ),
               StatusPill(
                 icon: Icons.payments_outlined,
                 label: 'Dự kiến ${moneyVnd(plan.totalCost)}',
-                background: AppColors.surfaceLow,
-                foreground: AppColors.ink,
+                background: context.mvp3.ground,
+                foreground: context.mvp3.ink,
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          for (final day in plan.daysInPlan) ...[
-            if (plan.daysInPlan.length > 1 || day > 1)
-              Padding(
-                padding: const EdgeInsets.only(top: 4, bottom: 6),
-                child: Text(
-                  'Ngày $day',
-                  style: text.labelLarge?.copyWith(color: AppColors.primary),
-                ),
-              ),
-            for (final activity in plan.activitiesForDay(day))
-              Padding(
-                padding: const EdgeInsets.only(bottom: 7),
-                child: Row(
+          const SizedBox(height: 14),
+          for (var dayIdx = 0; dayIdx < plan.daysInPlan.length; dayIdx++) ...[
+            Builder(
+              builder: (context) {
+                final t = context.mvp3;
+                final day = plan.daysInPlan[dayIdx];
+                final dayActs = plan.activitiesForDay(day);
+                return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SizedBox(
-                      width: 48,
-                      child: Text(
-                        '${activity['start'] ?? activity['start_time'] ?? ''}',
-                        style: AppTheme.numeric(
-                          text.labelMedium?.copyWith(color: AppColors.primary),
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: FutureBuilder<PoiItem?>(
-                        future:
-                            activity['name'] != null ||
-                                activity['title'] != null
-                            ? null
-                            : resolvePlace(
-                                activity['poi_id']?.toString() ?? '',
+                    if (plan.daysInPlan.length > 1 || day > 1) ...[
+                      if (dayIdx > 0) ...[
+                        const SizedBox(height: 6),
+                        Divider(height: 20, color: t.line),
+                      ],
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Row(
+                          children: [
+                            Text(
+                              'Ngày $day',
+                              style: text.titleSmall?.copyWith(
+                                color: t.ink,
+                                fontWeight: FontWeight.w700,
                               ),
-                        builder: (_, snapshot) => Text(
-                          '${activity['name'] ?? activity['title'] ?? snapshot.data?.name ?? (snapshot.connectionState == ConnectionState.waiting ? 'Đang tải địa điểm…' : 'Chưa tải được tên địa điểm')}',
-                          style: text.bodyMedium?.copyWith(
-                            color: AppColors.ink,
-                          ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: t.soft,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                '${dayActs.length} điểm',
+                                style: TextStyle(
+                                  color: t.accent,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ),
+                    ],
+                    for (var i = 0; i < dayActs.length; i++)
+                      Builder(
+                        builder: (context) {
+                          final activity = dayActs[i];
+                          final isLast = i == dayActs.length - 1;
+                          final start =
+                              '${activity['start'] ?? activity['start_time'] ?? ''}';
+                          final end =
+                              '${activity['end'] ?? activity['end_time'] ?? ''}';
+                          return IntrinsicHeight(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                SizedBox(
+                                  width: 46,
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(top: 1),
+                                    child: Text(
+                                      start,
+                                      style: AppTheme.numeric(
+                                        text.labelMedium?.copyWith(
+                                          color: t.accent,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                SizedBox(
+                                  width: 18,
+                                  child: Column(
+                                    children: [
+                                      const SizedBox(height: 5),
+                                      Container(
+                                        width: 8,
+                                        height: 8,
+                                        decoration: BoxDecoration(
+                                          color: i == 0 ? t.accent : t.paper,
+                                          border: Border.all(
+                                            color: t.accent,
+                                            width: 1.8,
+                                          ),
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                      if (!isLast)
+                                        Expanded(
+                                          child: Container(
+                                            width: 1.5,
+                                            margin: const EdgeInsets.symmetric(
+                                              vertical: 3,
+                                            ),
+                                            color: t.line,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                                Expanded(
+                                  child: Padding(
+                                    padding: EdgeInsets.only(
+                                      bottom: isLast ? 4 : 11,
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        FutureBuilder<PoiItem?>(
+                                          future:
+                                              activity['name'] != null ||
+                                                  activity['title'] != null
+                                              ? null
+                                              : resolvePlace(
+                                                  activity['poi_id']
+                                                          ?.toString() ??
+                                                      '',
+                                                ),
+                                          builder: (_, snapshot) => Text(
+                                            '${activity['name'] ?? activity['title'] ?? snapshot.data?.name ?? (snapshot.connectionState == ConnectionState.waiting ? 'Đang tải địa điểm…' : 'Chưa tải được tên địa điểm')}',
+                                            style: text.bodyMedium?.copyWith(
+                                              color: t.ink,
+                                              fontWeight: FontWeight.w500,
+                                              height: 1.32,
+                                            ),
+                                          ),
+                                        ),
+                                        if (end.isNotEmpty && end != start)
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              top: 2,
+                                            ),
+                                            child: Text(
+                                              '$start – $end',
+                                              style: AppTheme.numeric(
+                                                text.bodySmall?.copyWith(
+                                                  color: t.muted,
+                                                  fontSize: 11.5,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
                   ],
-                ),
-              ),
+                );
+              },
+            ),
           ],
-          PlanMetadata(plan: plan, padding: const EdgeInsets.only(top: 6)),
+          PlanMetadata(plan: plan, padding: const EdgeInsets.only(top: 10)),
           for (final conflict in plan.mustVisitConflicts)
             if (conflict['poi_id'] case final String id)
               if (!plan.mustVisitOverride.contains(id))
                 Container(
                   margin: const EdgeInsets.only(top: 8),
-                  padding: const EdgeInsets.all(10),
+                  padding: const EdgeInsets.all(11),
                   decoration: BoxDecoration(
-                    color: AppColors.warningSoft,
+                    color: context.mvp3.isDark
+                        ? const Color(0xFF282218)
+                        : const Color(0xFFFAF6EC),
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFFDE68A)),
+                    border: Border.all(color: context.mvp3.line),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1451,7 +1714,9 @@ class _AlternativeCard extends StatelessWidget {
                           'accessibility' => 'Không phù hợp nhu cầu tiếp cận',
                           _ => 'Trùng sở thích cần tránh',
                         }}',
-                        style: text.bodySmall?.copyWith(color: AppColors.ink),
+                        style: text.bodySmall?.copyWith(
+                          color: context.mvp3.ink,
+                        ),
                       ),
                       if (conflict['can_override'] == true &&
                           onKeepPlace != null &&
@@ -1469,31 +1734,60 @@ class _AlternativeCard extends StatelessWidget {
                     ],
                   ),
                 ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
           if (onPreview != null && plan.activities.isNotEmpty)
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton.icon(
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
                 key: Key('preview-plan-${plan.id}'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 44),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  side: BorderSide(color: context.mvp3.line),
+                  foregroundColor: context.mvp3.ink,
+                ),
                 onPressed: onPreview,
-                icon: const Icon(Icons.route_outlined, size: 18),
+                icon: Icon(
+                  Icons.route_outlined,
+                  size: 18,
+                  color: context.mvp3.accent,
+                ),
                 label: const Text('Xem lộ trình dự kiến'),
               ),
             ),
-          if (accepted)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                'Đã lưu vào lịch trình',
-                style: text.labelMedium?.copyWith(color: AppColors.success),
-              ),
-            )
-          else if (isLive && !previewOnly && plan.gatePassed) ...[
-            const SizedBox(height: 6),
+          if (accepted) ...[
+            const SizedBox(height: 8),
             SizedBox(
               width: double.infinity,
-              child: OutlinedButton(
+              child: FilledButton.tonalIcon(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 44),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                onPressed: onViewSaved,
+                icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
+                label: const Text('Đã lưu · Xem lịch trình'),
+              ),
+            ),
+          ] else if (isLive &&
+              !previewOnly &&
+              plan.gatePassed &&
+              plan.selectable) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
                 key: Key('accept-plan-${plan.id}'),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 44),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
                 onPressed: busy ? null : onSelect,
                 child: const Text('Chọn lịch này'),
               ),
@@ -1581,43 +1875,52 @@ class TripArchiveButton extends StatelessWidget {
     onPressed: () => showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-          children: [
-            Text(
-              'Khôi phục chuyến đi',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 8),
-            for (final trip in [...state.archivedTrips, ...state.deletedTrips])
-              ListTile(
-                title: Text(trip.title),
-                subtitle: Text(
-                  state.deletedTrips.any((item) => item.id == trip.id)
-                      ? 'Trong thùng rác'
-                      : 'Đã lưu trữ',
-                ),
-                trailing: TextButton(
-                  onPressed: state.isMutating
-                      ? null
-                      : () async {
-                          try {
-                            await state.restoreTrip(trip);
-                            if (sheetContext.mounted) {
-                              Navigator.pop(sheetContext);
-                            }
-                          } catch (_) {
-                            if (sheetContext.mounted) {
-                              _error(sheetContext, state.errorMessage);
-                            }
-                          }
-                        },
-                  child: const Text('Khôi phục'),
-                ),
+      builder: (sheetContext) => AnimatedBuilder(
+        animation: state,
+        builder: (sheetContext, _) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+            children: [
+              Text(
+                'Khôi phục chuyến đi',
+                style: Theme.of(context).textTheme.titleLarge,
               ),
-          ],
+              const SizedBox(height: 8),
+              for (final trip in [...state.archivedTrips, ...state.deletedTrips])
+                ListTile(
+                  title: Text(trip.title),
+                  subtitle: Text(
+                    state.deletedTrips.any((item) => item.id == trip.id)
+                        ? 'Trong thùng rác'
+                        : 'Đã lưu trữ',
+                  ),
+                  trailing: TextButton(
+                    onPressed: state.isMutating
+                        ? null
+                        : () async {
+                            try {
+                              await state.restoreTrip(trip);
+                              if (sheetContext.mounted) {
+                                Navigator.pop(sheetContext);
+                              }
+                              if (context.mounted) {
+                                showAppSuccess(
+                                  context,
+                                  'Đã khôi phục chuyến đi "${trip.title}".',
+                                );
+                              }
+                            } catch (_) {
+                              if (sheetContext.mounted) {
+                                _error(sheetContext, state.errorMessage);
+                              }
+                            }
+                          },
+                    child: const Text('Khôi phục'),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     ),
@@ -1630,43 +1933,84 @@ class _DaySelector extends StatelessWidget {
   final AppState state;
 
   @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-    scrollDirection: Axis.horizontal,
-    child: Row(
-      children: [
-        for (var index = 0; index < state.tripDates.length; index++) ...[
-          if (index > 0) const SizedBox(width: 8),
-          Builder(
-            builder: (context) {
-              final date = state.tripDates[index];
-              final selected =
-                  state.selectedTripDate != null &&
-                  DateUtils.isSameDay(state.selectedTripDate, date);
-              return ChoiceChip(
-                selected: selected,
-                showCheckmark: false,
-                selectedColor: AppColors.primary,
-                backgroundColor: AppColors.surface,
-                side: BorderSide(
-                  color: selected ? AppColors.primary : AppColors.outlineStrong,
+  Widget build(BuildContext context) {
+    final t = context.mvp3;
+    final dates = state.tripDates;
+    final useEqual =
+        dates.length <= 3 && MediaQuery.textScalerOf(context).scale(14) <= 17;
+
+    Widget buildDayTab(int index, {required bool expand}) {
+      final date = dates[index];
+      final selected =
+          state.selectedTripDate != null &&
+          DateUtils.isSameDay(state.selectedTripDate, date);
+      final dayShort = '${date.day}/${date.month}';
+      final tab = Material(
+        color: selected ? t.paper : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        elevation: selected && !t.isDark ? 1 : 0,
+        shadowColor: Colors.black12,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => state.selectTripDate(date),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 38),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            alignment: Alignment.center,
+            decoration: selected && t.isDark
+                ? BoxDecoration(
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: t.line),
+                  )
+                : null,
+            child: Text(
+              'Ngày ${index + 1} · $dayShort',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTheme.numeric(
+                TextStyle(
+                  fontFamily: 'Be Vietnam Pro',
+                  fontSize: 12.5,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  color: selected ? t.ink : t.muted,
                 ),
-                labelStyle: AppTheme.numeric(
-                  TextStyle(
-                    fontFamily: 'Be Vietnam Pro',
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: selected ? Colors.white : AppColors.ink,
-                  ),
-                ),
-                label: Text('Ngày ${index + 1} · ${_shortDate(date)}'),
-                onSelected: (_) => state.selectTripDate(date),
-              );
-            },
+              ),
+            ),
           ),
-        ],
-      ],
-    ),
-  );
+        ),
+      );
+      return expand ? Expanded(child: tab) : tab;
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: t.ground,
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: t.line),
+      ),
+      child: useEqual
+          ? Row(
+              children: [
+                for (var index = 0; index < dates.length; index++) ...[
+                  if (index > 0) const SizedBox(width: 4),
+                  buildDayTab(index, expand: true),
+                ],
+              ],
+            )
+          : SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (var index = 0; index < dates.length; index++) ...[
+                    if (index > 0) const SizedBox(width: 4),
+                    buildDayTab(index, expand: false),
+                  ],
+                ],
+              ),
+            ),
+    );
+  }
 }
 
 class _PlannedStopTimelineRow extends StatelessWidget {
@@ -1760,28 +2104,31 @@ class _EmptyActivities extends StatelessWidget {
   const _EmptyActivities();
 
   @override
-  Widget build(BuildContext context) => SurfaceCard(
-    color: AppColors.surfaceLow,
-    padding: const EdgeInsets.all(18),
-    child: Row(
-      children: [
-        const IconBadge(
-          icon: Icons.edit_calendar_rounded,
-          background: AppColors.surface,
-          foreground: AppColors.primary,
-          size: 42,
-          iconSize: 21,
-        ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Text(
-            'Chưa có hoạt động trong ngày này. Thêm địa điểm hoặc lập lịch để bắt đầu.',
-            style: Theme.of(context).textTheme.bodyMedium,
+  Widget build(BuildContext context) {
+    final t = context.mvp3;
+    return SurfaceCard(
+      color: t.ground,
+      padding: const EdgeInsets.all(18),
+      child: Row(
+        children: [
+          IconBadge(
+            icon: Icons.edit_calendar_rounded,
+            background: t.paper,
+            foreground: t.accent,
+            size: 42,
+            iconSize: 21,
           ),
-        ),
-      ],
-    ),
-  );
+          const SizedBox(width: 14),
+          Expanded(
+            child: Text(
+              'Chưa có hoạt động trong ngày này. Thêm địa điểm hoặc lập lịch để bắt đầu.',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _ActivityTile extends StatelessWidget {
@@ -2106,6 +2453,14 @@ class _TripEditorState extends State<TripEditor> {
                 ),
                 onChanged: (value) => setState(() => _days = value!),
               ),
+              if (_days > 2) ...[
+                const SizedBox(height: 10),
+                const AppInlineAlert(
+                  kind: AppAlertKind.info,
+                  message:
+                      'Lập lịch AI tự động hiện tối ưu cho chuyến 1–2 ngày. Với chuyến dài hơn, bạn vẫn có thể thêm và sắp xếp hoạt động cho từng ngày.',
+                ),
+              ],
               const SizedBox(height: 24),
               Text(
                 'Người đi và ngân sách',
@@ -2263,6 +2618,19 @@ class _ActivityEditorState extends State<ActivityEditor> {
   String _category = 'visit';
   List<PoiItem> _results = [];
   bool _searching = false;
+  bool _searchedEmpty = false;
+  String? _searchError;
+
+  static const _baseCategories = <String, String>{
+    'visit': 'Tham quan',
+    'food': 'Ăn uống',
+    'transport': 'Di chuyển',
+    'ticket': 'Vé',
+    'nature': 'Thiên nhiên',
+    'museum': 'Bảo tàng',
+    'beach': 'Biển',
+    'custom': 'Hoạt động riêng',
+  };
 
   @override
   void initState() {
@@ -2277,11 +2645,12 @@ class _ActivityEditorState extends State<ActivityEditor> {
     );
     _duration = TextEditingController(
       text:
-          '${item == null ? 60 : item.endAt.difference(item.startAt).inMinutes}',
+          '${item == null ? 60 : item.endAt.difference(item.startAt).inMinutes.clamp(5, 960)}',
     );
     _cost = TextEditingController(text: '${item?.estimatedCostVnd ?? 0}');
     _poiId = item?.poiId;
-    _category = item?.category ?? 'visit';
+    final rawCategory = item?.category.trim() ?? '';
+    _category = rawCategory.isEmpty ? 'visit' : rawCategory;
   }
 
   @override
@@ -2302,13 +2671,28 @@ class _ActivityEditorState extends State<ActivityEditor> {
   }
 
   Future<void> _findPoi() async {
-    setState(() => _searching = true);
+    setState(() {
+      _searching = true;
+      _searchedEmpty = false;
+      _searchError = null;
+    });
     try {
-      _results = await widget.state.searchPois(_search.text.trim());
+      final found = await widget.state.searchPois(_search.text.trim());
+      if (!mounted) return;
+      setState(() {
+        _results = found;
+        _searchedEmpty = found.isEmpty;
+      });
     } catch (_) {
-      _results = [];
+      if (!mounted) return;
+      setState(() {
+        _results = [];
+        _searchError =
+            widget.state.errorMessage ?? 'Không thể tìm địa điểm lúc này.';
+      });
+    } finally {
+      if (mounted) setState(() => _searching = false);
     }
-    if (mounted) setState(() => _searching = false);
   }
 
   void _selectPoi(PoiItem poi) {
@@ -2318,6 +2702,8 @@ class _ActivityEditorState extends State<ActivityEditor> {
       _lat.text = '${poi.latitude}';
       _lon.text = '${poi.longitude}';
       _results = [];
+      _searchedEmpty = false;
+      _searchError = null;
     });
   }
 
@@ -2389,6 +2775,7 @@ class _ActivityEditorState extends State<ActivityEditor> {
 
   void _save() {
     if (!_formKey.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
     final parts = _time.text.split(':');
     final tripDate =
         widget.activity?.startAt ??
@@ -2406,13 +2793,54 @@ class _ActivityEditorState extends State<ActivityEditor> {
       'poi_id': _poiId,
       'title': _title.text.trim(),
       'notes': _notes.text.trim(),
-      'latitude': double.parse(_lat.text),
-      'longitude': double.parse(_lon.text),
+      if (widget.state.isDemoManagement) ...{
+        'latitude': double.tryParse(_lat.text) ?? 16.0544,
+        'longitude': double.tryParse(_lon.text) ?? 108.2022,
+      },
       'start_at': start.toIso8601String(),
       'end_at': end.toIso8601String(),
       'category': _category,
       'estimated_cost_vnd': int.parse(_cost.text),
     });
+  }
+
+  int? _toMinutes(String value) {
+    final m = RegExp(r'^([01]\d|2[0-3]):([0-5]\d)').firstMatch(value.trim());
+    if (m == null) return null;
+    return int.parse(m[1]!) * 60 + int.parse(m[2]!);
+  }
+
+  String? _validateStartTime(String? value) {
+    final basic = _timeValidator(value);
+    if (basic != null) return basic;
+    final trip = widget.state.activeTrip;
+    if (trip == null) return null;
+    final startMin = _toMinutes(value!);
+    final dayStartMin = _toMinutes(trip.dayStart);
+    final dayEndMin = _toMinutes(trip.dayEnd);
+    if (startMin != null && dayStartMin != null && startMin < dayStartMin) {
+      return 'Từ ${trip.dayStart.substring(0, 5)} trở đi';
+    }
+    if (startMin != null && dayEndMin != null && startMin >= dayEndMin) {
+      return 'Trước ${trip.dayEnd.substring(0, 5)}';
+    }
+    return null;
+  }
+
+  String? _validateDuration(String? value) {
+    final number = int.tryParse(value?.trim() ?? '');
+    if (number == null || number < 5) return 'Tối thiểu 5 phút';
+    if (number > 960) return 'Tối đa 960 phút';
+    final startMin = _toMinutes(_time.text);
+    if (startMin != null && startMin + number > 23 * 60 + 59) {
+      return 'Không vượt quá 23:59';
+    }
+    final trip = widget.state.activeTrip;
+    final dayEndMin = trip == null ? null : _toMinutes(trip.dayEnd);
+    if (startMin != null && dayEndMin != null && startMin + number > dayEndMin) {
+      return 'Kết thúc trước ${trip!.dayEnd.substring(0, 5)}';
+    }
+    return null;
   }
 
   @override
@@ -2466,13 +2894,27 @@ class _ActivityEditorState extends State<ActivityEditor> {
                 ),
               ],
             ),
+            if (_searchError != null) ...[
+              const SizedBox(height: 8),
+              AppInlineAlert(
+                message: _searchError!,
+                onDismiss: () => setState(() => _searchError = null),
+              ),
+            ] else if (_searchedEmpty) ...[
+              const SizedBox(height: 8),
+              const AppInlineAlert(
+                kind: AppAlertKind.info,
+                message:
+                    'Không tìm thấy địa điểm khớp. Bạn vẫn có thể nhập tên hoạt động riêng bên dưới.',
+              ),
+            ],
             if (_results.isNotEmpty)
               Container(
                 constraints: const BoxConstraints(maxHeight: 180),
                 margin: const EdgeInsets.only(top: 6),
                 decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  border: Border.all(color: AppColors.outline),
+                  color: context.mvp3.paper,
+                  border: Border.all(color: context.mvp3.line),
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: ListView.builder(
@@ -2513,34 +2955,36 @@ class _ActivityEditorState extends State<ActivityEditor> {
               decoration: const InputDecoration(labelText: 'Tên địa điểm'),
               validator: _required,
             ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _lat,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                      signed: true,
+            if (widget.state.isDemoManagement) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _lat,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                        signed: true,
+                      ),
+                      decoration: const InputDecoration(labelText: 'Vĩ độ'),
+                      validator: _coordinate,
                     ),
-                    decoration: const InputDecoration(labelText: 'Vĩ độ'),
-                    validator: _coordinate,
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TextFormField(
-                    controller: _lon,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                      signed: true,
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _lon,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                        signed: true,
+                      ),
+                      decoration: const InputDecoration(labelText: 'Kinh độ'),
+                      validator: _coordinate,
                     ),
-                    decoration: const InputDecoration(labelText: 'Kinh độ'),
-                    validator: _coordinate,
                   ),
-                ),
-              ],
-            ),
+                ],
+              ),
+            ],
             const SizedBox(height: 10),
             Row(
               children: [
@@ -2551,7 +2995,7 @@ class _ActivityEditorState extends State<ActivityEditor> {
                       labelText: 'Bắt đầu',
                       hintText: '09:00',
                     ),
-                    validator: _timeValidator,
+                    validator: _validateStartTime,
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -2560,7 +3004,7 @@ class _ActivityEditorState extends State<ActivityEditor> {
                     controller: _duration,
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(labelText: 'Số phút'),
-                    validator: _positive,
+                    validator: _validateDuration,
                   ),
                 ),
               ],
@@ -2574,17 +3018,17 @@ class _ActivityEditorState extends State<ActivityEditor> {
                     isExpanded: true,
                     initialValue: _category,
                     decoration: const InputDecoration(labelText: 'Loại'),
-                    items: const [
-                      DropdownMenuItem(
-                        value: 'visit',
-                        child: Text('Tham quan'),
-                      ),
-                      DropdownMenuItem(value: 'food', child: Text('Ăn uống')),
-                      DropdownMenuItem(
-                        value: 'transport',
-                        child: Text('Di chuyển'),
-                      ),
-                      DropdownMenuItem(value: 'ticket', child: Text('Vé')),
+                    items: [
+                      for (final entry in _baseCategories.entries)
+                        DropdownMenuItem(
+                          value: entry.key,
+                          child: Text(entry.value),
+                        ),
+                      if (!_baseCategories.containsKey(_category))
+                        DropdownMenuItem(
+                          value: _category,
+                          child: Text(poiTypeLabel(_category)),
+                        ),
                     ],
                     onChanged: (value) => setState(() => _category = value!),
                   ),
@@ -2651,10 +3095,6 @@ class _PoiEvidenceRow extends StatelessWidget {
 
 String? _required(String? value) =>
     value == null || value.trim().isEmpty ? 'Không được để trống' : null;
-String? _positive(String? value) {
-  final number = int.tryParse(value ?? '');
-  return number == null || number < 1 ? 'Nhập số lớn hơn 0' : null;
-}
 
 String? _nonNegative(String? value) {
   final number = int.tryParse(value ?? '');
@@ -2705,7 +3145,5 @@ Future<bool> _confirm(
     false;
 
 void _error(BuildContext context, String? message) {
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(content: Text(message ?? 'Không thể hoàn tất thao tác.')),
-  );
+  showAppError(context, message ?? 'Không thể hoàn tất thao tác.');
 }

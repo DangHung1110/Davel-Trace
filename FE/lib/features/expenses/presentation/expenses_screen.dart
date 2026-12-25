@@ -1,14 +1,21 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../app_state.dart';
+import '../../../shared/widgets/app_alerts.dart';
 import '../../../shared/widgets/app_header.dart';
 import '../../../shared/widgets/mvp3_components.dart';
 import '../../../shared/widgets/surface_card.dart';
 import '../../../theme/app_theme.dart';
 import '../../management/domain/models.dart';
+
+DateTime _vnDate(DateTime dt) =>
+    dt.toUtc().add(const Duration(hours: 7));
+
+String _vnIsoDate(DateTime dt) {
+  final local = _vnDate(dt);
+  return '${local.year.toString().padLeft(4, '0')}-${local.month.toString().padLeft(2, '0')}-${local.day.toString().padLeft(2, '0')}';
+}
 
 class ExpensesScreen extends StatefulWidget {
   const ExpensesScreen({
@@ -30,10 +37,12 @@ enum _ExpenseAction { edit, delete }
 class _ExpensesScreenState extends State<ExpensesScreen> {
   String _category = 'all';
   String _date = 'all';
+  String? _lastTripId;
 
   Future<void> _edit({ExpenseItem? expense}) async {
-    if (widget.state.activeTrip == null) return;
-    final data = await showModalBottomSheet<Map<String, dynamic>>(
+    final trip = widget.state.activeTrip;
+    if (trip == null) return;
+    final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -41,13 +50,18 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       builder: (_) => ExpenseEditor(
         expense: expense,
         initialDate: widget.state.selectedTripDate,
+        firstDate: trip.startDate,
+        lastDate: trip.endDate,
+        onSave: (data) =>
+            widget.state.saveExpense(existing: expense, data: data),
+        errorMessage: () => widget.state.errorMessage,
       ),
     );
-    if (data == null || !mounted) return;
-    try {
-      await widget.state.saveExpense(existing: expense, data: data);
-    } catch (_) {
-      if (mounted) _error(widget.state.errorMessage);
+    if (saved == true && mounted) {
+      showAppSuccess(
+        context,
+        expense == null ? 'Đã thêm khoản chi mới.' : 'Đã cập nhật khoản chi.',
+      );
     }
   }
 
@@ -76,53 +90,87 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     if (confirmed != true || !mounted) return;
     try {
       await widget.state.deleteExpense(expense);
-    } catch (_) {
-      if (mounted) _error(widget.state.errorMessage);
-    }
-  }
-
-  Future<void> _export() async {
-    try {
-      final payload = await widget.state.exportExpenses(
-        date: _date == 'all' ? null : _date,
-        category: _category == 'all' ? null : _category,
-      );
-      await Clipboard.setData(
-        ClipboardData(
-          text: const JsonEncoder.withIndent('  ').convert(payload),
-        ),
-      );
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Đã sao chép dữ liệu chi tiêu.')),
-        );
+        showAppSuccess(context, 'Đã xóa khoản chi "${expense.label}".');
       }
     } catch (_) {
       if (mounted) _error(widget.state.errorMessage);
     }
   }
 
-  void _error(String? message) => ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(content: Text(message ?? 'Không thể hoàn tất thao tác.')),
-  );
+  Future<void> _export() async {
+    final trip = widget.state.activeTrip;
+    if (trip == null) return;
+    try {
+      final payload = await widget.state.exportExpenses(
+        date: _date == 'all' ? null : _date,
+        category: _category == 'all' ? null : _category,
+      );
+      final items = (payload['items'] as List? ?? const [])
+          .whereType<Map>()
+          .toList();
+      final summary = payload['summary'] as Map?;
+      final spent = (summary?['spent_vnd'] as num?)?.round() ?? 0;
+      final buffer = StringBuffer()
+        ..writeln('Tổng hợp chi tiêu — ${trip.title}')
+        ..writeln(
+          'Tổng đã chi: ${moneyVnd(spent)} (${items.length} khoản chi)',
+        );
+      if (_date != 'all') buffer.writeln('Ngày lọc: $_date');
+      if (_category != 'all') {
+        buffer.writeln('Danh mục: ${_categoryLabel(_category)}');
+      }
+      if (items.isNotEmpty) {
+        buffer.writeln();
+        for (final item in items) {
+          final rawDate = DateTime.tryParse(item['spent_at']?.toString() ?? '');
+          final local = rawDate == null ? null : _vnDate(rawDate);
+          final dayText = local == null
+              ? ''
+              : '${local.day}/${local.month}/${local.year} · ';
+          final amount = (item['amount_vnd'] as num?)?.round() ?? 0;
+          final cat = _categoryLabel(item['category']?.toString() ?? 'other');
+          buffer.writeln(
+            '- $dayText${item['label']} ($cat): ${moneyVnd(amount)}',
+          );
+        }
+      }
+      await Clipboard.setData(ClipboardData(text: buffer.toString().trim()));
+      if (mounted) {
+        showAppSuccess(context, 'Đã sao chép bảng tổng hợp chi tiêu.');
+      }
+    } catch (_) {
+      if (mounted) _error(widget.state.errorMessage);
+    }
+  }
+
+  void _error(String? message) =>
+      showAppError(context, message ?? 'Không thể hoàn tất thao tác.');
 
   @override
   Widget build(BuildContext context) {
     final state = widget.state;
     final trip = state.activeTrip;
+    if (_lastTripId != trip?.id) {
+      _lastTripId = trip?.id;
+      _category = 'all';
+      _date = 'all';
+    }
     final summary = state.expenseSummary;
+    final canMutate =
+        trip != null &&
+        (state.isDemoManagement || trip.status == 'available');
     final pendingSync =
         state.syncStatus?.usingStaleCache == true ||
         (state.syncStatus?.pendingCount ?? 0) > 0;
     final visible = state.expenses.where((expense) {
-      final expenseDate =
-          '${expense.spentAt.year.toString().padLeft(4, '0')}-${expense.spentAt.month.toString().padLeft(2, '0')}-${expense.spentAt.day.toString().padLeft(2, '0')}';
+      final expenseDate = _vnIsoDate(expense.spentAt);
       return (_category == 'all' || expense.category == _category) &&
           (_date == 'all' || expenseDate == _date);
     }).toList();
     final t = context.mvp3;
     final progress = summary.budgetVnd == 0
-        ? 0.0
+        ? (summary.spentVnd > 0 ? 1.0 : 0.0)
         : (summary.spentVnd / summary.budgetVnd);
     final text = Theme.of(context).textTheme;
     return Material(
@@ -202,17 +250,29 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                         caption: 'Đã chi · ${trip.title}',
                         spentText: moneyVnd(summary.spentVnd),
                         unit: '',
-                        remainingText: summary.remainingVnd >= 0
+                        remainingText: summary.budgetVnd <= 0
+                            ? 'Chưa đặt hạn mức'
+                            : summary.remainingVnd >= 0
                             ? 'Còn ${moneyVnd(summary.remainingVnd)}'
                             : 'Vượt ${moneyVnd(summary.remainingVnd.abs())}',
                         ratio: progress,
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 10),
                       Mvp3SectionHeading(
                         title: 'Theo danh mục',
-                        trailingText: '${moneyVnd(summary.budgetVnd)} dự chi',
+                        trailingText: summary.budgetVnd > 0
+                            ? '${moneyVnd(summary.budgetVnd)} dự chi'
+                            : 'Chưa đặt dự chi',
                       ),
-                      _Mvp3CategoryBreakdown(expenses: state.expenses),
+                      SurfaceCard(
+                        color: t.ground,
+                        radius: 14,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        child: _Mvp3CategoryBreakdown(expenses: state.expenses),
+                      ),
                       if (summary.alert != 'none') ...[
                         const SizedBox(height: 12),
                         SurfaceCard(
@@ -247,49 +307,33 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                         ),
                       ],
                       const SizedBox(height: 16),
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            _FilterPill(
-                              label: 'Mọi ngày',
-                              selected: _date == 'all',
-                              onSelected: () => setState(() => _date = 'all'),
-                            ),
-                            ...state.tripDates.map((date) {
-                              final key =
-                                  '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
-                              return _FilterPill(
-                                label: '${date.day}/${date.month}',
-                                selected: _date == key,
-                                onSelected: () => setState(() => _date = key),
-                              );
-                            }),
-                          ],
-                        ),
+                      _DateSegmentBar(
+                        selected: _date,
+                        dates: state.tripDates,
+                        onSelect: (value) => setState(() => _date = value),
                       ),
-                      const SizedBox(height: 8),
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children:
-                              {
-                                'all': 'Tất cả',
-                                'food': 'Ăn uống',
-                                'ticket': 'Vé',
-                                'transport': 'Di chuyển',
-                                'accommodation': 'Lưu trú',
-                                'shopping': 'Mua sắm',
-                                'other': 'Khác',
-                              }.entries.map((entry) {
-                                return _FilterPill(
-                                  label: entry.value,
-                                  selected: _category == entry.key,
-                                  onSelected: () =>
-                                      setState(() => _category = entry.key),
-                                );
-                              }).toList(),
-                        ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 7,
+                        runSpacing: 7,
+                        children: {
+                          'all': 'Tất cả',
+                          'food': 'Ăn uống',
+                          'ticket': 'Vé',
+                          'transport': 'Di chuyển',
+                          'accommodation': 'Lưu trú',
+                          'shopping': 'Mua sắm',
+                          'other': 'Khác',
+                        }.entries
+                            .map(
+                              (entry) => _FilterPill(
+                                label: entry.value,
+                                selected: _category == entry.key,
+                                onSelected: () =>
+                                    setState(() => _category = entry.key),
+                              ),
+                            )
+                            .toList(),
                       ),
                       const SizedBox(height: 18),
                       SectionHeader(
@@ -299,18 +343,18 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                           children: [
                             StatusPill(
                               label: '${visible.length} mục',
-                              background: AppColors.surfaceLow,
-                              foreground: AppColors.muted,
+                              background: t.ground,
+                              foreground: t.muted,
                             ),
                             const SizedBox(width: 4),
                             IconButton(
                               key: const Key('export-expenses-button'),
                               tooltip: 'Sao chép dữ liệu chi tiêu',
                               onPressed: state.isMutating ? null : _export,
-                              icon: const Icon(
+                              icon: Icon(
                                 Icons.ios_share_rounded,
                                 size: 19,
-                                color: AppColors.primary,
+                                color: t.accent,
                               ),
                             ),
                           ],
@@ -319,110 +363,116 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                       const SizedBox(height: 8),
                       if (visible.isEmpty)
                         SurfaceCard(
-                          color: AppColors.surfaceLow,
+                          color: t.ground,
                           padding: const EdgeInsets.all(18),
                           child: Row(
                             children: [
-                              const IconBadge(
+                              IconBadge(
                                 icon: Icons.receipt_long_rounded,
-                                background: AppColors.surface,
-                                foreground: AppColors.subtle,
+                                background: t.paper,
+                                foreground: t.muted,
                                 size: 40,
                                 iconSize: 20,
                               ),
                               const SizedBox(width: 12),
-                              Expanded(
-                                child: Text(
-                                  'Chưa có khoản chi trong nhóm này.',
-                                  style: text.bodyMedium,
-                                ),
-                              ),
-                            ],
-                          ),
-                        )
-                      else
-                        ...visible.map((expense) {
-                          final (catBg, catFg) = _categoryColors(
-                            expense.category,
-                          );
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: SurfaceCard(
-                              elevated: true,
-                              padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
-                              child: Row(
-                                children: [
-                                  IconBadge(
-                                    icon: _icon(expense.category),
-                                    background: catBg,
-                                    foreground: catFg,
-                                    size: 42,
-                                    iconSize: 20,
-                                    radius: 13,
+                                Expanded(
+                                  child: Text(
+                                    'Chưa có khoản chi ở mục này.',
+                                    style: text.bodyMedium,
                                   ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          expense.label,
-                                          style: text.titleSmall?.copyWith(
-                                            fontSize: 14.5,
-                                            color: AppColors.ink,
+                                ),
+                              ],
+                            ),
+                          )
+                        else
+                          ...visible.map((expense) {
+                            final (catBg, catFg) = _categoryColors(
+                              expense.category,
+                            );
+                            final localSpentAt = _vnDate(expense.spentAt);
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: SurfaceCard(
+                                elevated: true,
+                                padding: const EdgeInsets.fromLTRB(
+                                  14,
+                                  12,
+                                  6,
+                                  12,
+                                ),
+                                child: Row(
+                                  children: [
+                                    IconBadge(
+                                      icon: _icon(expense.category),
+                                      background: catBg,
+                                      foreground: catFg,
+                                      size: 42,
+                                      iconSize: 20,
+                                      radius: 13,
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            expense.label,
+                                            style: text.titleSmall?.copyWith(
+                                              fontSize: 14.5,
+                                              color: t.ink,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            '${_categoryLabel(expense.category)} · ${localSpentAt.day}/${localSpentAt.month}',
+                                            style: AppTheme.numeric(
+                                              text.bodySmall,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Flexible(
+                                      child: Text(
+                                        moneyVnd(expense.amountVnd),
+                                        textAlign: TextAlign.end,
+                                        style: AppTheme.numeric(
+                                          text.titleSmall?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                            color: t.ink,
                                           ),
                                         ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          '${_categoryLabel(expense.category)} · ${expense.spentAt.day}/${expense.spentAt.month}',
-                                          style: AppTheme.numeric(
-                                            text.bodySmall,
-                                          ),
+                                      ),
+                                    ),
+                                    PopupMenuButton<_ExpenseAction>(
+                                      tooltip: 'Tùy chọn khoản chi',
+                                      enabled: canMutate && !state.isMutating,
+                                      onSelected: (action) async {
+                                        switch (action) {
+                                          case _ExpenseAction.edit:
+                                            await _edit(expense: expense);
+                                          case _ExpenseAction.delete:
+                                            await _delete(expense);
+                                        }
+                                      },
+                                      itemBuilder: (context) => const [
+                                        PopupMenuItem(
+                                          value: _ExpenseAction.edit,
+                                          child: Text('Sửa khoản chi'),
+                                        ),
+                                        PopupMenuItem(
+                                          value: _ExpenseAction.delete,
+                                          child: Text('Xóa khoản chi'),
                                         ),
                                       ],
                                     ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Flexible(
-                                    child: Text(
-                                      moneyVnd(expense.amountVnd),
-                                      textAlign: TextAlign.end,
-                                      style: AppTheme.numeric(
-                                        text.titleSmall?.copyWith(
-                                          fontWeight: FontWeight.w700,
-                                          color: AppColors.ink,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  PopupMenuButton<_ExpenseAction>(
-                                    tooltip: 'Tùy chọn khoản chi',
-                                    enabled: !state.isMutating,
-                                    onSelected: (action) async {
-                                      switch (action) {
-                                        case _ExpenseAction.edit:
-                                          await _edit(expense: expense);
-                                        case _ExpenseAction.delete:
-                                          await _delete(expense);
-                                      }
-                                    },
-                                    itemBuilder: (context) => const [
-                                      PopupMenuItem(
-                                        value: _ExpenseAction.edit,
-                                        child: Text('Sửa khoản chi'),
-                                      ),
-                                      PopupMenuItem(
-                                        value: _ExpenseAction.delete,
-                                        child: Text('Xóa khoản chi'),
-                                      ),
-                                    ],
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
-                            ),
-                          );
-                        }),
+                            );
+                          }),
                     ],
                   ),
           ),
@@ -432,7 +482,8 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                 width: double.infinity,
                 child: FilledButton.icon(
                   key: const Key('add-expense-button'),
-                  onPressed: state.isMutating ? null : () => _edit(),
+                  onPressed:
+                      !canMutate || state.isMutating ? null : () => _edit(),
                   icon: const Icon(Icons.add_rounded, size: 20),
                   label: const Text('Thêm khoản chi'),
                 ),
@@ -440,6 +491,100 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
             ),
         ],
       ),
+    );
+  }
+}
+
+class _DateSegmentBar extends StatelessWidget {
+  const _DateSegmentBar({
+    required this.selected,
+    required this.dates,
+    required this.onSelect,
+  });
+
+  final String selected;
+  final List<DateTime> dates;
+  final ValueChanged<String> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.mvp3;
+    final items = <(String, String)>[
+      ('all', 'Mọi ngày'),
+      for (final date in dates)
+        (
+          '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}',
+          '${date.day}/${date.month}',
+        ),
+    ];
+    Widget buildTab(String key, String label, {required bool expand}) {
+      final active = selected == key;
+      final tab = Material(
+        color: active ? t.paper : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        elevation: active && !t.isDark ? 1 : 0,
+        shadowColor: Colors.black12,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => onSelect(key),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 36),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            alignment: Alignment.center,
+            decoration: active && t.isDark
+                ? BoxDecoration(
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: t.line),
+                  )
+                : null,
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTheme.numeric(
+                TextStyle(
+                  fontFamily: 'Be Vietnam Pro',
+                  fontSize: 12.5,
+                  fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                  color: active ? t.ink : t.muted,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      return expand ? Expanded(child: tab) : tab;
+    }
+
+    final useEqual =
+        items.length <= 4 && MediaQuery.textScalerOf(context).scale(14) <= 18;
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: t.ground,
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: t.line),
+      ),
+      child: useEqual
+          ? Row(
+              children: [
+                for (var i = 0; i < items.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 4),
+                  buildTab(items[i].$1, items[i].$2, expand: true),
+                ],
+              ],
+            )
+          : SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (var i = 0; i < items.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 4),
+                    buildTab(items[i].$1, items[i].$2, expand: false),
+                  ],
+                ],
+              ),
+            ),
     );
   }
 }
@@ -456,26 +601,34 @@ class _FilterPill extends StatelessWidget {
   final VoidCallback onSelected;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(right: 8),
-    child: ChoiceChip(
-      label: Text(label),
-      selected: selected,
-      showCheckmark: false,
-      selectedColor: AppColors.primary,
-      backgroundColor: AppColors.surface,
-      side: BorderSide(
-        color: selected ? AppColors.primary : AppColors.outlineStrong,
+  Widget build(BuildContext context) {
+    final t = context.mvp3;
+    return Material(
+      color: selected ? t.soft : t.paper,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(
+          color: selected ? t.accent.withValues(alpha: 0.42) : t.line,
+        ),
       ),
-      labelStyle: TextStyle(
-        fontFamily: 'Be Vietnam Pro',
-        fontSize: 12.5,
-        fontWeight: FontWeight.w600,
-        color: selected ? Colors.white : AppColors.ink,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onSelected,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontFamily: 'Be Vietnam Pro',
+              fontSize: 12.5,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+              color: selected ? t.accent : t.muted,
+            ),
+          ),
+        ),
       ),
-      onSelected: (_) => onSelected(),
-    ),
-  );
+    );
+  }
 }
 
 class _NoTripExpense extends StatelessWidget {
@@ -534,9 +687,21 @@ class _NoTripExpense extends StatelessWidget {
 }
 
 class ExpenseEditor extends StatefulWidget {
-  const ExpenseEditor({super.key, this.expense, this.initialDate});
+  const ExpenseEditor({
+    super.key,
+    this.expense,
+    this.initialDate,
+    this.firstDate,
+    this.lastDate,
+    this.onSave,
+    this.errorMessage,
+  });
   final ExpenseItem? expense;
   final DateTime? initialDate;
+  final DateTime? firstDate;
+  final DateTime? lastDate;
+  final Future<void> Function(Map<String, dynamic> data)? onSave;
+  final String? Function()? errorMessage;
 
   @override
   State<ExpenseEditor> createState() => _ExpenseEditorState();
@@ -549,6 +714,29 @@ class _ExpenseEditorState extends State<ExpenseEditor> {
   late final TextEditingController _notes;
   late String _category;
   late DateTime _spentAt;
+  bool _saving = false;
+  String? _saveError;
+
+  DateTime _clampDate(DateTime date) {
+    final day = DateTime(date.year, date.month, date.day);
+    final minDay = widget.firstDate == null
+        ? null
+        : DateTime(
+            widget.firstDate!.year,
+            widget.firstDate!.month,
+            widget.firstDate!.day,
+          );
+    final maxDay = widget.lastDate == null
+        ? null
+        : DateTime(
+            widget.lastDate!.year,
+            widget.lastDate!.month,
+            widget.lastDate!.day,
+          );
+    if (minDay != null && day.isBefore(minDay)) return minDay;
+    if (maxDay != null && day.isAfter(maxDay)) return maxDay;
+    return day;
+  }
 
   @override
   void initState() {
@@ -557,7 +745,10 @@ class _ExpenseEditorState extends State<ExpenseEditor> {
     _amount = TextEditingController(text: '${widget.expense?.amountVnd ?? ''}');
     _notes = TextEditingController(text: widget.expense?.notes ?? '');
     _category = widget.expense?.category ?? 'food';
-    _spentAt = widget.expense?.spentAt ?? widget.initialDate ?? DateTime.now();
+    final rawDate = widget.expense != null
+        ? _vnDate(widget.expense!.spentAt)
+        : (widget.initialDate ?? DateTime.now());
+    _spentAt = _clampDate(rawDate);
   }
 
   @override
@@ -568,135 +759,207 @@ class _ExpenseEditorState extends State<ExpenseEditor> {
     super.dispose();
   }
 
-  void _save() {
-    if (!_formKey.currentState!.validate()) return;
-    Navigator.pop(context, {
+  Future<void> _save() async {
+    if (_saving || !_formKey.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
+    String pad(int n) => n.toString().padLeft(2, '0');
+    final payload = <String, dynamic>{
       'label': _label.text.trim(),
-      'amount_vnd': int.parse(_amount.text),
+      'amount_vnd': int.parse(_amount.text.trim()),
       'category': _category,
-      'spent_at': _spentAt.toIso8601String(),
+      // Anchor at midday +07:00 so UTC storage never shifts across calendar day.
+      'spent_at':
+          '${_spentAt.year.toString().padLeft(4, '0')}-${pad(_spentAt.month)}-${pad(_spentAt.day)}T12:00:00+07:00',
       'notes': _notes.text.trim(),
+    };
+    final onSave = widget.onSave;
+    if (onSave == null) {
+      Navigator.pop(context, payload);
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _saveError = null;
     });
+    try {
+      await onSave(payload);
+      if (mounted) Navigator.pop(context, true);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _saveError =
+              widget.errorMessage?.call() ??
+              'Không thể lưu khoản chi lúc này. Hãy thử lại.';
+        });
+      }
+    }
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(
-      18,
-      4,
-      18,
-      MediaQuery.viewInsetsOf(context).bottom + 18,
-    ),
-    child: SingleChildScrollView(
-      child: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              widget.expense == null ? 'Thêm khoản chi' : 'Sửa khoản chi',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              key: const Key('expense-title-field'),
-              controller: _label,
-              decoration: const InputDecoration(labelText: 'Nội dung'),
-              validator: (value) => value == null || value.trim().isEmpty
-                  ? 'Nhập nội dung'
-                  : null,
-            ),
-            const SizedBox(height: 10),
-            TextFormField(
-              key: const Key('expense-amount-field'),
-              controller: _amount,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Số tiền (VND)'),
-              validator: (value) {
-                final amount = int.tryParse(value ?? '');
-                return amount == null || amount <= 0
-                    ? 'Nhập số tiền lớn hơn 0'
-                    : null;
-              },
-            ),
-            const SizedBox(height: 10),
-            SurfaceCard(
-              color: AppColors.surfaceLow,
-              padding: EdgeInsets.zero,
-              child: ListTile(
-                leading: const Icon(
-                  Icons.calendar_today_rounded,
-                  color: AppColors.primary,
+  Widget build(BuildContext context) {
+    final t = context.mvp3;
+    final first = widget.firstDate == null
+        ? DateTime(2020)
+        : DateTime(
+            widget.firstDate!.year,
+            widget.firstDate!.month,
+            widget.firstDate!.day,
+          );
+    final last = widget.lastDate == null
+        ? DateTime(2100)
+        : DateTime(
+            widget.lastDate!.year,
+            widget.lastDate!.month,
+            widget.lastDate!.day,
+          );
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        18,
+        4,
+        18,
+        MediaQuery.viewInsetsOf(context).bottom + 18,
+      ),
+      child: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                widget.expense == null ? 'Thêm khoản chi' : 'Sửa khoản chi',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 14),
+              if (_saveError != null) ...[
+                AppInlineAlert(
+                  message: _saveError!,
+                  onDismiss: () => setState(() => _saveError = null),
                 ),
-                title: const Text('Ngày chi'),
-                subtitle: Text(
-                  '${_spentAt.day}/${_spentAt.month}/${_spentAt.year}',
+                const SizedBox(height: 12),
+              ],
+              TextFormField(
+                key: const Key('expense-title-field'),
+                controller: _label,
+                enabled: !_saving,
+                maxLength: 200,
+                decoration: const InputDecoration(
+                  labelText: 'Nội dung',
+                  counterText: '',
                 ),
-                trailing: const Icon(
-                  Icons.edit_calendar_rounded,
-                  color: AppColors.muted,
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'Nhập nội dung'
+                    : null,
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                key: const Key('expense-amount-field'),
+                controller: _amount,
+                enabled: !_saving,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                maxLength: 12,
+                decoration: const InputDecoration(
+                  labelText: 'Số tiền (VND)',
+                  counterText: '',
                 ),
-                onTap: () async {
-                  final picked = await showDatePicker(
-                    context: context,
-                    initialDate: _spentAt,
-                    firstDate: DateTime(2020),
-                    lastDate: DateTime(2100),
-                  );
-                  if (picked != null) {
-                    setState(
-                      () => _spentAt = DateTime(
-                        picked.year,
-                        picked.month,
-                        picked.day,
-                        _spentAt.hour,
-                        _spentAt.minute,
-                      ),
-                    );
+                validator: (value) {
+                  final amount = int.tryParse(value?.trim() ?? '');
+                  if (amount == null || amount <= 0) {
+                    return 'Nhập số tiền lớn hơn 0';
                   }
+                  if (amount > 999999999999) {
+                    return 'Số tiền tối đa là 999.999.999.999₫';
+                  }
+                  return null;
                 },
               ),
-            ),
-            const SizedBox(height: 10),
-            DropdownButtonFormField<String>(
-              style: Theme.of(context).textTheme.bodyLarge,
-              isExpanded: true,
-              initialValue: _category,
-              decoration: const InputDecoration(labelText: 'Nhóm chi'),
-              items: const [
-                DropdownMenuItem(value: 'food', child: Text('Ăn uống')),
-                DropdownMenuItem(value: 'ticket', child: Text('Vé')),
-                DropdownMenuItem(value: 'transport', child: Text('Di chuyển')),
-                DropdownMenuItem(
-                  value: 'accommodation',
-                  child: Text('Lưu trú'),
+              const SizedBox(height: 10),
+              SurfaceCard(
+                color: t.ground,
+                padding: EdgeInsets.zero,
+                child: ListTile(
+                  leading: Icon(
+                    Icons.calendar_today_rounded,
+                    color: t.accent,
+                  ),
+                  title: const Text('Ngày chi'),
+                  subtitle: Text(
+                    '${_spentAt.day}/${_spentAt.month}/${_spentAt.year}',
+                  ),
+                  trailing: Icon(
+                    Icons.edit_calendar_rounded,
+                    color: t.muted,
+                  ),
+                  onTap: _saving
+                      ? null
+                      : () async {
+                          final picked = await showDatePicker(
+                            context: context,
+                            initialDate: _clampDate(_spentAt),
+                            firstDate: first,
+                            lastDate: last.isBefore(first) ? first : last,
+                          );
+                          if (picked != null) {
+                            setState(
+                              () => _spentAt = DateTime(
+                                picked.year,
+                                picked.month,
+                                picked.day,
+                              ),
+                            );
+                          }
+                        },
                 ),
-                DropdownMenuItem(value: 'shopping', child: Text('Mua sắm')),
-                DropdownMenuItem(value: 'other', child: Text('Khác')),
-              ],
-              onChanged: (value) => setState(() => _category = value!),
-            ),
-            const SizedBox(height: 10),
-            TextFormField(
-              controller: _notes,
-              maxLines: 2,
-              decoration: const InputDecoration(labelText: 'Ghi chú'),
-            ),
-            const SizedBox(height: 14),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                key: const Key('save-expense-button'),
-                onPressed: _save,
-                child: const Text('Lưu khoản chi'),
               ),
-            ),
-          ],
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                style: Theme.of(context).textTheme.bodyLarge,
+                isExpanded: true,
+                initialValue: _category,
+                decoration: const InputDecoration(labelText: 'Nhóm chi'),
+                items: const [
+                  DropdownMenuItem(value: 'food', child: Text('Ăn uống')),
+                  DropdownMenuItem(value: 'ticket', child: Text('Vé')),
+                  DropdownMenuItem(value: 'transport', child: Text('Di chuyển')),
+                  DropdownMenuItem(
+                    value: 'accommodation',
+                    child: Text('Lưu trú'),
+                  ),
+                  DropdownMenuItem(value: 'shopping', child: Text('Mua sắm')),
+                  DropdownMenuItem(value: 'other', child: Text('Khác')),
+                ],
+                onChanged: _saving
+                    ? null
+                    : (value) => setState(() => _category = value!),
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _notes,
+                enabled: !_saving,
+                maxLength: 2000,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Ghi chú',
+                  counterText: '',
+                ),
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  key: const Key('save-expense-button'),
+                  onPressed: _saving ? null : _save,
+                  child: Text(_saving ? 'Đang lưu…' : 'Lưu khoản chi'),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 IconData _icon(String category) => switch (category) {
@@ -738,18 +1001,22 @@ class _Mvp3CategoryBreakdown extends StatelessWidget {
       'accommodation': 0,
       'transport': 0,
       'ticket': 0,
+      'shopping': 0,
+      'other': 0,
     };
     var grandTotal = 0;
     for (final e in expenses) {
       grandTotal += e.amountVnd;
-      final key = totals.containsKey(e.category) ? e.category : 'ticket';
+      final key = totals.containsKey(e.category) ? e.category : 'other';
       totals[key] = (totals[key] ?? 0) + e.amountVnd;
     }
-    const items = [
+    final items = [
       ('food', 'Ăn uống', Mvp3Primitives.catFood),
       ('accommodation', 'Lưu trú', Mvp3Primitives.catStay),
       ('transport', 'Di chuyển', Mvp3Primitives.catTransport),
-      ('ticket', 'Vé & khác', Mvp3Primitives.catTicket),
+      ('ticket', 'Vé tham quan', Mvp3Primitives.catTicket),
+      if (totals['shopping']! > 0) ('shopping', 'Mua sắm', AppColors.error),
+      if (totals['other']! > 0) ('other', 'Khác', t.muted),
     ];
     return Column(
       children: [
@@ -767,28 +1034,40 @@ class _Mvp3CategoryBreakdown extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 9),
-                Text(
-                  label,
-                  style: TextStyle(
-                    color: t.ink,
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w500,
+                Expanded(
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: t.ink,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        grandTotal > 0
+                            ? '${((totals[key]! * 100) / grandTotal).round()}%'
+                            : '0%',
+                        style: TextStyle(
+                          color: t.muted,
+                          fontSize: 12,
+                          fontFeatures: AppTheme.tabularFigures,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  grandTotal > 0
-                      ? '${((totals[key]! * 100) / grandTotal).round()}%'
-                      : '0%',
-                  style: TextStyle(
-                    color: t.muted,
-                    fontSize: 12,
-                    fontFeatures: AppTheme.tabularFigures,
-                  ),
-                ),
-                const Spacer(),
-                Text(
                   moneyVnd(totals[key]!),
+                  textAlign: TextAlign.end,
+                  maxLines: 1,
                   style: TextStyle(
                     color: t.ink,
                     fontSize: 14,

@@ -385,7 +385,7 @@ void main() {
     await _tap(tester, 'group-contribution-demo');
     await _tap(tester, 'save-group-contribution');
     expect(fixture.contribution, isNull);
-    await tester.tap(find.text('Xác nhận mô phỏng'));
+    await tester.tap(find.text('Xác nhận'));
     await tester.pumpAndSettle();
     expect(fixture.contribution, {
       'member_id': 'leader',

@@ -52,13 +52,15 @@ class AsyncStateView extends StatelessWidget {
                   detail: error,
                   isError: true,
                 ),
-                const SizedBox(height: 16),
-                Mvp3ActionButton(
-                  key: const Key('retry-api-button'),
-                  label: 'Thử lại',
-                  icon: Icons.refresh_rounded,
-                  onPressed: onRetry,
-                ),
+                if (onRetry != null) ...[
+                  const SizedBox(height: 16),
+                  Mvp3ActionButton(
+                    key: const Key('retry-api-button'),
+                    label: 'Thử lại',
+                    icon: Icons.refresh_rounded,
+                    onPressed: onRetry,
+                  ),
+                ],
               ],
             ),
           ),
