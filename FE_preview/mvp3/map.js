@@ -26,20 +26,34 @@ const palettes={
 let tone=Object.hasOwn(palettes,query.get('tone'))?query.get('tone'):query.get('theme')==='dark'?'b':'a';
 let rain=query.get('rain')==='1';
 const poiKinds=['museum','park','cafe','hotel','restaurant','hospital','parking'];
+function buildingColor(key){
+  const shades={
+    a:['#efeae0','#dfd7c7','#c6bba7'],
+    noon:['#f7f0db','#e6dcbf','#cbbd99'],
+    dusk:['#f5d5b4','#dfb896','#c49678'],
+    b:['#3a5a64','#4d727e','#638d9a']
+  };
+  const [low,mid,high]=shades[key]||shades.a;
+  const h=['max',['to-number',['get','height'],0],9];
+  return ['interpolate',['linear'],h,8,low,28,mid,80,high];
+}
 function style(key){
-  const [land,water,park,street,road,roof,ink,halo]=palettes[key];
+  const [land,water,park,street,road,_roof,ink,halo]=palettes[key];
   const evening=key==='b'||key==='dusk';
   const major=['in','kind','highway','major_road','medium_road'];
   const source='protomaps';
   const layer=(id,type,src,paint,extra={})=>({id,type,source,'source-layer':src,paint,...extra});
   const width=(lo,hi)=>['interpolate',['linear'],['zoom'],12,lo,17,hi];
+  const archiveHref=new URL('../../data/danang.pmtiles',location.href).href;
   return {
     version:8,
     light:{anchor:'map',position:[1.5,{a:85,noon:170,dusk:260,b:225}[key],key==='noon'?20:52],
       color:rain?'#d0e5f1':key==='dusk'?'#ffcc94':key==='b'?'#b3e6ff':'#fffdf6',intensity:rain ? .23 : .39},
     glyphs:'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf',
-    sources:{protomaps:{type:'vector',url:'pmtiles://'+new URL('../../data/danang.pmtiles',location.href).href,
-      attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}},
+    sources:{
+      protomaps:{type:'vector',url:'pmtiles://'+archiveHref,
+        attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}
+    },
     layers:[
       {id:'ground',type:'background',paint:{'background-color':land}},
       layer('garden','fill','landuse',{'fill-color':park},{filter:['in','kind','park','grass','garden','forest','wood','nature_reserve','recreation_ground']}),
@@ -53,12 +67,14 @@ function style(key){
         {minzoom:14,filter:major,layout:{'symbol-placement':'line','symbol-spacing':42,
           'icon-image':'lamp','icon-size':width(.35,.95),'icon-allow-overlap':true,
           'icon-ignore-placement':true,'visibility':evening?'visible':'none'}}),
-      layer('buildings','fill-extrusion','buildings',{
-        'fill-extrusion-color':roof,
-        'fill-extrusion-height':['coalesce',['get','height'],8],
-        'fill-extrusion-base':['to-number',['get','min_height'],0],
-        'fill-extrusion-opacity':.97
-      },{minzoom:14,filter:['in','kind','building','building_part']}),
+      {id:'buildings',type:'fill-extrusion',source:'protomaps','source-layer':'buildings',
+        minzoom:12,filter:['in','kind','building','building_part'],paint:{
+        'fill-extrusion-color':buildingColor(key),
+        'fill-extrusion-height':['interpolate',['linear'],['zoom'],12,0,13.2,['max',['to-number',['get','height'],0],9]],
+        'fill-extrusion-base':['interpolate',['linear'],['zoom'],12,0,13.2,['to-number',['get','min_height'],0]],
+        'fill-extrusion-vertical-gradient':true,
+        'fill-extrusion-opacity':.96
+      }},
       layer('street-names','symbol','roads',{'text-color':ink,'text-halo-color':halo,'text-halo-width':1.5},
         {minzoom:14,layout:{'symbol-placement':'line','text-field':['get','name'],'text-font':['Noto Sans Regular'],'text-size':11,'symbol-spacing':310}}),
       layer('places','symbol','pois',{'text-color':ink,'text-halo-color':halo,'text-halo-width':1.7},

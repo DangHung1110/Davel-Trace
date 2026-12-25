@@ -160,18 +160,22 @@ class _PlannedRouteMapState extends State<PlannedRouteMap> {
           children: [
             if (days.length > 1)
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Wrap(
-                  spacing: 8,
-                  children: [
-                    for (final day in days)
-                      ChoiceChip(
-                        key: ValueKey('map-day-$day'),
-                        label: Text('Ngày $day'),
-                        selected: _day == day,
-                        onSelected: (_) => _selectDay(day),
-                      ),
-                  ],
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final day in days) ...[
+                        ChoiceChip(
+                          key: ValueKey('map-day-$day'),
+                          label: Text('Ngày $day'),
+                          selected: _day == day,
+                          onSelected: (_) => _selectDay(day),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                    ],
+                  ),
                 ),
               ),
             Expanded(child: _buildPreview()),
@@ -196,6 +200,8 @@ class _PlannedRouteMapState extends State<PlannedRouteMap> {
           routePreview: preview.$2,
           isDraft: widget.isDraft,
           isActive: widget.isActive,
+          showBackButton: true,
+          hasFloatingDock: false,
           onOpenItinerary: widget.onBack,
         );
       }

@@ -32,6 +32,9 @@ class MapCanvas extends StatefulWidget {
     this.tilt3d = true,
     this.zoomInRequest = 0,
     this.zoomOutRequest = 0,
+    this.focusStopRequest = 0,
+    this.focusedStop,
+    this.onPlaybackFinished,
   });
 
   final List<MapStop> stops;
@@ -47,12 +50,15 @@ class MapCanvas extends StatefulWidget {
   final int reloadRequest;
   final ValueChanged<String>? onMapError;
   final VoidCallback? onMapReady;
+  final VoidCallback? onPlaybackFinished;
   final ValueChanged<bool>? onCoverageChanged;
   final String mapTone;
   final bool rain;
   final bool tilt3d;
   final int zoomInRequest;
   final int zoomOutRequest;
+  final int focusStopRequest;
+  final MapStop? focusedStop;
 
   @override
   State<MapCanvas> createState() => _MapCanvasState();
@@ -98,6 +104,12 @@ class _MapCanvasState extends State<MapCanvas> {
         _controller.camera.center,
         (_controller.camera.zoom - 1).clamp(3, 19).toDouble(),
       );
+    }
+    if (oldWidget.focusStopRequest != widget.focusStopRequest) {
+      final stop = widget.focusedStop;
+      if (stop != null && stop.hasLocation) {
+        _controller.move(LatLng(stop.latitude, stop.longitude), 16.0);
+      }
     }
     if (oldWidget.locateRequest != widget.locateRequest ||
         oldWidget.userLocation != widget.userLocation ||
@@ -164,7 +176,10 @@ class _MapCanvasState extends State<MapCanvas> {
           .clamp(0, _route.length - 1)
           .toInt();
       setState(() => _carPosition = _route[_animationIndex]);
-      if (_animationIndex >= _route.length - 1) timer.cancel();
+      if (_animationIndex >= _route.length - 1) {
+        timer.cancel();
+        widget.onPlaybackFinished?.call();
+      }
     });
   }
 

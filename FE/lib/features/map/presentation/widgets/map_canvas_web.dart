@@ -35,6 +35,9 @@ class MapCanvas extends StatefulWidget {
     this.tilt3d = true,
     this.zoomInRequest = 0,
     this.zoomOutRequest = 0,
+    this.focusStopRequest = 0,
+    this.focusedStop,
+    this.onPlaybackFinished,
   });
 
   final List<MapStop> stops;
@@ -47,7 +50,7 @@ class MapCanvas extends StatefulWidget {
   final MapLocation? userLocation;
   final RoutePreviewData? routePreview;
   final bool followUser;
-  final VoidCallback? onUserPan, onMapReady;
+  final VoidCallback? onUserPan, onMapReady, onPlaybackFinished;
   final ValueChanged<String>? onMapError;
   final ValueChanged<bool>? onCoverageChanged;
   final String mapTone;
@@ -55,6 +58,8 @@ class MapCanvas extends StatefulWidget {
   final bool tilt3d;
   final int zoomInRequest;
   final int zoomOutRequest;
+  final int focusStopRequest;
+  final MapStop? focusedStop;
 
   @override
   State<MapCanvas> createState() => _MapCanvasState();
@@ -74,7 +79,7 @@ class _MapCanvasState extends State<MapCanvas> {
       'api': ApiConfig.baseUrl,
       'tone': widget.mapTone,
       'rain': widget.rain ? '1' : '0',
-      'v': '4',
+      'v': '5',
       if (retry > 0) 'retry': '$retry',
     },
   ).toString();
@@ -140,6 +145,8 @@ class _MapCanvasState extends State<MapCanvas> {
             widget.onCoverageChanged?.call(data['inside'] == true);
           case 'mapUserPan':
             widget.onUserPan?.call();
+          case 'routeFinished':
+            widget.onPlaybackFinished?.call();
         }
       } catch (_) {
         /* Ignore unrelated frame messages. */
@@ -175,6 +182,12 @@ class _MapCanvasState extends State<MapCanvas> {
     }
     if (widget.zoomOutRequest != oldWidget.zoomOutRequest) {
       _bridge.command('zoomOut');
+    }
+    if (widget.focusStopRequest != oldWidget.focusStopRequest) {
+      final stop = widget.focusedStop;
+      if (stop != null && stop.hasLocation) {
+        _bridge.focusStop(stop.latitude, stop.longitude);
+      }
     }
     if (widget.locateRequest != oldWidget.locateRequest ||
         widget.userLocation != oldWidget.userLocation ||

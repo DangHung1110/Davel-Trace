@@ -88,6 +88,12 @@ class MapBridgeController {
     _location = {..._location, 'recenter': false};
   }
 
+  void focusStop(double latitude, double longitude) {
+    if (ready) {
+      send({'type': 'focusStop', 'latitude': latitude, 'longitude': longitude});
+    }
+  }
+
   void command(String type) {
     if (ready) send({'type': type});
   }

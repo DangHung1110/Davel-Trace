@@ -87,14 +87,15 @@ void main() {
     expect(sent, isEmpty);
 
     bridge.markReady();
-    expect(
-      sent.where((m) => m['type'] == 'setAtmosphere').single,
-      {'type': 'setAtmosphere', 'tone': 'dusk', 'rain': true},
-    );
-    expect(
-      sent.where((m) => m['type'] == 'setTilt').single,
-      {'type': 'setTilt', 'tilt3d': false},
-    );
+    expect(sent.where((m) => m['type'] == 'setAtmosphere').single, {
+      'type': 'setAtmosphere',
+      'tone': 'dusk',
+      'rain': true,
+    });
+    expect(sent.where((m) => m['type'] == 'setTilt').single, {
+      'type': 'setTilt',
+      'tilt3d': false,
+    });
 
     // Identical updates are ignored.
     bridge.updateAtmosphere(tone: 'dusk', rain: true);
@@ -105,7 +106,13 @@ void main() {
     // Changed updates are forwarded immediately.
     bridge.updateAtmosphere(tone: 'b', rain: false);
     bridge.updateTilt(true);
+    bridge.focusStop(16.061, 108.247);
     expect(sent.where((m) => m['type'] == 'setAtmosphere'), hasLength(2));
     expect(sent.where((m) => m['type'] == 'setTilt'), hasLength(2));
+    expect(sent.last, {
+      'type': 'focusStop',
+      'latitude': 16.061,
+      'longitude': 108.247,
+    });
   });
 }

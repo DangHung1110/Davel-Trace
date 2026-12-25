@@ -22,6 +22,8 @@ class MapScreen extends StatefulWidget {
     this.locationProvider = const GeolocatorMapLocationProvider(),
     this.isActive = true,
     this.isDraft = false,
+    this.showBackButton = false,
+    this.hasFloatingDock = true,
   });
 
   final List<MapStop> stops;
@@ -32,6 +34,8 @@ class MapScreen extends StatefulWidget {
   final MapLocationProvider locationProvider;
   final bool isActive;
   final bool isDraft;
+  final bool showBackButton;
+  final bool hasFloatingDock;
 
   @override
   State<MapScreen> createState() => _MapScreenState();
@@ -45,6 +49,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   int _reloadMapRequest = 0;
   int _zoomInRequest = 0;
   int _zoomOutRequest = 0;
+  int _focusStopRequest = 0;
   String? _mapError;
   bool _outsideMapCoverage = false;
   bool _isPlaying = false;
@@ -67,9 +72,19 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     final route = widget.routePreview;
     if (route == null ||
         widget.stops.length < 2 ||
-        route.geometry.length >= 2) {
+        route.geometry.length >= 2 ||
+        route.quality == 'unavailable') {
       return route;
     }
+    final distinct = <List<double>>[];
+    for (final stop in widget.stops) {
+      if (distinct.isEmpty ||
+          (distinct.last[0] - stop.longitude).abs() > 1e-5 ||
+          (distinct.last[1] - stop.latitude).abs() > 1e-5) {
+        distinct.add([stop.longitude, stop.latitude]);
+      }
+    }
+    if (distinct.length < 2) return route;
     return RoutePreviewData(
       source: route.source,
       quality: route.quality == 'matrix_estimate'
@@ -78,9 +93,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       isRealRoute: false,
       distanceM: route.distanceM,
       durationS: route.durationS,
-      geometry: [
-        for (final stop in widget.stops) [stop.longitude, stop.latitude],
-      ],
+      geometry: distinct,
       warning: [
         if (route.warning case final warning? when warning.isNotEmpty) warning,
         'Đường nét đứt chỉ minh họa thứ tự điểm dừng.',
@@ -282,9 +295,14 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   void _stepStop(int delta) {
     if (widget.stops.isEmpty) return;
     setState(() {
+      if (_isPlaying) {
+        _pauseRequest++;
+        _isPlaying = false;
+      }
       _activeStopIndex =
           (_activeStopIndex + delta + widget.stops.length) %
           widget.stops.length;
+      _focusStopRequest++;
     });
   }
 
@@ -292,12 +310,17 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   void didUpdateWidget(covariant MapScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.routePreview != widget.routePreview ||
+        oldWidget.planRevision != widget.planRevision ||
         !listEquals(oldWidget.stops, widget.stops)) {
       _displayRoute = _routeForDisplay();
       _isPlaying = false;
       if (_activeStopIndex >= widget.stops.length) {
         _activeStopIndex = 0;
       }
+    }
+    if (oldWidget.isActive != widget.isActive && !widget.isActive && _isPlaying) {
+      _isPlaying = false;
+      _pauseRequest++;
     }
     if (oldWidget.isActive != widget.isActive ||
         oldWidget.locationProvider != widget.locationProvider) {
@@ -322,7 +345,9 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     final t = context.mvp3;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final effectiveTone = _toneOverride ?? (isDark ? 'b' : 'a');
-    final isDesktop = Mvp3Breakpoints.isDesktop(MediaQuery.sizeOf(context).width);
+    final isDesktop = Mvp3Breakpoints.isDesktop(
+      MediaQuery.sizeOf(context).width,
+    );
     final activeStop = widget.stops.isEmpty
         ? null
         : widget.stops[_activeStopIndex.clamp(0, widget.stops.length - 1)];
@@ -348,6 +373,13 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
               tilt3d: _tilt3d,
               zoomInRequest: _zoomInRequest,
               zoomOutRequest: _zoomOutRequest,
+              focusStopRequest: _focusStopRequest,
+              focusedStop: activeStop,
+              onPlaybackFinished: () {
+                if (mounted && _isPlaying) {
+                  setState(() => _isPlaying = false);
+                }
+              },
               onMapError: (message) {
                 if (mounted && _mapError != message) {
                   setState(() => _mapError = message);
@@ -386,11 +418,17 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                         _locationMessage != null ||
                         _userLocation != null) ...[
                       const SizedBox(height: 8),
-                      _mapStatusPills(t),
+                      Padding(
+                        padding: EdgeInsets.only(right: isDesktop ? 0 : 54),
+                        child: _mapStatusPills(t),
+                      ),
                     ],
                     if (_mapError != null || _outsideMapCoverage) ...[
                       const SizedBox(height: 8),
-                      _mapNotice(t),
+                      Padding(
+                        padding: EdgeInsets.only(right: isDesktop ? 0 : 54),
+                        child: _mapNotice(t),
+                      ),
                     ],
                   ],
                 ),
@@ -486,8 +524,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                                     ? Icons.near_me_rounded
                                     : Icons.near_me_outlined,
                                 size: 18,
-                                color: _trackingRequested ||
-                                        _userLocation != null
+                                color:
+                                    _trackingRequested || _userLocation != null
                                     ? t.accent
                                     : t.ink,
                               ),
@@ -504,7 +542,9 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           Positioned(
             left: 14,
             right: isDesktop ? null : 14,
-            bottom: isDesktop ? 20 : 86,
+            bottom: isDesktop
+                ? 20
+                : (widget.hasFloatingDock ? 86 : 16),
             width: isDesktop ? 402 : null,
             child: Align(
               alignment: Alignment.bottomCenter,
@@ -566,14 +606,16 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                         child: Row(
                           children: [
                             Icon(
-                              Icons.search_rounded,
+                              widget.showBackButton
+                                  ? Icons.arrow_back_rounded
+                                  : Icons.route_rounded,
                               color: t.accent,
-                              size: 19,
+                              size: 20,
                             ),
                             const SizedBox(width: 9),
                             Expanded(
                               child: Text(
-                                widget.tripTitle ?? 'Tìm địa điểm ở Đà Nẵng',
+                                widget.tripTitle ?? 'Xem lịch trình Đà Nẵng',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -680,11 +722,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
               mainAxisAlignment: MainAxisAlignment.center,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
-                  icon,
-                  size: 14,
-                  color: active ? t.onAccent : t.muted,
-                ),
+                Icon(icon, size: 14, color: active ? t.onAccent : t.muted),
                 const SizedBox(width: 5),
                 Flexible(
                   child: Text(
@@ -805,8 +843,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
               Semantics(
                 liveRegion: true,
                 child: Text(
-                  _mapError ??
-                      'Vị trí GPS nằm ngoài vùng bản đồ Đà Nẵng. Bản đồ vẫn giữ ở chuyến đi của bạn.',
+                  _mapError ?? 'Vị trí GPS nằm ngoài vùng bản đồ Đà Nẵng. Bản đồ vẫn giữ ở chuyến đi của bạn.',
                   style: TextStyle(color: t.ink, fontSize: 13),
                 ),
               ),
@@ -929,15 +966,21 @@ class _Mvp3MapSheet extends StatelessWidget {
     final kmText = routePreview != null && routePreview!.distanceM > 0
         ? '${(routePreview!.distanceM / 1000).toStringAsFixed(1)} km'
         : null;
-    final coordsText = activeStop != null
+    final stopMeta = activeStop != null
         ? [
-            '${activeStop!.latitude.toStringAsFixed(4)}° N · ${activeStop!.longitude.toStringAsFixed(4)}° E',
+            if (activeStop!.time.trim().isNotEmpty) activeStop!.time.trim(),
+            if (activeStop!.durationMinutes > 0)
+              '${activeStop!.durationMinutes} phút',
+            if (activeStop!.subtitle.trim().isNotEmpty)
+              activeStop!.subtitle.trim(),
             ?kmText,
-          ].join(' · ')
-        : [
-            '$stopCount điểm dừng',
-            ?kmText,
-          ].join(' · ');
+          ]
+        : const <String>[];
+    final coordsText = activeStop != null
+        ? (stopMeta.isNotEmpty
+              ? stopMeta.join(' · ')
+              : 'Điểm dừng ${activeIndex + 1}/$stopCount')
+        : ['$stopCount điểm dừng', ?kmText].join(' · ');
 
     return Material(
       type: MaterialType.transparency,
@@ -1110,10 +1153,7 @@ class _Mvp3MapSheet extends StatelessWidget {
                                 isDraft
                                     ? 'Quay lại để xem danh sách điểm và thử phương án khác.'
                                     : 'Mở Lập lịch để xem phương án dự kiến hoặc thêm điểm vào lịch.',
-                                style: TextStyle(
-                                  color: t.muted,
-                                  fontSize: 13,
-                                ),
+                                style: TextStyle(color: t.muted, fontSize: 13),
                               ),
                               const SizedBox(height: 10),
                               SizedBox(
@@ -1149,7 +1189,9 @@ class _Mvp3MapSheet extends StatelessWidget {
                                   height: 44,
                                   decoration: BoxDecoration(
                                     color: (activeStop?.color ?? t.accent)
-                                        .withValues(alpha: t.isDark ? 0.22 : 0.14),
+                                        .withValues(
+                                          alpha: t.isDark ? 0.22 : 0.14,
+                                        ),
                                     shape: BoxShape.circle,
                                   ),
                                   alignment: Alignment.center,

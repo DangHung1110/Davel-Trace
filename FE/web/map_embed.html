@@ -174,13 +174,15 @@
       let animationId;
       let animationStartedAt = 0;
       let animationProgress = 0;
+      let animationDuration = 26000;
       let lastCameraUpdate = 0;
       let mapReady = false;
       let mapLoadFailed = false;
       let pendingTrip;
       let pendingUserLocation;
       let followUserLocation = false;
-      const animationDuration = 26000;
+      let followRouteCamera = false;
+      let currentTilt3d = true;
 
       const PALETTES = {
         // land, water, parks, small roads, main roads, roofs, text, text halo
@@ -260,8 +262,20 @@
         };
       }
 
+      function buildingColorExpression(key) {
+        const shades = {
+          a: ["#efeae0", "#dfd7c7", "#c6bba7"],
+          noon: ["#f7f0db", "#e6dcbf", "#cbbd99"],
+          dusk: ["#f5d5b4", "#dfb896", "#c49678"],
+          b: ["#3a5a64", "#4d727e", "#638d9a"],
+        };
+        const [low, mid, high] = shades[key] || shades.a;
+        const height = ["max", ["to-number", ["get", "height"], 0], 9];
+        return ["interpolate", ["linear"], height, 8, low, 28, mid, 80, high];
+      }
+
       function buildStyle(archiveUrl, key, rain) {
-        const [land, water, park, street, road, roof, ink, halo] = PALETTES[key] || PALETTES.a;
+        const [land, water, park, street, road, _roof, ink, halo] = PALETTES[key] || PALETTES.a;
         const evening = key === "b" || key === "dusk";
         const major = ["in", "kind", "highway", "major_road", "medium_road"];
         const layer = (id, type, src, paint, extra = {}) => ({
@@ -273,6 +287,7 @@
           ...extra,
         });
         const width = (lo, hi) => ["interpolate", ["linear"], ["zoom"], 12, lo, 17, hi];
+        const archiveHref = archiveUrl.toString();
         return {
           version: 8,
           light: lightConfig(key, rain),
@@ -281,7 +296,7 @@
           sources: {
             protomaps: {
               type: "vector",
-              url: `pmtiles://${archiveUrl.toString()}`,
+              url: `pmtiles://${archiveHref}`,
               attribution:
                 '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
             },
@@ -350,18 +365,37 @@
                 },
               },
             ),
-            layer(
-              "buildings",
-              "fill-extrusion",
-              "buildings",
-              {
-                "fill-extrusion-color": roof,
-                "fill-extrusion-height": ["coalesce", ["get", "height"], 8],
-                "fill-extrusion-base": ["to-number", ["get", "min_height"], 0],
-                "fill-extrusion-opacity": 0.97,
+            {
+              id: "buildings",
+              type: "fill-extrusion",
+              source: "protomaps",
+              "source-layer": "buildings",
+              minzoom: 12,
+              filter: ["in", "kind", "building", "building_part"],
+              paint: {
+                "fill-extrusion-color": buildingColorExpression(key),
+                "fill-extrusion-height": [
+                  "interpolate",
+                  ["linear"],
+                  ["zoom"],
+                  12,
+                  0,
+                  13.2,
+                  ["max", ["to-number", ["get", "height"], 0], 9],
+                ],
+                "fill-extrusion-base": [
+                  "interpolate",
+                  ["linear"],
+                  ["zoom"],
+                  12,
+                  0,
+                  13.2,
+                  ["to-number", ["get", "min_height"], 0],
+                ],
+                "fill-extrusion-vertical-gradient": true,
+                "fill-extrusion-opacity": 0.96,
               },
-              { minzoom: 14, filter: ["in", "kind", "building", "building_part"] },
-            ),
+            },
             layer(
               "street-names",
               "symbol",
@@ -428,15 +462,17 @@
         const key = Object.prototype.hasOwnProperty.call(PALETTES, tone) ? tone : "a";
         currentTone = key;
         currentRain = Boolean(rain);
-        const [land, water, park, street, road, roof, ink, halo] = PALETTES[key];
+        const [land, water, park, street, road, _roof, ink, halo] = PALETTES[key];
         const evening = key === "b" || key === "dusk";
 
-        document.documentElement.classList.toggle("rain", currentRain);
-        document.body.style.background = land;
+        document.documentElement?.classList?.toggle("rain", currentRain);
+        if (document.body?.style) document.body.style.background = land;
 
-        if (!map || !mapReady) return;
+        if (!map || !mapReady || typeof map.setPaintProperty !== "function") return;
 
-        map.setLight(lightConfig(key, currentRain));
+        if (typeof map.setLight === "function") {
+          map.setLight(lightConfig(key, currentRain));
+        }
         if (map.getLayer("ground")) map.setPaintProperty("ground", "background-color", land);
         if (map.getLayer("garden")) map.setPaintProperty("garden", "fill-color", park);
         if (map.getLayer("water")) map.setPaintProperty("water", "fill-color", water);
@@ -451,10 +487,12 @@
             "icon-opacity",
             key === "b" ? 1 : key === "dusk" ? 0.72 : 0,
           );
-          map.setLayoutProperty("lights", "visibility", evening ? "visible" : "none");
+          if (typeof map.setLayoutProperty === "function") {
+            map.setLayoutProperty("lights", "visibility", evening ? "visible" : "none");
+          }
         }
         if (map.getLayer("buildings")) {
-          map.setPaintProperty("buildings", "fill-extrusion-color", roof);
+          map.setPaintProperty("buildings", "fill-extrusion-color", buildingColorExpression(key));
         }
         if (map.getLayer("street-names")) {
           map.setPaintProperty("street-names", "text-color", ink);
@@ -467,8 +505,9 @@
       }
 
       function setTilt(tilt3d) {
+        currentTilt3d = tilt3d !== false;
         if (!map) return;
-        map.easeTo({ pitch: tilt3d ? 58 : 0, duration: 500 });
+        map.easeTo({ pitch: currentTilt3d ? 58 : 0, duration: 500 });
       }
 
       function notifyParent(type, values = {}) {
@@ -515,30 +554,37 @@
           return;
         }
 
+        const beforeId = map.getLayer("buildings") ? "buildings" : undefined;
         map.addSource("demo-route", { type: "geojson", data });
-        map.addLayer({
-          id: "demo-route-casing",
-          type: "line",
-          source: "demo-route",
-          layout: { "line-join": "round", "line-cap": "round" },
-          paint: {
-            "line-color": "rgba(255,255,255,.94)",
-            "line-width": 10,
-            ...(dash ? { "line-dasharray": dash } : {}),
+        map.addLayer(
+          {
+            id: "demo-route-casing",
+            type: "line",
+            source: "demo-route",
+            layout: { "line-join": "round", "line-cap": "round" },
+            paint: {
+              "line-color": "rgba(255,255,255,.94)",
+              "line-width": 10,
+              ...(dash ? { "line-dasharray": dash } : {}),
+            },
           },
-        });
-        map.addLayer({
-          id: "demo-route-line",
-          type: "line",
-          source: "demo-route",
-          layout: { "line-join": "round", "line-cap": "round" },
-          paint: {
-            "line-color": isFallback ? "#f09b32" : "#246bfd",
-            "line-width": 6,
-            "line-opacity": 0.96,
-            ...(dash ? { "line-dasharray": dash } : {}),
+          beforeId,
+        );
+        map.addLayer(
+          {
+            id: "demo-route-line",
+            type: "line",
+            source: "demo-route",
+            layout: { "line-join": "round", "line-cap": "round" },
+            paint: {
+              "line-color": isFallback ? "#f09b32" : "#246bfd",
+              "line-width": 6,
+              "line-opacity": 0.96,
+              ...(dash ? { "line-dasharray": dash } : {}),
+            },
           },
-        });
+          beforeId,
+        );
       }
 
       function showStops(stops) {
@@ -573,7 +619,7 @@
         });
       }
 
-      function createCar(coordinate) {
+      function createCar(coordinate, angle = 0) {
         if (!carMarker) {
           const element = document.createElement("div");
           element.className = "car-marker";
@@ -586,6 +632,9 @@
             .addTo(map);
         } else {
           carMarker.setLngLat(coordinate);
+        }
+        if (typeof carMarker.setRotation === "function" && Number.isFinite(angle)) {
+          carMarker.setRotation(angle);
         }
       }
 
@@ -605,6 +654,27 @@
           2 *
           Math.atan2(Math.sqrt(value), Math.sqrt(1 - value))
         );
+      }
+
+      function cleanRouteCoordinates(raw) {
+        if (!Array.isArray(raw)) return [];
+        const cleaned = [];
+        for (const pair of raw) {
+          if (
+            !Array.isArray(pair) ||
+            pair.length < 2 ||
+            !Number.isFinite(pair[0]) ||
+            !Number.isFinite(pair[1])
+          ) {
+            continue;
+          }
+          const point = [pair[0], pair[1]];
+          if (cleaned.length && haversine(cleaned[cleaned.length - 1], point) < 0.5) {
+            continue;
+          }
+          cleaned.push(point);
+        }
+        return cleaned;
       }
 
       function bearing(a, b) {
@@ -630,18 +700,18 @@
         return lengths;
       }
 
-      function pointAtProgress(coordinates, lengths, progress) {
-        const target = progress * lengths[lengths.length - 1];
-        let index = 1;
-        while (index < lengths.length && lengths[index] < target) index++;
-        if (index >= lengths.length) {
-          return {
-            point: coordinates.at(-1),
-            angle: bearing(coordinates.at(-2), coordinates.at(-1)),
-          };
+      function pointAtDistance(coordinates, lengths, distance) {
+        const total = lengths[lengths.length - 1] || 0;
+        if (distance <= 0 || total <= 0) {
+          return { point: coordinates[0], index: 1 };
         }
+        if (distance >= total) {
+          return { point: coordinates[coordinates.length - 1], index: coordinates.length - 1 };
+        }
+        let index = 1;
+        while (index < lengths.length && lengths[index] < distance) index++;
         const segmentLength = lengths[index] - lengths[index - 1] || 1;
-        const ratio = (target - lengths[index - 1]) / segmentLength;
+        const ratio = (distance - lengths[index - 1]) / segmentLength;
         const from = coordinates[index - 1];
         const to = coordinates[index];
         return {
@@ -649,17 +719,56 @@
             from[0] + (to[0] - from[0]) * ratio,
             from[1] + (to[1] - from[1]) * ratio,
           ],
-          angle: bearing(from, to),
+          index,
         };
       }
 
+      function pointAtProgress(coordinates, lengths, progress) {
+        const total = lengths[lengths.length - 1] || 0;
+        const target = Math.max(0, Math.min(1, progress)) * total;
+        const current = pointAtDistance(coordinates, lengths, target);
+        const lookAhead = Math.min(total, target + Math.min(18, Math.max(4, total * 0.01)));
+        const ahead = pointAtDistance(coordinates, lengths, lookAhead);
+        const angle =
+          haversine(current.point, ahead.point) >= 0.5
+            ? bearing(current.point, ahead.point)
+            : bearing(
+                coordinates[Math.max(0, current.index - 1)],
+                coordinates[Math.min(coordinates.length - 1, current.index)],
+              );
+        return { point: current.point, angle };
+      }
+
+      function routeAnimationDuration(lengths) {
+        const totalMeters = lengths[lengths.length - 1] || 0;
+        return Math.min(38000, Math.max(12000, Math.round(totalMeters * 2.2)));
+      }
+
       function playRoute() {
-        if (routeCoordinates.length < 2) return;
+        if (routeCoordinates.length < 2) {
+          notifyParent("routeFinished");
+          return;
+        }
         cancelAnimationFrame(animationId);
         if (animationProgress >= 1) animationProgress = 0;
+        const lengths = routeLengths(routeCoordinates);
+        animationDuration = routeAnimationDuration(lengths);
         animationStartedAt = performance.now() - animationProgress * animationDuration;
         lastCameraUpdate = 0;
-        const lengths = routeLengths(routeCoordinates);
+        followRouteCamera = !followUserLocation;
+
+        const initial = pointAtProgress(routeCoordinates, lengths, animationProgress);
+        createCar(initial.point, initial.angle);
+        if (followRouteCamera) {
+          const currentZoom = typeof map.getZoom === "function" ? map.getZoom() : 16;
+          map.easeTo({
+            center: initial.point,
+            zoom: Math.max(currentZoom, 16),
+            pitch: currentTilt3d ? 55 : 0,
+            duration: 650,
+          });
+          lastCameraUpdate = performance.now();
+        }
 
         function frame(now) {
           const progress = Math.min(
@@ -668,14 +777,22 @@
           );
           animationProgress = progress;
           const current = pointAtProgress(routeCoordinates, lengths, progress);
-          carMarker.setLngLat(current.point).setRotation(current.angle);
+          carMarker.setLngLat(current.point);
+          if (typeof carMarker.setRotation === "function") {
+            carMarker.setRotation(current.angle);
+          }
 
-          if (!followUserLocation && now - lastCameraUpdate > 450) {
-            map.easeTo({ center: current.point, duration: 500 });
+          if (followRouteCamera && !followUserLocation && now - lastCameraUpdate > 180) {
+            map.easeTo({ center: current.point, duration: 240 });
             lastCameraUpdate = now;
           }
 
-          if (progress < 1) animationId = requestAnimationFrame(frame);
+          if (progress < 1) {
+            animationId = requestAnimationFrame(frame);
+          } else {
+            followRouteCamera = false;
+            notifyParent("routeFinished");
+          }
         }
 
         animationId = requestAnimationFrame(frame);
@@ -683,17 +800,43 @@
 
       function pauseRoute() {
         cancelAnimationFrame(animationId);
+        followRouteCamera = false;
       }
 
       function resetRoute() {
         cancelAnimationFrame(animationId);
+        followRouteCamera = false;
         animationProgress = 0;
-        if (routeCoordinates.length) {
+        if (routeCoordinates.length > 1) {
+          createCar(routeCoordinates[0], bearing(routeCoordinates[0], routeCoordinates[1]));
+          fitRoute(routeCoordinates);
+        } else if (routeCoordinates.length === 1) {
           createCar(routeCoordinates[0]);
           fitRoute(routeCoordinates);
         } else if (stopMarkers.length) {
           fitRoute(stopMarkers.map((m) => [m.getLngLat().lng, m.getLngLat().lat]));
         }
+      }
+
+      function focusStop(latitude, longitude) {
+        if (
+          !map ||
+          !mapReady ||
+          !Number.isFinite(latitude) ||
+          !Number.isFinite(longitude) ||
+          Math.abs(latitude) > 90 ||
+          Math.abs(longitude) > 180
+        ) {
+          return;
+        }
+        followRouteCamera = false;
+        const currentZoom = typeof map.getZoom === "function" ? map.getZoom() : 16.2;
+        map.easeTo({
+          center: [longitude, latitude],
+          zoom: Math.max(currentZoom, 16.2),
+          pitch: currentTilt3d ? 55 : 0,
+          duration: 650,
+        });
       }
 
       function setUserLocation(latitude, longitude, { follow = false, recenter = false } = {}) {
@@ -734,6 +877,7 @@
       function releaseUserCamera(event) {
         if (!event.originalEvent) return;
         followUserLocation = false;
+        followRouteCamera = false;
         if (pendingUserLocation) pendingUserLocation.follow = false;
         window.parent.postMessage(JSON.stringify({ type: "mapUserPan" }), window.location.origin);
       }
@@ -745,15 +889,16 @@
         }
         pendingTrip = undefined;
         cancelAnimationFrame(animationId);
+        followRouteCamera = false;
         showStops(stops);
         statusElement.hidden = false;
         statusElement.style.color = "#41516a";
-        routeCoordinates = route?.geometry?.coordinates || [];
+        routeCoordinates = cleanRouteCoordinates(route?.geometry?.coordinates || []);
         animationProgress = 0;
         const quality = route?.quality || "unavailable";
         if (routeCoordinates.length > 1) {
           drawRoute(routeCoordinates, quality !== "road_route");
-          createCar(routeCoordinates[0]);
+          createCar(routeCoordinates[0], bearing(routeCoordinates[0], routeCoordinates[1]));
         } else {
           const emptyRoute = {
             type: "Feature",
@@ -806,9 +951,11 @@
             if (map) map.zoomIn({ duration: 280 });
           } else if (message?.type === "zoomOut") {
             if (map) map.zoomOut({ duration: 280 });
+          } else if (message?.type === "focusStop") {
+            focusStop(message.latitude, message.longitude);
           }
-        } catch (error) {
-          console.error("Invalid Flutter map message", error);
+        } catch (_) {
+          // Ignore malformed non-app bridge messages silently.
         }
       });
 
@@ -831,14 +978,16 @@
           const protocol = new pmtiles.Protocol({ metadata: true });
           maplibregl.addProtocol("pmtiles", protocol.tile);
 
-          document.documentElement.classList.toggle("rain", currentRain);
-          document.body.style.background = (PALETTES[currentTone] || PALETTES.a)[0];
+          document.documentElement?.classList?.toggle("rain", currentRain);
+          if (document.body?.style) {
+            document.body.style.background = (PALETTES[currentTone] || PALETTES.a)[0];
+          }
 
           map = new maplibregl.Map({
             container: "map",
             center: [108.2215, 16.0722],
-            zoom: 15.4,
-            pitch: 58,
+            zoom: 15.8,
+            pitch: 55,
             bearing: -24,
             antialias: true,
             maxPitch: 80,
@@ -875,14 +1024,12 @@
             }
             notifyParent(mapLoadFailed ? "mapError" : "mapReady");
           });
-          map.on("error", (event) => {
-            console.error("MapLibre error", event.error || event);
+          map.on("error", () => {
             if (!mapReady) mapLoadFailed = true;
             showError("Không tải được bản đồ. Kiểm tra kết nối rồi thử tải lại.");
           });
-        } catch (error) {
-          console.error(error);
-          showError(`Không mở được bản đồ local: ${error.message}`);
+        } catch (_) {
+          showError("Không thể mở bản đồ lúc này. Vui lòng thử tải lại.");
         }
       }
 
