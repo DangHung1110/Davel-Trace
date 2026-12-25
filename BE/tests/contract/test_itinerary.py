@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 import uuid
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 
@@ -20,6 +21,7 @@ from BE.app.routers import itinerary as itinerary_mod  # noqa: E402
 from BE.app.routers import select as select_mod  # noqa: E402
 from BE.app.config import Settings  # noqa: E402
 from BE.app.services import retrieval as retrieval_svc  # noqa: E402
+from BE.app.services import trip_ctx  # noqa: E402
 from BE.tests import conftest  # noqa: E402
 
 POIS = [
@@ -118,18 +120,62 @@ class TestItineraryContract(unittest.TestCase):
                          {"beach", "noodle"})
 
         profiles = ["savings", "balanced", "experience"]
-        r = client.post("/v1/itinerary", json={"trip": TRIP, "profiles": profiles})
-        if r.status_code == 501:
-            body = r.json()
+        # With explicit activities on a 2-POI pool, request-first drops duplicate copies
+        # instead of repeating the exact same 2 stops across all three profiles.
+        r_req = client.post("/v1/itinerary", json={"trip": TRIP, "profiles": profiles})
+        if r_req.status_code == 501:
+            body = r_req.json()
             self.assertEqual(set(body), {"error", "message"})
             self.assertEqual(body["error"], "PLANNER_UNAVAILABLE")
             return
+        self.assertEqual(r_req.status_code, 200, r_req.text)
+        req_body = r_req.json()
+        self.assertGreaterEqual(len(req_body["plans"]), 1)
+        self.assertTrue(
+            set(plan["profile"] for plan in req_body["plans"]).issubset(profiles)
+        )
 
+        # Without explicit activities/must_visit, all three requested profiles return.
+        r = client.post(
+            "/v1/itinerary",
+            json={"trip": {**TRIP, "activities": []}, "profiles": profiles},
+        )
         self.assertEqual(r.status_code, 200, r.text)
         body = r.json()
         self.assertIsNone(body["selected"])
         self.assertEqual([plan["profile"] for plan in body["plans"]], profiles)
         self.assertEqual(len({plan["itinerary_id"] for plan in body["plans"]}), 3)
+
+    def test_default_profiles_are_three_structural_objectives(self):
+        """Omitting `profiles` must return savings+balanced+experience."""
+        from BE.app.routers.itinerary import ItineraryIn
+        from BE.app.schemas.trip import TripRequest
+
+        self.assertEqual(
+            ItineraryIn(trip=TripRequest(**TRIP)).profiles,
+            ["savings", "balanced", "experience"])
+
+        built_profiles = []
+
+        def build_plan(**kwargs):
+            built_profiles.append(kwargs["profile"])
+            return {"activities": [], "total_cost": 0, "total_km": 0,
+                    "total_min": 0, "constraint_status": {}}
+
+        old_builder = itinerary_mod.build_plan
+        try:
+            itinerary_mod.build_plan = build_plan
+            r = client.post("/v1/itinerary", json={"trip": TRIP})
+            self.assertEqual(r.status_code, 200, r.text)
+            # Profiles solve in parallel: build order is free, the
+            # response order is not.
+            self.assertCountEqual(built_profiles,
+                                  ["savings", "balanced", "experience"])
+            plans = r.json()["plans"]
+            self.assertEqual([p["profile"] for p in plans],
+                             ["savings", "balanced", "experience"])
+        finally:
+            itinerary_mod.build_plan = old_builder
 
     def test_itinerary_id_not_hardcoded(self):
         trip_id = "request-trip-uuid-test"
@@ -145,16 +191,16 @@ class TestItineraryContract(unittest.TestCase):
         old_plans = dict(store["plans"])
         old_active_id = store["active_id"]
         old_selected = store["selected"]
-        old_builder = itinerary_mod._get_plan_builder
+        old_builder = itinerary_mod.build_plan
         try:
             select_mod.reset_store()
-            itinerary_mod._get_plan_builder = lambda: build_plan
+            itinerary_mod.build_plan = build_plan
             r = client.post("/v1/itinerary", json={
                 "trip": dict(TRIP, trip_id=trip_id),
                 "profiles": requested_profiles,
             })
             self.assertEqual(r.status_code, 200, r.text)
-            self.assertEqual(built_profiles, requested_profiles)
+            self.assertCountEqual(built_profiles, requested_profiles)
             plans = r.json()["plans"]
             self.assertEqual([plan["profile"] for plan in plans], requested_profiles)
             self.assertEqual(len(plans), len(requested_profiles))
@@ -172,7 +218,7 @@ class TestItineraryContract(unittest.TestCase):
             self.assertEqual(selected.status_code, 200, selected.text)
             self.assertEqual(selected.json(), {"active_id": plans[0]["itinerary_id"]})
         finally:
-            itinerary_mod._get_plan_builder = old_builder
+            itinerary_mod.build_plan = old_builder
             store["plans"] = old_plans
             store["active_id"] = old_active_id
             store["selected"] = old_selected
@@ -215,6 +261,29 @@ class TestItineraryContract(unittest.TestCase):
         self.assertEqual(r.status_code, 503)
         self.assertEqual(set(r.json()), {"error", "message"})
         self.assertEqual(r.json()["error"], "SNAPSHOT_MISSING")
+
+    def test_areas_on_a_snapshot_without_zones_say_so(self):
+        """These POIs carry no `zone` (like danang-v1): areas cannot filter them,
+        the plan is the one without areas and a warning says the choice did nothing."""
+        body = {"trip": TRIP, "profiles": ["balanced"]}
+        with mock.patch.object(trip_ctx.weather_svc, "fetch_forecast",
+                               side_effect=RuntimeError("offline test")):
+            plain = client.post("/v1/itinerary", json=body)
+            zoned = client.post("/v1/itinerary", json={
+                **body, "trip": {**TRIP, "areas": ["trung_tam"]}})
+        self.assertEqual(plain.status_code, 200, plain.text)
+        self.assertEqual(zoned.status_code, 200, zoned.text)
+        stops = [[a["poi_id"] for a in r.json()["plans"][0]["activities"]]
+                 for r in (plain, zoned)]
+        self.assertEqual(stops[0], stops[1])
+        self.assertIn("khong loc theo khu vuc: du lieu nay chua chia khu vuc",
+                      zoned.json()["plans"][0]["warnings"])
+        self.assertNotIn("khong loc theo khu vuc: du lieu nay chua chia khu vuc",
+                         plain.json()["plans"][0].get("warnings") or [])
+
+    def test_an_unknown_area_is_a_422(self):
+        r = client.post("/v1/itinerary", json={"trip": {**TRIP, "areas": ["downtown"]}})
+        self.assertEqual(r.status_code, 422)
 
 
 if __name__ == "__main__":

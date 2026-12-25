@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Davel Trace · Mobile Demo Frame</title>
+    <link rel="icon" type="image/png" href="favicon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --bg: #f3f1eb;
+        --panel: #ffffff;
+        --ink: #122833;
+        --muted: #586e78;
+        --line: #dcd8ce;
+        --accent: #006954;
+        --accent-soft: #e4f3ee;
+        --bezel: #14191f;
+        --bezel-edge: #353f49;
+        --shadow: 0 28px 70px rgba(15, 30, 40, 0.24),
+          0 4px 16px rgba(15, 30, 40, 0.12);
+      }
+
+      html[data-studio="dark"] {
+        --bg: #0f1c22;
+        --panel: #172830;
+        --ink: #edf6f8;
+        --muted: #98b2bc;
+        --line: #28404b;
+        --accent: #36b58f;
+        --accent-soft: #1a3d38;
+        --bezel: #090d11;
+        --bezel-edge: #2b3a44;
+        --shadow: 0 32px 80px rgba(0, 0, 0, 0.56),
+          0 6px 20px rgba(0, 0, 0, 0.34);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+      }
+
+      .studio {
+        display: grid;
+        grid-template-rows: auto 1fr;
+        width: 100%;
+        height: 100%;
+      }
+
+      .toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px 10px;
+        padding: 7px 12px;
+        background: var(--panel);
+        border-bottom: 1px solid var(--line);
+        z-index: 10;
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        font-weight: 800;
+        font-size: 13px;
+        letter-spacing: -0.02em;
+      }
+
+      .brand-badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        border-radius: 8px;
+        background: var(--accent);
+        color: #ffffff;
+        font-size: 12px;
+      }
+
+      .brand small {
+        font-weight: 500;
+        color: var(--muted);
+        font-size: 11px;
+        margin-left: 4px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 5px;
+      }
+
+      .pill-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        padding: 2px;
+        border-radius: 999px;
+        background: var(--bg);
+        border: 1px solid var(--line);
+      }
+
+      button,
+      select {
+        font: inherit;
+        cursor: pointer;
+      }
+
+      .pill {
+        border: 0;
+        border-radius: 999px;
+        padding: 4px 8px;
+        background: transparent;
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 600;
+        transition: background 0.14s ease, color 0.14s ease;
+        white-space: nowrap;
+      }
+
+      .pill:hover {
+        color: var(--ink);
+      }
+
+      .pill.active {
+        background: var(--accent);
+        color: #ffffff;
+      }
+
+      .select-chip {
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        padding: 4px 9px;
+        background: var(--bg);
+        color: var(--ink);
+        font-size: 11px;
+        font-weight: 600;
+      }
+
+      .action-btn {
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        padding: 4px 9px;
+        background: var(--panel);
+        color: var(--ink);
+        font-size: 11px;
+        font-weight: 600;
+      }
+
+      .action-btn:hover {
+        background: var(--accent-soft);
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+
+      .stage {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        min-height: 0;
+        overflow: hidden;
+        background:
+          radial-gradient(circle at 18% 20%, rgba(0, 105, 84, 0.08), transparent 42%),
+          radial-gradient(circle at 82% 84%, rgba(36, 107, 253, 0.07), transparent 40%),
+          var(--bg);
+      }
+
+      .phone-scaler {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform-origin: center center;
+        will-change: transform;
+      }
+
+      .phone-shell {
+        position: relative;
+        padding: 13px;
+        border-radius: 52px;
+        background: var(--bezel);
+        box-shadow:
+          inset 0 0 0 2px var(--bezel-edge),
+          var(--shadow);
+      }
+
+      .phone-shell::before,
+      .phone-shell::after {
+        content: "";
+        position: absolute;
+        width: 3px;
+        background: var(--bezel-edge);
+        border-radius: 2px;
+      }
+
+      .phone-shell::before {
+        left: -3px;
+        top: 132px;
+        height: 46px;
+        box-shadow: 0 60px 0 var(--bezel-edge);
+      }
+
+      .phone-shell::after {
+        right: -3px;
+        top: 162px;
+        height: 74px;
+      }
+
+      .phone-screen {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        width: 390px;
+        height: 844px;
+        border-radius: 40px;
+        overflow: hidden;
+        background: #ffffff;
+      }
+
+      html[data-app-theme="dark"] .phone-screen {
+        background: #13252d;
+      }
+
+      .status-bar {
+        position: relative;
+        flex: none;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: 36px;
+        padding: 6px 24px 2px;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+        color: #102530;
+        background: #faf9f5;
+        user-select: none;
+      }
+
+      html[data-app-theme="dark"] .status-bar {
+        color: #edf6f8;
+        background: #13252d;
+      }
+
+      .island {
+        position: absolute;
+        top: 8px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 96px;
+        height: 22px;
+        border-radius: 999px;
+        background: #0a0e12;
+      }
+
+      .status-icons {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11px;
+      }
+
+      .battery {
+        display: inline-flex;
+        align-items: center;
+        width: 22px;
+        height: 11px;
+        padding: 1.5px;
+        border: 1.4px solid currentColor;
+        border-radius: 3px;
+      }
+
+      .battery::before {
+        content: "";
+        width: 80%;
+        height: 100%;
+        border-radius: 1px;
+        background: currentColor;
+      }
+
+      .app-frame {
+        flex: 1;
+        width: 100%;
+        height: 100%;
+        border: 0;
+        background: transparent;
+      }
+
+      .home-indicator {
+        position: absolute;
+        left: 50%;
+        bottom: 6px;
+        transform: translateX(-50%);
+        width: 124px;
+        height: 4.5px;
+        border-radius: 999px;
+        background: rgba(18, 40, 51, 0.28);
+        pointer-events: none;
+      }
+
+      html[data-app-theme="dark"] .home-indicator {
+        background: rgba(237, 246, 248, 0.35);
+      }
+
+      .meta-badge {
+        position: absolute;
+        right: 14px;
+        bottom: 10px;
+        padding: 5px 10px;
+        border-radius: 999px;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="studio">
+      <header class="toolbar">
+        <div class="brand">
+          <span class="brand-badge">✈</span>
+          <div>
+            Davel Trace · Mobile Demo
+            <small id="sizeReadout">390 × 844</small>
+          </div>
+        </div>
+
+        <div class="controls">
+          <div class="pill-group" role="tablist" aria-label="Chọn màn hình">
+            <button class="pill active" data-route="?demo=1&amp;tab=map">Bản đồ 3D</button>
+            <button class="pill" data-route="?demo=1&amp;tab=trips">Chuyến đi</button>
+            <button class="pill" data-route="?demo=1&amp;tab=expenses">Chi tiêu</button>
+            <button class="pill" data-route="?demo=1&amp;tab=group">Nhóm</button>
+            <button class="pill" data-route="?demo=1&amp;tab=account">Hồ sơ</button>
+            <button class="pill" data-route="?demo=1&amp;onboarding=1">Sở thích</button>
+            <button class="pill" data-route="">Đăng nhập</button>
+          </div>
+
+          <select id="deviceSelect" class="select-chip" aria-label="Kích thước điện thoại">
+            <option value="390x844" selected>iPhone 15 · 390×844</option>
+            <option value="375x667">iPhone SE · 375×667</option>
+            <option value="360x800">Android · 360×800</option>
+            <option value="430x932">iPhone Plus · 430×932</option>
+          </select>
+
+          <button id="themeToggle" class="action-btn" type="button">Giao diện: Sáng</button>
+          <button id="reloadBtn" class="action-btn" type="button">Tải lại</button>
+          <button id="openDirectBtn" class="action-btn" type="button">Mở riêng ↗</button>
+        </div>
+      </header>
+
+      <main id="stage" class="stage">
+        <div id="scaler" class="phone-scaler">
+          <div class="phone-shell">
+            <div id="screen" class="phone-screen">
+              <div class="status-bar" aria-hidden="true">
+                <span id="clockText">09:41</span>
+                <span class="island"></span>
+                <span class="status-icons">
+                  <span>5G</span>
+                  <span class="battery"></span>
+                </span>
+              </div>
+              <iframe
+                id="appFrame"
+                class="app-frame"
+                title="Davel Trace Mobile App"
+                allow="geolocation"
+              ></iframe>
+              <div class="home-indicator" aria-hidden="true"></div>
+            </div>
+          </div>
+        </div>
+        <div id="scaleReadout" class="meta-badge">Tỉ lệ 100%</div>
+      </main>
+    </div>
+
+    <script>
+      const frame = document.getElementById("appFrame");
+      const screenEl = document.getElementById("screen");
+      const scalerEl = document.getElementById("scaler");
+      const stageEl = document.getElementById("stage");
+      const sizeReadout = document.getElementById("sizeReadout");
+      const scaleReadout = document.getElementById("scaleReadout");
+      const deviceSelect = document.getElementById("deviceSelect");
+      const themeToggle = document.getElementById("themeToggle");
+      const reloadBtn = document.getElementById("reloadBtn");
+      const openDirectBtn = document.getElementById("openDirectBtn");
+      const routeButtons = [...document.querySelectorAll(".pill[data-route]")];
+
+      const initParams = new URLSearchParams(window.location.search);
+      let currentRoute = initParams.get("screen") === "signin" ? "" : "?demo=1&tab=map";
+      let appTheme = initParams.get("theme") === "dark" ? "dark" : "light";
+      let deviceWidth = 390;
+      let deviceHeight = 844;
+
+      function updateClock() {
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, "0");
+        const mm = String(now.getMinutes()).padStart(2, "0");
+        document.getElementById("clockText").textContent = `${hh}:${mm}`;
+      }
+
+      function buildAppUrl() {
+        const url = new URL("index.html", window.location.href);
+        const params = new URLSearchParams(currentRoute.replace(/^\?/, ""));
+        params.set("theme", appTheme);
+        if (appTheme === "dark") params.set("tone", "b");
+        else params.set("tone", "a");
+        const qs = params.toString();
+        return qs ? `${url.pathname}?${qs}` : url.pathname;
+      }
+
+      function applyTheme() {
+        document.documentElement.dataset.appTheme = appTheme;
+        document.documentElement.dataset.studio = appTheme;
+        themeToggle.textContent =
+          appTheme === "dark" ? "Giao diện: Tối" : "Giao diện: Sáng";
+      }
+
+      function fitPhone() {
+        screenEl.style.width = `${deviceWidth}px`;
+        screenEl.style.height = `${deviceHeight}px`;
+        sizeReadout.textContent = `${deviceWidth} × ${deviceHeight}`;
+
+        const outerW = deviceWidth + 32;
+        const outerH = deviceHeight + 32;
+        const availW = Math.max(240, stageEl.clientWidth - 20);
+        const availH = Math.max(240, stageEl.clientHeight - 16);
+        const scale = Math.min(1, availW / outerW, availH / outerH);
+        scalerEl.style.transform = `translate(-50%, -50%) scale(${scale.toFixed(4)})`;
+        scaleReadout.textContent = `${deviceWidth}×${deviceHeight} · Tỉ lệ ${Math.round(scale * 100)}%`;
+      }
+
+      function loadRoute(route) {
+        currentRoute = route;
+        routeButtons.forEach((btn) =>
+          btn.classList.toggle("active", btn.dataset.route === currentRoute),
+        );
+        frame.src = buildAppUrl();
+      }
+
+      routeButtons.forEach((btn) => {
+        btn.addEventListener("click", () => loadRoute(btn.dataset.route));
+      });
+
+      deviceSelect.addEventListener("change", () => {
+        const [w, h] = deviceSelect.value.split("x").map(Number);
+        deviceWidth = w;
+        deviceHeight = h;
+        fitPhone();
+      });
+
+      themeToggle.addEventListener("click", () => {
+        appTheme = appTheme === "dark" ? "light" : "dark";
+        applyTheme();
+        frame.src = buildAppUrl();
+      });
+
+      reloadBtn.addEventListener("click", () => {
+        frame.src = buildAppUrl();
+      });
+
+      openDirectBtn.addEventListener("click", () => {
+        window.open(buildAppUrl(), "_blank", "noopener");
+      });
+
+      window.addEventListener("resize", fitPhone);
+      updateClock();
+      setInterval(updateClock, 30000);
+      applyTheme();
+      fitPhone();
+      loadRoute(currentRoute);
+    </script>
+  </body>
+</html>

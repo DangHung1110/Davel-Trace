@@ -1,0 +1,1345 @@
+{
+ "summary": {
+  "queries": 30,
+  "jun": {
+   "U": {
+    "feasible": 29,
+    "stops": 157,
+    "heat_exposed": 29,
+    "rain_exposed": 2
+   },
+   "UW": {
+    "feasible": 29,
+    "stops": 155,
+    "heat_exposed": 12,
+    "rain_exposed": 2
+   }
+  },
+  "nov": {
+   "U": {
+    "feasible": 29,
+    "stops": 158,
+    "heat_exposed": 0,
+    "rain_exposed": 48
+   },
+   "UW": {
+    "feasible": 29,
+    "stops": 157,
+    "heat_exposed": 0,
+    "rain_exposed": 35
+   }
+  },
+  "traffic": {
+   "free_flow_plans": 29,
+   "plans_broken_under_traffic": 0,
+   "broken_stops": 0,
+   "mean_delay_min": 0.2,
+   "worst_case_matrix": {
+    "feasible": 29,
+    "stops": 153,
+    "stops_free_flow": 157,
+    "plans_broken_under_traffic": 0
+   }
+  }
+ },
+ "rows": [
+  {
+   "query_id": "q01",
+   "window": "07:00-12:00",
+   "jun": {
+    "U": {
+     "stops": 5,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "UW": {
+     "stops": 5,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "U_s": 10.88,
+    "UW_s": 10.24
+   },
+   "R": {
+    "broken_stops": 0,
+    "delay_min": 0
+   },
+   "T": {
+    "stops": 4,
+    "s": 10.16,
+    "R": {
+     "broken_stops": 0,
+     "delay_min": 0
+    }
+   },
+   "nov": {
+    "U": {
+     "stops": 5,
+     "heat_exposed": 0,
+     "rain_exposed": 1
+    },
+    "UW": {
+     "stops": 5,
+     "heat_exposed": 0,
+     "rain_exposed": 1
+    },
+    "U_s": 10.16,
+    "UW_s": 10.22
+   }
+  },
+  {
+   "query_id": "q02",
+   "window": "07:00-18:00",
+   "jun": {
+    "U": {
+     "stops": 8,
+     "heat_exposed": 2,
+     "rain_exposed": 0
+    },
+    "UW": {
+     "stops": 8,
+     "heat_exposed": 1,
+     "rain_exposed": 0
+    },
+    "U_s": 10.25,
+    "UW_s": 10.42
+   },
+   "R": {
+    "broken_stops": 0,
+    "delay_min": 0
+   },
+   "T": {
+    "stops": 8,
+    "s": 10.27,
+    "R": {
+     "broken_stops": 0,
+     "delay_min": 0
+    }
+   },
+   "nov": {
+    "U": {
+     "stops": 8,
+     "heat_exposed": 0,
+     "rain_exposed": 3
+    },
+    "UW": {
+     "stops": 8,
+     "heat_exposed": 0,
+     "rain_exposed": 3
+    },
+    "U_s": 10.25,
+    "UW_s": 10.39
+   }
+  },
+  {
+   "query_id": "q03",
+   "window": "07:00-12:00",
+   "jun": {
+    "U": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "UW": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "U_s": 0.5,
+    "UW_s": 0.59
+   },
+   "R": {
+    "broken_stops": 0,
+    "delay_min": 0
+   },
+   "T": {
+    "stops": 4,
+    "s": 0.31,
+    "R": {
+     "broken_stops": 0,
+     "delay_min": 0
+    }
+   },
+   "nov": {
+    "U": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 1
+    },
+    "UW": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "U_s": 0.48,
+    "UW_s": 0.53
+   }
+  },
+  {
+   "query_id": "q04",
+   "window": "07:00-12:00",
+   "jun": {
+    "U": {
+     "stops": 5,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "UW": {
+     "stops": 5,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "U_s": 10.11,
+    "UW_s": 10.14
+   },
+   "R": {
+    "broken_stops": 0,
+    "delay_min": 0
+   },
+   "T": {
+    "stops": 5,
+    "s": 10.12,
+    "R": {
+     "broken_stops": 0,
+     "delay_min": 0
+    }
+   },
+   "nov": {
+    "U": {
+     "stops": 5,
+     "heat_exposed": 0,
+     "rain_exposed": 1
+    },
+    "UW": {
+     "stops": 5,
+     "heat_exposed": 0,
+     "rain_exposed": 1
+    },
+    "U_s": 10.17,
+    "UW_s": 10.23
+   }
+  },
+  {
+   "query_id": "q05",
+   "window": "07:00-18:00",
+   "jun": {
+    "U": {
+     "stops": 8,
+     "heat_exposed": 1,
+     "rain_exposed": 1
+    },
+    "UW": {
+     "stops": 7,
+     "heat_exposed": 1,
+     "rain_exposed": 0
+    },
+    "U_s": 10.12,
+    "UW_s": 10.19
+   },
+   "R": {
+    "broken_stops": 0,
+    "delay_min": 0
+   },
+   "T": {
+    "stops": null,
+    "s": 10.08,
+    "R": null
+   },
+   "nov": {
+    "U": {
+     "stops": 8,
+     "heat_exposed": 0,
+     "rain_exposed": 2
+    },
+    "UW": {
+     "stops": 7,
+     "heat_exposed": 0,
+     "rain_exposed": 2
+    },
+    "U_s": 10.08,
+    "UW_s": 10.11
+   }
+  },
+  {
+   "query_id": "q06",
+   "window": "13:00-18:00",
+   "jun": {
+    "U": {
+     "stops": 4,
+     "heat_exposed": 2,
+     "rain_exposed": 0
+    },
+    "UW": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "U_s": 9.27,
+    "UW_s": 10.12
+   },
+   "R": {
+    "broken_stops": 0,
+    "delay_min": 0
+   },
+   "T": {
+    "stops": 4,
+    "s": 4.45,
+    "R": {
+     "broken_stops": 0,
+     "delay_min": 0
+    }
+   },
+   "nov": {
+    "U": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 2
+    },
+    "UW": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "U_s": 8.77,
+    "UW_s": 9.48
+   }
+  },
+  {
+   "query_id": "q07",
+   "window": "07:00-18:00",
+   "jun": {
+    "U": {
+     "stops": 8,
+     "heat_exposed": 1,
+     "rain_exposed": 0
+    },
+    "UW": {
+     "stops": 8,
+     "heat_exposed": 0,
+     "rain_exposed": 1
+    },
+    "U_s": 10.2,
+    "UW_s": 10.27
+   },
+   "R": {
+    "broken_stops": 0,
+    "delay_min": 0
+   },
+   "T": {
+    "stops": 8,
+    "s": 10.25,
+    "R": {
+     "broken_stops": 0,
+     "delay_min": 0
+    }
+   },
+   "nov": {
+    "U": {
+     "stops": 9,
+     "heat_exposed": 0,
+     "rain_exposed": 2
+    },
+    "UW": {
+     "stops": 9,
+     "heat_exposed": 0,
+     "rain_exposed": 2
+    },
+    "U_s": 10.22,
+    "UW_s": 10.3
+   }
+  },
+  {
+   "query_id": "q08",
+   "window": "13:00-18:00",
+   "jun": {
+    "U": {
+     "stops": 4,
+     "heat_exposed": 2,
+     "rain_exposed": 0
+    },
+    "UW": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "U_s": 9.55,
+    "UW_s": 10.14
+   },
+   "R": {
+    "broken_stops": 0,
+    "delay_min": 0
+   },
+   "T": {
+    "stops": 4,
+    "s": 5.45,
+    "R": {
+     "broken_stops": 0,
+     "delay_min": 0
+    }
+   },
+   "nov": {
+    "U": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 2
+    },
+    "UW": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "U_s": 10.09,
+    "UW_s": 9.41
+   }
+  },
+  {
+   "query_id": "q09",
+   "window": "13:00-18:00",
+   "jun": {
+    "U": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "UW": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "U_s": 2.27,
+    "UW_s": 2.08
+   },
+   "R": {
+    "broken_stops": 0,
+    "delay_min": 0
+   },
+   "T": {
+    "stops": 4,
+    "s": 0.77,
+    "R": {
+     "broken_stops": 0,
+     "delay_min": 0
+    }
+   },
+   "nov": {
+    "U": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "UW": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "U_s": 2.05,
+    "UW_s": 2.08
+   }
+  },
+  {
+   "query_id": "q10",
+   "window": "07:00-12:00",
+   "jun": {
+    "U": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "UW": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "U_s": 8.08,
+    "UW_s": 9.05
+   },
+   "R": {
+    "broken_stops": 0,
+    "delay_min": 0
+   },
+   "T": {
+    "stops": 4,
+    "s": 9.08,
+    "R": {
+     "broken_stops": 0,
+     "delay_min": 0
+    }
+   },
+   "nov": {
+    "U": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 1
+    },
+    "UW": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 1
+    },
+    "U_s": 10.09,
+    "UW_s": 10.12
+   }
+  },
+  {
+   "query_id": "q11",
+   "window": "07:00-18:00",
+   "jun": {
+    "U": {
+     "stops": 8,
+     "heat_exposed": 2,
+     "rain_exposed": 0
+    },
+    "UW": {
+     "stops": 8,
+     "heat_exposed": 1,
+     "rain_exposed": 0
+    },
+    "U_s": 10.19,
+    "UW_s": 10.28
+   },
+   "R": {
+    "broken_stops": 0,
+    "delay_min": 0
+   },
+   "T": {
+    "stops": 8,
+    "s": 10.19,
+    "R": {
+     "broken_stops": 0,
+     "delay_min": 0
+    }
+   },
+   "nov": {
+    "U": {
+     "stops": 8,
+     "heat_exposed": 0,
+     "rain_exposed": 3
+    },
+    "UW": {
+     "stops": 8,
+     "heat_exposed": 0,
+     "rain_exposed": 2
+    },
+    "U_s": 10.19,
+    "UW_s": 10.31
+   }
+  },
+  {
+   "query_id": "q12",
+   "window": "07:00-12:00",
+   "jun": {
+    "U": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "UW": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "U_s": 8.28,
+    "UW_s": 9.22
+   },
+   "R": {
+    "broken_stops": 0,
+    "delay_min": 0
+   },
+   "T": {
+    "stops": 4,
+    "s": 9.36,
+    "R": {
+     "broken_stops": 0,
+     "delay_min": 0
+    }
+   },
+   "nov": {
+    "U": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 1
+    },
+    "UW": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 1
+    },
+    "U_s": 10.09,
+    "UW_s": 10.14
+   }
+  },
+  {
+   "query_id": "q13",
+   "window": "07:00-12:00",
+   "jun": {
+    "U": {
+     "stops": 5,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "UW": {
+     "stops": 5,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "U_s": 4.53,
+    "UW_s": 5.44
+   },
+   "R": {
+    "broken_stops": 0,
+    "delay_min": 0
+   },
+   "T": {
+    "stops": 4,
+    "s": 2.39,
+    "R": {
+     "broken_stops": 0,
+     "delay_min": 0
+    }
+   },
+   "nov": {
+    "U": {
+     "stops": 5,
+     "heat_exposed": 0,
+     "rain_exposed": 1
+    },
+    "UW": {
+     "stops": 5,
+     "heat_exposed": 0,
+     "rain_exposed": 1
+    },
+    "U_s": 5.2,
+    "UW_s": 4.2
+   }
+  },
+  {
+   "query_id": "q14",
+   "window": "07:00-18:00",
+   "jun": {
+    "U": {
+     "stops": 8,
+     "heat_exposed": 2,
+     "rain_exposed": 1
+    },
+    "UW": {
+     "stops": 8,
+     "heat_exposed": 2,
+     "rain_exposed": 0
+    },
+    "U_s": 10.17,
+    "UW_s": 10.27
+   },
+   "R": {
+    "broken_stops": 0,
+    "delay_min": 0
+   },
+   "T": {
+    "stops": 8,
+    "s": 8.83,
+    "R": {
+     "broken_stops": 0,
+     "delay_min": 0
+    }
+   },
+   "nov": {
+    "U": {
+     "stops": 8,
+     "heat_exposed": 0,
+     "rain_exposed": 2
+    },
+    "UW": {
+     "stops": 8,
+     "heat_exposed": 0,
+     "rain_exposed": 2
+    },
+    "U_s": 10.19,
+    "UW_s": 10.27
+   }
+  },
+  {
+   "query_id": "q15",
+   "window": "13:00-18:00",
+   "jun": {
+    "U": {
+     "stops": 4,
+     "heat_exposed": 1,
+     "rain_exposed": 0
+    },
+    "UW": {
+     "stops": 4,
+     "heat_exposed": 1,
+     "rain_exposed": 0
+    },
+    "U_s": 2.02,
+    "UW_s": 2.11
+   },
+   "R": {
+    "broken_stops": 0,
+    "delay_min": 0
+   },
+   "T": {
+    "stops": 4,
+    "s": 0.67,
+    "R": {
+     "broken_stops": 0,
+     "delay_min": 0
+    }
+   },
+   "nov": {
+    "U": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 1
+    },
+    "UW": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 1
+    },
+    "U_s": 1.97,
+    "UW_s": 2.45
+   }
+  },
+  {
+   "query_id": "q16",
+   "window": "07:00-18:00",
+   "jun": {
+    "U": {
+     "stops": 8,
+     "heat_exposed": 2,
+     "rain_exposed": 0
+    },
+    "UW": {
+     "stops": 8,
+     "heat_exposed": 1,
+     "rain_exposed": 0
+    },
+    "U_s": 10.16,
+    "UW_s": 10.25
+   },
+   "R": {
+    "broken_stops": 0,
+    "delay_min": 0
+   },
+   "T": {
+    "stops": 8,
+    "s": 10.19,
+    "R": {
+     "broken_stops": 0,
+     "delay_min": 0
+    }
+   },
+   "nov": {
+    "U": {
+     "stops": 8,
+     "heat_exposed": 0,
+     "rain_exposed": 3
+    },
+    "UW": {
+     "stops": 8,
+     "heat_exposed": 0,
+     "rain_exposed": 3
+    },
+    "U_s": 10.19,
+    "UW_s": 10.26
+   }
+  },
+  {
+   "query_id": "q17",
+   "window": "13:00-18:00",
+   "jun": {
+    "U": {
+     "stops": 4,
+     "heat_exposed": 1,
+     "rain_exposed": 0
+    },
+    "UW": {
+     "stops": 4,
+     "heat_exposed": 1,
+     "rain_exposed": 0
+    },
+    "U_s": 4.78,
+    "UW_s": 5.48
+   },
+   "R": {
+    "broken_stops": 0,
+    "delay_min": 0
+   },
+   "T": {
+    "stops": 4,
+    "s": 2.52,
+    "R": {
+     "broken_stops": 0,
+     "delay_min": 0
+    }
+   },
+   "nov": {
+    "U": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 2
+    },
+    "UW": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 1
+    },
+    "U_s": 5.56,
+    "UW_s": 5.98
+   }
+  },
+  {
+   "query_id": "q18",
+   "window": "13:00-18:00",
+   "jun": {
+    "U": {
+     "stops": 4,
+     "heat_exposed": 2,
+     "rain_exposed": 0
+    },
+    "UW": {
+     "stops": 4,
+     "heat_exposed": 1,
+     "rain_exposed": 0
+    },
+    "U_s": 10.16,
+    "UW_s": 10.2
+   },
+   "R": {
+    "broken_stops": 0,
+    "delay_min": 0
+   },
+   "T": {
+    "stops": 4,
+    "s": 7.8,
+    "R": {
+     "broken_stops": 0,
+     "delay_min": 0
+    }
+   },
+   "nov": {
+    "U": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 2
+    },
+    "UW": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "U_s": 10.16,
+    "UW_s": 10.19
+   }
+  },
+  {
+   "query_id": "q19",
+   "window": "07:00-12:00",
+   "jun": {
+    "U": {
+     "stops": 5,
+     "heat_exposed": 1,
+     "rain_exposed": 0
+    },
+    "UW": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "U_s": 1.16,
+    "UW_s": 1.11
+   },
+   "R": {
+    "broken_stops": 0,
+    "delay_min": 7
+   },
+   "T": {
+    "stops": 5,
+    "s": 0.78,
+    "R": {
+     "broken_stops": 0,
+     "delay_min": 0
+    }
+   },
+   "nov": {
+    "U": {
+     "stops": 5,
+     "heat_exposed": 0,
+     "rain_exposed": 1
+    },
+    "UW": {
+     "stops": 5,
+     "heat_exposed": 0,
+     "rain_exposed": 1
+    },
+    "U_s": 1.03,
+    "UW_s": 1.25
+   }
+  },
+  {
+   "query_id": "q20",
+   "window": "07:00-18:00",
+   "jun": {
+    "U": {
+     "stops": 8,
+     "heat_exposed": 2,
+     "rain_exposed": 0
+    },
+    "UW": {
+     "stops": 8,
+     "heat_exposed": 1,
+     "rain_exposed": 0
+    },
+    "U_s": 10.23,
+    "UW_s": 10.41
+   },
+   "R": {
+    "broken_stops": 0,
+    "delay_min": 0
+   },
+   "T": {
+    "stops": 8,
+    "s": 10.25,
+    "R": {
+     "broken_stops": 0,
+     "delay_min": 0
+    }
+   },
+   "nov": {
+    "U": {
+     "stops": 8,
+     "heat_exposed": 0,
+     "rain_exposed": 3
+    },
+    "UW": {
+     "stops": 8,
+     "heat_exposed": 0,
+     "rain_exposed": 3
+    },
+    "U_s": 10.22,
+    "UW_s": 10.33
+   }
+  },
+  {
+   "query_id": "q21",
+   "window": "07:00-12:00",
+   "jun": {
+    "U": {
+     "stops": 4,
+     "heat_exposed": 1,
+     "rain_exposed": 0
+    },
+    "UW": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "U_s": 0.38,
+    "UW_s": 0.42
+   },
+   "R": {
+    "broken_stops": 0,
+    "delay_min": 0
+   },
+   "T": {
+    "stops": 4,
+    "s": 0.19,
+    "R": {
+     "broken_stops": 0,
+     "delay_min": 0
+    }
+   },
+   "nov": {
+    "U": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 1
+    },
+    "UW": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 1
+    },
+    "U_s": 0.42,
+    "UW_s": 0.73
+   }
+  },
+  {
+   "query_id": "q22",
+   "window": "07:00-12:00",
+   "jun": {
+    "U": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "UW": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "U_s": 8.84,
+    "UW_s": 9.86
+   },
+   "R": {
+    "broken_stops": 0,
+    "delay_min": 0
+   },
+   "T": {
+    "stops": 4,
+    "s": 9.31,
+    "R": {
+     "broken_stops": 0,
+     "delay_min": 0
+    }
+   },
+   "nov": {
+    "U": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 1
+    },
+    "UW": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 1
+    },
+    "U_s": 10.11,
+    "UW_s": 10.2
+   }
+  },
+  {
+   "query_id": "q23",
+   "window": "07:00-18:00",
+   "jun": {
+    "U": {
+     "stops": 8,
+     "heat_exposed": 1,
+     "rain_exposed": 0
+    },
+    "UW": {
+     "stops": 8,
+     "heat_exposed": 0,
+     "rain_exposed": 1
+    },
+    "U_s": 10.23,
+    "UW_s": 10.28
+   },
+   "R": {
+    "broken_stops": 0,
+    "delay_min": 0
+   },
+   "T": {
+    "stops": 8,
+    "s": 10.24,
+    "R": {
+     "broken_stops": 0,
+     "delay_min": 0
+    }
+   },
+   "nov": {
+    "U": {
+     "stops": 8,
+     "heat_exposed": 0,
+     "rain_exposed": 3
+    },
+    "UW": {
+     "stops": 8,
+     "heat_exposed": 0,
+     "rain_exposed": 2
+    },
+    "U_s": 10.22,
+    "UW_s": 10.36
+   }
+  },
+  {
+   "query_id": "q24",
+   "window": "13:00-18:00",
+   "jun": {
+    "U": {
+     "stops": 4,
+     "heat_exposed": 2,
+     "rain_exposed": 0
+    },
+    "UW": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "U_s": 8.92,
+    "UW_s": 9.53
+   },
+   "R": {
+    "broken_stops": 0,
+    "delay_min": 0
+   },
+   "T": {
+    "stops": 4,
+    "s": 4.3,
+    "R": {
+     "broken_stops": 0,
+     "delay_min": 0
+    }
+   },
+   "nov": {
+    "U": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 2
+    },
+    "UW": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "U_s": 8.66,
+    "UW_s": 9.56
+   }
+  },
+  {
+   "query_id": "q25",
+   "window": "07:00-18:00",
+   "jun": {
+    "U": null,
+    "UW": null,
+    "U_s": 10.14,
+    "UW_s": 10.11
+   },
+   "R": null,
+   "T": {
+    "stops": 7,
+    "s": 10.08,
+    "R": {
+     "broken_stops": 0,
+     "delay_min": 0
+    }
+   },
+   "nov": {
+    "U": null,
+    "UW": null,
+    "U_s": 10.08,
+    "UW_s": 10.09
+   }
+  },
+  {
+   "query_id": "q26",
+   "window": "13:00-18:00",
+   "jun": {
+    "U": {
+     "stops": 4,
+     "heat_exposed": 2,
+     "rain_exposed": 0
+    },
+    "UW": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "U_s": 9.7,
+    "UW_s": 10.16
+   },
+   "R": {
+    "broken_stops": 0,
+    "delay_min": 0
+   },
+   "T": {
+    "stops": 4,
+    "s": 5.55,
+    "R": {
+     "broken_stops": 0,
+     "delay_min": 0
+    }
+   },
+   "nov": {
+    "U": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 2
+    },
+    "UW": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "U_s": 10.11,
+    "UW_s": 9.55
+   }
+  },
+  {
+   "query_id": "q27",
+   "window": "13:00-18:00",
+   "jun": {
+    "U": {
+     "stops": 4,
+     "heat_exposed": 2,
+     "rain_exposed": 0
+    },
+    "UW": {
+     "stops": 4,
+     "heat_exposed": 2,
+     "rain_exposed": 0
+    },
+    "U_s": 2.27,
+    "UW_s": 2.52
+   },
+   "R": {
+    "broken_stops": 0,
+    "delay_min": 0
+   },
+   "T": {
+    "stops": 3,
+    "s": 0.67,
+    "R": {
+     "broken_stops": 0,
+     "delay_min": 0
+    }
+   },
+   "nov": {
+    "U": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 2
+    },
+    "UW": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 2
+    },
+    "U_s": 2.17,
+    "UW_s": 2.41
+   }
+  },
+  {
+   "query_id": "q28",
+   "window": "07:00-12:00",
+   "jun": {
+    "U": {
+     "stops": 5,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "UW": {
+     "stops": 5,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "U_s": 10.11,
+    "UW_s": 10.12
+   },
+   "R": {
+    "broken_stops": 0,
+    "delay_min": 0
+   },
+   "T": {
+    "stops": 5,
+    "s": 10.12,
+    "R": {
+     "broken_stops": 0,
+     "delay_min": 0
+    }
+   },
+   "nov": {
+    "U": {
+     "stops": 5,
+     "heat_exposed": 0,
+     "rain_exposed": 1
+    },
+    "UW": {
+     "stops": 5,
+     "heat_exposed": 0,
+     "rain_exposed": 1
+    },
+    "U_s": 10.11,
+    "UW_s": 195.72
+   }
+  },
+  {
+   "query_id": "q29",
+   "window": "07:00-18:00",
+   "jun": {
+    "U": {
+     "stops": 8,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "UW": {
+     "stops": 8,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "U_s": 11.95,
+    "UW_s": 10.66
+   },
+   "R": {
+    "broken_stops": 0,
+    "delay_min": 0
+   },
+   "T": {
+    "stops": 8,
+    "s": 10.36,
+    "R": {
+     "broken_stops": 0,
+     "delay_min": 0
+    }
+   },
+   "nov": {
+    "U": {
+     "stops": 8,
+     "heat_exposed": 0,
+     "rain_exposed": 1
+    },
+    "UW": {
+     "stops": 8,
+     "heat_exposed": 0,
+     "rain_exposed": 2
+    },
+    "U_s": 10.41,
+    "UW_s": 10.56
+   }
+  },
+  {
+   "query_id": "q30",
+   "window": "07:00-12:00",
+   "jun": {
+    "U": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "UW": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 0
+    },
+    "U_s": 10.16,
+    "UW_s": 10.28
+   },
+   "R": {
+    "broken_stops": 0,
+    "delay_min": 0
+   },
+   "T": {
+    "stops": 4,
+    "s": 10.22,
+    "R": {
+     "broken_stops": 0,
+     "delay_min": 0
+    }
+   },
+   "nov": {
+    "U": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 1
+    },
+    "UW": {
+     "stops": 4,
+     "heat_exposed": 0,
+     "rain_exposed": 1
+    },
+    "U_s": 11.91,
+    "UW_s": 42.75
+   }
+  }
+ ]
+}

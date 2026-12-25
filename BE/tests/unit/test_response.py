@@ -44,9 +44,23 @@ class TestResponse(unittest.TestCase):
                           TRIP, POIS, MATRIX)
         self.assertTrue(plan["passed"])
         self.assertEqual(plan["constraint_status"],
-                         {"FAR": 1, "VROH": 1, "B3": 1, "BCS": 1,
-                          "ETB": 1, "TCS": 1, "HCS": 1})
+                         {"FAR": 1, "PROFILE_SAFE": 1, "VROH": 1, "B3": 1, "BCS": 1,
+                          "ETB": 1, "A1": 1, "CAFE_CAP": 1,
+                          "CATEGORY_CAP": 1,
+                          "NO_CONSECUTIVE": 1, "NO_ADJACENT_FOOD": 1,
+                          "REST_FOLLOWS_LUNCH": 1, "TCS": 1, "HCS": 1})
         self.assertEqual(plan["violations"], [])
+
+    def test_cost_is_estimated_only_by_a_guessed_price(self):
+        def v21(tier, by, source):
+            return {"price": {"tier": tier}, "provenance": {"price": {"verified_by": by, "source": source}}}
+        sourced = {"musu": v21("cheap", "human", "human_verify"),
+                   "beach": v21("free", "inferred", "rule_free_public")}
+        plan = build_plan(OPT, {}, TRIP, sourced, MATRIX)
+        self.assertEqual(plan["total_cost"], 50000)
+        self.assertFalse(plan["cost_estimated"])
+        guessed = {**sourced, "musu": v21("cheap", "inferred", "category_default:bao_tang")}
+        self.assertTrue(build_plan(OPT, {}, TRIP, guessed, MATRIX)["cost_estimated"])
 
     def test_failed_status_mirrors(self):
         bad = {"status": "optimal", "itinerary": {"activities": [

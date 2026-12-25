@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Davel Trace · Đà Nẵng 3D</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.13.0/dist/maplibre-gl.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@800&amp;display=swap">
+<link rel="stylesheet" href="map.css">
+<script defer src="https://unpkg.com/maplibre-gl@5.13.0/dist/maplibre-gl.js"></script>
+<script defer src="https://unpkg.com/pmtiles@4.5.0/dist/pmtiles.js"></script>
+<script defer src="symbols.js"></script>
+<script defer src="map.js"></script>
+</head>
+<body>
+<div id="map"></div>
+<div id="shower" aria-hidden="true"></div>
+<div id="notice" role="status">Đang mở bản đồ Đà Nẵng…</div>
+<div id="lookup">
+  <div class="search-bar">
+    <label for="search" data-icon="search"></label>
+    <input id="search" type="search" autocomplete="off" placeholder="Tìm địa điểm ở Đà Nẵng" aria-label="Tìm trong danh mục Đà Nẵng">
+    <button id="rain" data-icon="rain" aria-label="Mô phỏng trời mưa" title="Mô phỏng trời mưa"></button>
+  </div>
+  <div id="results" hidden></div>
+</div>
+<div id="tools" aria-label="Mô phỏng ánh sáng" role="group">
+  <button id="a" data-icon="dawn" title="Cát sáng">Sáng</button>
+  <button id="noon" data-icon="sun">Trưa</button>
+  <button id="dusk" data-icon="dusk">Chiều</button>
+  <button id="b" data-icon="moon" title="Xanh vịnh">Tối</button>
+</div>
+<div id="zoom">
+  <div><button aria-label="Phóng to" id="plus">+</button><button aria-label="Thu nhỏ" id="minus">−</button></div>
+  <div><button id="tilt" title="Đổi góc nhìn">2D</button><button id="all" data-icon="list" aria-label="Xem tất cả điểm" title="Xem tất cả điểm"></button></div>
+</div>
+<div id="sheet">
+  <div class="row">
+    <button id="back" data-icon="back" aria-label="Điểm trước"></button>
+    <button id="play">Phát thứ tự điểm</button>
+    <div id="meter" aria-hidden="true"></div>
+    <button id="next" data-icon="forward" aria-label="Điểm tiếp"></button>
+  </div>
+  <section>
+    <div id="place-icon"></div>
+    <div><small id="progress"></small><h1 id="name"></h1>
+    <a id="coords" target="_blank" rel="noopener" title="Đối chiếu trên OpenStreetMap"></a></div>
+  </section>
+  <small class="note">Mô phỏng thứ tự điểm · Chưa có đường đi thực tế</small>
+</div>
+</body></html>

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="vi" data-theme="light" data-view="screens" data-zoom="100">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Davel-Trace — MVP 2 · Forest Tactile Board</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./board-mvp2.css" />
+  </head>
+  <body>
+    <header class="studio-bar">
+      <div class="studio-brand">
+        <span class="studio-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 11 22 2 13 21 11 13 3 11" /></svg>
+        </span>
+        <div>
+          <strong class="studio-title">Davel-Trace · MVP 2</strong>
+          <span class="studio-sub">Forest Tactile Map-First (thiết kế ban đầu)</span>
+        </div>
+      </div>
+
+      <div class="studio-tabs" role="tablist" aria-label="Chuyển góc xem thiết kế">
+        <button type="button" class="studio-tab is-active" data-set-view="screens" role="tab" aria-selected="true">View 1 · All Screens (6 Feats)</button>
+        <button type="button" class="studio-tab" data-set-view="components" role="tab" aria-selected="false">View 2 · Component Kit &amp; States</button>
+      </div>
+
+      <div class="studio-controls">
+        <div class="seg-mini screens-only" role="group" aria-label="Chế độ khung hình">
+          <button type="button" class="seg-mini-btn is-active" data-set-device="both">Cả hai</button>
+          <button type="button" class="seg-mini-btn" data-set-device="mobile">Mobile 390</button>
+          <button type="button" class="seg-mini-btn" data-set-device="desktop">Desktop</button>
+        </div>
+        <button type="button" class="ctrl-btn screens-only" id="zoom-toggle" title="Phóng to / thu nhỏ lưới"><span id="zoom-label">100%</span></button>
+        <button type="button" class="ctrl-btn" id="theme-toggle" aria-label="Đổi Light hoặc Dark">
+          <svg class="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /></svg>
+          <svg class="icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" /></svg>
+          <span id="theme-label">Light</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="filter-strip screens-only" role="group" aria-label="Lọc theo tính năng">
+      <button type="button" class="f-pill is-active" data-feat-filter="all">Tất cả (6 Feats)</button>
+      <button type="button" class="f-pill" data-feat-filter="f1">F1 · Bản đồ 3D</button>
+      <button type="button" class="f-pill" data-feat-filter="f2">F2 · Lịch trình</button>
+      <button type="button" class="f-pill" data-feat-filter="f3">F3 · Lập lịch AI</button>
+      <button type="button" class="f-pill" data-feat-filter="f4">F4 · Chi tiêu</button>
+      <button type="button" class="f-pill" data-feat-filter="f5">F5 · Du lịch nhóm</button>
+      <button type="button" class="f-pill" data-feat-filter="f6">F6 · Tài khoản &amp; Hồ sơ</button>
+      <span class="filter-hint">Nhấp vào màn hình để phóng to</span>
+    </div>
+
+    <main id="view-screens" class="canvas-stage"><div class="artboard-grid" id="artboard-grid"></div></main>
+    <main id="view-components" class="kit-stage" hidden><div class="kit-container" id="kit-container"></div></main>
+
+    <div id="lightbox" class="lightbox" hidden role="dialog" aria-modal="true" aria-label="Phóng to màn hình">
+      <div class="lightbox-backdrop" data-close-lightbox></div>
+      <div class="lightbox-shell">
+        <div class="lightbox-header">
+          <div><span class="lightbox-badge" id="lb-badge">F1</span><strong id="lb-title"></strong><span class="lightbox-meta" id="lb-meta"></span></div>
+          <button type="button" class="ctrl-btn" data-close-lightbox aria-label="Đóng">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12" /></svg><span>Đóng (Esc)</span>
+          </button>
+        </div>
+        <div class="lightbox-body" id="lb-body"></div>
+      </div>
+    </div>
+
+    <script src="./board-mvp2.js"></script>
+  </body>
+</html>

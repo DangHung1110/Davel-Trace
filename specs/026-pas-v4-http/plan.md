@@ -1,0 +1,5 @@
+# Implementation plan
+
+Keep current Python/FastAPI/OR-Tools/LightGBM stack; no dependencies. Store v4 bytes under existing -text Git attributes. Use request/thread-local API budget context, resolve the actual budget only after region application in optimize, and leave offline/diagnostic/distinct budgets unchanged. Explicitly suppress PaS in rolling/lifecycle replans and propagate suppression into itinerary profile threads. No environment mutation for suppression.
+
+Test model checksum, runtime application/fail-open, actual CP budgets, skipped regions, context/thread isolation, rolling/lifecycle replans and deterministic default-off origin/main parity. Run complete BE unit suite. Commit locally in small steps with required attribution. Use an external wrapper for fixed weather and evaluation telemetry, real uvicorn on127.0.0.1, sequential HTTP calls and RAM500MB stop/no automatic restart. Freeze test input+criteria before solving. HTTP endpoint /v1/itinerary accepts {trip:...}, omitting profiles to request the three app options. No PostgreSQL is needed for this direct endpoint.
