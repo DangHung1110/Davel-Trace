@@ -11,12 +11,12 @@ def clean(monkeypatch):
     yield
     P.reset()
 
-def apply(monkeypatch,restaurant_positions,n=40,protected=()):
+def apply(monkeypatch,restaurant_positions,n=40,protected=(),trip=None):
     ids=[f'p{i}' for i in range(n)]
     by={p:{'poi_id':p,'cat':'restaurant' if i in restaurant_positions else 'park'} for i,p in enumerate(ids)}
     monkeypatch.setattr(P,'_score_ordered',lambda *a,**k:(ids,{'model_sha256':'meals-test'}))
     m=cp_model.CpModel();v={i:m.NewBoolVar(p) for i,p in enumerate(ids,1)}
-    with P.context('meals',{},[],by,{}):event=P.apply(m,v,ids,set(protected),[])
+    with P.context('meals',trip or {},[],by,{}):event=P.apply(m,v,ids,set(protected),[])
     return event,ids
 
 def test_top_three_restaurants_cannot_enter_s0_and_size_stays_m(monkeypatch):
@@ -56,3 +56,7 @@ def test_s0_caps_when_not_enough_candidates_remain(monkeypatch):
 def test_invalid_keep_fails_open(monkeypatch,value):
     monkeypatch.setenv('DAVEL_PAS_MEAL_KEEP',value);e,_=apply(monkeypatch,[0,1,2])
     assert not e['applied'] and e['error']
+
+def test_group_picks_are_never_in_s0(monkeypatch):
+    e,_=apply(monkeypatch,[],trip={'soft_poi_weights':{'p0':3,'p5':1}})
+    assert e['s0_size']==28 and not {'p0','p5'} & set(e['s0'])
