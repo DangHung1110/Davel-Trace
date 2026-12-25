@@ -6,7 +6,7 @@ import json
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import quote
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 from BE.app.core.config import get_settings
 from BE.app.modules.routing.domain import RouteResult, Stop, valid_geometry
@@ -39,7 +39,8 @@ def load_matrix() -> dict:
 
 
 def _request_json(url: str, timeout: float) -> dict:
-    with urlopen(url, timeout=timeout) as response:  # noqa: S310 - fixed/validated provider host
+    request = Request(url, headers={"User-Agent": "DavelTrace/1.0"})
+    with urlopen(request, timeout=timeout) as response:  # noqa: S310 - fixed/validated provider host
         return json.loads(response.read().decode("utf-8"))
 
 

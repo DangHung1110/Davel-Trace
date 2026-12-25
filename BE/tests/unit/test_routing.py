@@ -2,7 +2,7 @@ from BE.app.modules.routing.domain import RouteResult, Stop, linear_interpolatio
 from BE.app.modules.routing.infrastructure import (
     OsrmRouteError, matrix_estimate, osrm_route, route_url,
 )
-from BE.app.modules.routing.application import preview
+from BE.app.modules.routing.application import preview, preview_places
 
 
 STOPS = [
@@ -131,3 +131,40 @@ def test_preview_falls_back_to_interpolation_when_route_and_matrix_fail():
     assert result["quality"] == "interpolated"
     assert result["is_real_route"] is False
     assert result["geometry"]["coordinates"] == [[108.2, 16.0], [108.3, 16.1]]
+
+
+def test_preview_places_allows_return_to_base_and_collapses_consecutive_duplicates():
+    catalog = {"snapshot": "fixture-v1", "pois": [
+        {"poi_id": "hotel", "name": "Hotel", "type": "hotel", "lat": 16.06, "lon": 108.22},
+        {"poi_id": "beach", "name": "Beach", "type": "beach", "lat": 16.061, "lon": 108.247},
+    ]}
+
+    class TripReader:
+        def get(self, _principal, _trip_id):
+            return {"days": []}
+
+    seen = []
+
+    def provider(stops):
+        seen.append([stop.poi_id for stop in stops])
+        return RouteResult(
+            "road_route", "osrm", True,
+            {"type": "LineString", "coordinates": [[stop.longitude, stop.latitude] for stop in stops]},
+            2400, 420,
+        )
+
+    round_trip = preview_places(
+        principal=object(), trip_id="00000000-0000-0000-0000-000000000001",
+        poi_ids=["hotel", "beach", "beach", "hotel"], catalog=catalog, matrix={},
+        trip_reader=TripReader(), route_provider=provider, estimate_provider=lambda *_: None,
+    )
+    assert round_trip["quality"] == "road_route"
+    assert round_trip["is_real_route"] is True
+    assert seen == [["hotel", "beach", "hotel"]]
+
+    with __import__("pytest").raises(ValueError):
+        preview_places(
+            principal=object(), trip_id="00000000-0000-0000-0000-000000000001",
+            poi_ids=["hotel", "hotel"], catalog=catalog, matrix={},
+            trip_reader=TripReader(), route_provider=provider, estimate_provider=lambda *_: None,
+        )

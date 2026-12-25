@@ -21,7 +21,7 @@ class Body(BaseModel):
 
 class CoverBody(Body):
     preset: Literal["my-khe", "son-tra", "dragon-bridge"] | None = None
-    jpeg: str | None = Field(max_length=350000)
+    jpeg: str | None = Field(default=None, max_length=350000)
 
 
 class JoinBody(Body):

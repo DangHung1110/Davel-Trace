@@ -243,7 +243,10 @@ class TripService:
             if not day: raise IdentityError("NOT_FOUND", "Không tìm thấy ngày.", 404)
             fingerprint = request_fingerprint(data); old, key_hash = receipt(session, principal.account_id, "activity.create", str(day_id), key, fingerprint)
             if old:
-                activity = session.get(TripActivityModel, UUID(old.result_resource_id)); return activity_public(activity)
+                activity = session.get(TripActivityModel, UUID(old.result_resource_id))
+                if not activity:
+                    raise IdentityError("IDEMPOTENCY_CONFLICT", "Hoạt động của lần thử trước không còn tồn tại.", 409)
+                return activity_public(activity)
             title = str(data.get("title", "")).strip()
             if not title: raise IdentityError("VALIDATION_ERROR", "Tên hoạt động là bắt buộc.", 422)
             start, end = data.get("start_time"), data.get("end_time")
@@ -290,12 +293,16 @@ class TripService:
             trip = owned_trip(session, principal.account_id, day.trip_id)
             if row.version != expected_version:
                 raise IdentityError("VERSION_CONFLICT", "Hoạt động đã thay đổi.", 409)
+            changing_time = ("start_time" in data and data["start_time"] is not None) or (
+                "end_time" in data and data["end_time"] is not None
+            )
             start, end = data.get("start_time", row.start_time), data.get("end_time", row.end_time)
-            if start and end and start >= end:
-                raise IdentityError("VALIDATION_ERROR", "Thời gian hoạt động không hợp lệ.", 422)
-            if ((start and start < trip.day_start) or
-                    (end and end > trip.day_end)):
-                raise IdentityError("VALIDATION_ERROR", "Hoạt động nằm ngoài khung giờ của chuyến đi.", 422)
+            if changing_time:
+                if start and end and start >= end:
+                    raise IdentityError("VALIDATION_ERROR", "Thời gian hoạt động không hợp lệ.", 422)
+                if ((start and start < trip.day_start) or
+                        (end and end > trip.day_end)):
+                    raise IdentityError("VALIDATION_ERROR", "Hoạt động nằm ngoài khung giờ của chuyến đi.", 422)
             for field in ("title", "kind", "poi_id", "start_time", "end_time", "duration_minutes", "estimated_cost", "notes", "progress_state"):
                 if field in data and data[field] is not None:
                     setattr(row, field, data[field])

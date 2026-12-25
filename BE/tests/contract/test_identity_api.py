@@ -184,3 +184,28 @@ def test_due_account_purge_is_scoped_and_idempotent() -> None:
             account = session.get(AccountModel, account_id)
             if account:
                 session.delete(account)
+
+
+def test_register_invalid_password_and_email_return_422() -> None:
+    client = TestClient(app)
+    bad_pw = client.post(
+        "/v1/auth/register",
+        json={
+            "email": f"badpw-{uuid4().hex}@example.com",
+            "password": "passwordonly",
+            "terms_accepted": True,
+        },
+    )
+    assert bad_pw.status_code == 422, bad_pw.text
+    assert bad_pw.json()["error"] == "VALIDATION_ERROR"
+
+    bad_email = client.post(
+        "/v1/auth/register",
+        json={
+            "email": "not-an-email",
+            "password": "TravelDemo123",
+            "terms_accepted": True,
+        },
+    )
+    assert bad_email.status_code == 422, bad_email.text
+    assert bad_email.json()["error"] == "VALIDATION_ERROR"

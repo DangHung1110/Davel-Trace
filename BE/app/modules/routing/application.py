@@ -30,8 +30,8 @@ def preview(principal, trip_id: str, activity_ids: list[str], catalog: dict,
 
 def preview_places(principal, trip_id: str, poi_ids: list[str], catalog: dict,
                    matrix: dict, trip_reader, route_provider, estimate_provider) -> dict:
-    if not 2 <= len(poi_ids) <= 25 or len(set(poi_ids)) != len(poi_ids):
-        raise ValueError("A route requires 2-25 distinct ordered places.")
+    if not 2 <= len(poi_ids) <= 25 or len(set(poi_ids)) < 2:
+        raise ValueError("A route requires 2-25 ordered places with at least 2 distinct destinations.")
     trip_reader.get(principal, UUID(trip_id))
     return route_for_places(poi_ids, catalog, matrix, route_provider, estimate_provider)
 
@@ -49,6 +49,8 @@ def _route(candidates, catalog, matrix, route_provider, estimate_provider) -> di
         place = resolve_place(catalog, poi_id) if poi_id else None
         if place is None:
             unresolved += 1
+            continue
+        if stops and stops[-1].poi_id == poi_id:
             continue
         stops.append(Stop(
             activity_id=activity_id, title=title or place.get("name", poi_id), poi_id=poi_id,
@@ -77,7 +79,8 @@ def _route(candidates, catalog, matrix, route_provider, estimate_provider) -> di
     if estimate is not None:
         public = estimate.to_public()
         if unresolved:
-            public["warning"] = "Một số hoạt động chưa có địa điểm trong danh mục nên đã được bỏ qua."
+            extra = "Một số hoạt động chưa có địa điểm trong danh mục nên đã được bỏ qua."
+            public["warning"] = f"{public['warning']} {extra}".strip() if public.get("warning") else extra
         return public
     result = linear_interpolation(stops).to_public()
     if unresolved:

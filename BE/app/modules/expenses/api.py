@@ -24,7 +24,7 @@ def require_key(value: str | None) -> str:
 
 class ExpenseCreateBody(BaseModel):
     label: str = Field(min_length=1, max_length=200)
-    amount_vnd: int = Field(gt=0)
+    amount_vnd: int = Field(gt=0, le=999_999_999_999)
     category: Category
     spent_at: datetime
     notes: str = Field(default="", max_length=2000)
@@ -35,7 +35,7 @@ class ExpenseCreateBody(BaseModel):
 class ExpenseUpdateBody(BaseModel):
     expected_version: int = Field(ge=1, alias="version")
     label: str | None = Field(default=None, min_length=1, max_length=200)
-    amount_vnd: int | None = Field(default=None, gt=0)
+    amount_vnd: int | None = Field(default=None, gt=0, le=999_999_999_999)
     category: Category | None = None
     spent_at: datetime | None = None
     notes: str | None = Field(default=None, max_length=2000)
@@ -44,7 +44,7 @@ class ExpenseUpdateBody(BaseModel):
 
 
 class BudgetBody(BaseModel):
-    budget_vnd: int = Field(ge=0)
+    budget_vnd: int = Field(ge=0, le=999_999_999_999)
     expected_trip_version: int = Field(ge=1)
     reason: str = Field(default="", max_length=500)
 

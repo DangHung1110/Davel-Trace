@@ -64,3 +64,20 @@ def test_catalog_finds_abbreviated_cham_museum(monkeypatch):
     response = request(app, "GET", "/v1/pois", params={"q": "Bảo tàng Chăm", "limit": 5})
     assert response.status_code == 200
     assert "Điêu khắc Chăm" in response.json()["items"][0]["name"]
+
+
+def test_public_catalog_detail_accepts_osm_slash_ids():
+    original = app.state.catalog_reader
+    app.state.catalog_reader = lambda: {"snapshot": "fixture-v1", "pois": [{
+        "poi_id": "osm:node/7276380289", "name": "Quán Bún Chả Cá", "type": "food",
+        "cat": "food", "lat": 16.061, "lon": 108.221, "verified": True,
+        "source": "osm",
+    }]}
+    try:
+        detail = request(app, "GET", "/v1/pois/osm%3Anode%2F7276380289")
+        assert detail.status_code == 200, detail.text
+        assert detail.json()["poi_id"] == "osm:node/7276380289"
+        index = request(app, "GET", "/v1/pois/location-index")
+        assert index.status_code == 200, index.text
+    finally:
+        app.state.catalog_reader = original

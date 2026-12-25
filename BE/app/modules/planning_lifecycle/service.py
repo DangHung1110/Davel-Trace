@@ -1135,11 +1135,9 @@ class PlanningLifecycleService:
             if active is None or active.version_id != source.version_id:
                 raise IdentityError("SOURCE_VERSION_STALE", "Phiên bản nguồn không còn đang dùng.", 409)
             grouped = group_exists(session, trip_id)
-            shared_stops = trip_stops(session, trip, source if grouped else None)
+            shared_stops = trip_stops(session, trip, source)
             known = {
-                item["id"]: {**item, "order": (
-                    stop_order(item) if grouped else (item["date"], item["position"])
-                )}
+                item["id"]: {**item, "order": stop_order(item)}
                 for item in shared_stops
             }
             changes = dict(payload.get("changed_constraints") or {})
@@ -1163,25 +1161,24 @@ class PlanningLifecycleService:
                   if item["status"] == "skipped" and key not in req_completed),
                 *req_skipped,
             ]))
-            if grouped:
-                try:
-                    window_date = _window(
-                        trip_public(session, trip, include_days=False),
-                        payload.get("remaining_from"),
-                        self._clock(),
-                    )["date"]
-                except IdentityError:
-                    window_date = None
-                if window_date is not None:
-                    # Retain earlier-day group stops when replanning on a later day
-                    # so Day-1 stops do not vanish or lose avoid/paid_access protection.
-                    earlier = [
-                        key for key, item in known.items()
-                        if item["date"] < window_date
-                        and key not in completed
-                        and key not in skipped
-                    ]
-                    completed = list(dict.fromkeys([*completed, *earlier]))
+            try:
+                window_date = _window(
+                    trip_public(session, trip, include_days=True),
+                    payload.get("remaining_from"),
+                    self._clock(),
+                )["date"]
+            except IdentityError:
+                window_date = None
+            if window_date is not None:
+                # Retain earlier-day stops when replanning on a later day so
+                # Day-1 stops do not vanish or lose avoid/paid_access protection.
+                earlier = [
+                    key for key, item in known.items()
+                    if item["date"] < window_date
+                    and key not in completed
+                    and key not in skipped
+                ]
+                completed = list(dict.fromkeys([*completed, *earlier]))
             here = _current_stop(completed, known) or {}
             current_poi = payload.get("current_poi_id")
             include_current_stop = bool(payload.get("include_current_stop"))

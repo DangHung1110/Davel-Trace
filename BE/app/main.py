@@ -113,8 +113,8 @@ def _validation_message(errors: list[dict]) -> str:
         if location and location not in fields:
             fields.append(location)
     if fields:
-        return "du lieu khong hop le: " + ", ".join(fields)
-    return "du lieu khong hop le"
+        return "Thông tin nhập chưa hợp lệ: " + ", ".join(fields)
+    return "Thông tin nhập chưa hợp lệ. Vui lòng kiểm tra lại."
 
 
 @app.exception_handler(RequestValidationError)
@@ -132,7 +132,7 @@ async def pydantic_validation_error_handler(
 @app.exception_handler(StarletteHTTPException)
 async def http_exception_handler(
         request: Request, exc: StarletteHTTPException):
-    message = exc.detail if isinstance(exc.detail, str) else "yeu cau khong hop le"
+    message = exc.detail if isinstance(exc.detail, str) else "Yêu cầu chưa hợp lệ."
     return error("HTTP_ERROR", message, exc.status_code)
 
 
@@ -141,7 +141,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
     # The envelope hides the traceback from the client; the server log keeps it,
     # or a 500 is invisible to whoever runs the box.
     log.exception("unhandled error on %s %s", request.method, request.url.path)
-    return error("INTERNAL_ERROR", "loi noi bo", 500)
+    return error("INTERNAL_ERROR", "Hệ thống đang gặp sự cố tạm thời. Vui lòng thử lại sau.", 500)
 
 
 @app.exception_handler(IdentityError)

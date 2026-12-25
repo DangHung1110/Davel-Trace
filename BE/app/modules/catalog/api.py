@@ -35,7 +35,12 @@ def place_location_index(request: Request, response: Response):
     matrix_reader = getattr(request.app.state, "matrix_reader", None)
     if matrix_reader is not None:
         try:
-            cells = matrix_reader()
+            raw_matrix = matrix_reader()
+            cells = (
+                raw_matrix.get("cells")
+                if isinstance(raw_matrix, dict) and "cells" in raw_matrix
+                else raw_matrix
+            )
             if cells:
                 matrix_ids = (
                     set(cells.row_ids)
@@ -57,7 +62,7 @@ def place_location_index(request: Request, response: Response):
     }
 
 
-@router.get("/v1/pois/{poi_id}")
+@router.get("/v1/pois/{poi_id:path}")
 def poi_detail(request: Request, poi_id: str):
     try:
         return get_place(request.app.state.catalog_reader(), poi_id)
