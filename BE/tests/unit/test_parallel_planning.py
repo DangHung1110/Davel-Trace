@@ -194,6 +194,37 @@ class TestRouterParallelRefill(unittest.TestCase):
             self.assertEqual(call["timeout_s"], itinerary_mod.PLAN_WALL_LIMIT_S)
         self.assertEqual(len(r.json()["solution_pool"]["replaced"]), 2)
 
+    def test_interactive_search_uses_shorter_budgets_for_plans_and_refills(self):
+        with mock.patch.object(itinerary_mod, "build_plan", self._builder):
+            result = itinerary_mod.plan_itinerary(
+                itinerary_mod.ItineraryIn(trip=self.TRIP), interactive=True,
+            )
+        self.assertEqual(len(result["plans"]), 3)
+        self.assertEqual({call["timeout_s"] for call in self.calls},
+                         {itinerary_mod.APP_PLAN_WALL_LIMIT_S})
+        for call in self.calls:
+            expected = (itinerary_mod.APP_DISTINCT_DETERMINISTIC_TIME
+                        if call.get("distinct_from") else itinerary_mod.APP_PLAN_DETERMINISTIC_TIME)
+            self.assertEqual(call["deterministic_time"], expected)
+            self.assertFalse(call["diagnose"])
+
+    def test_pas_is_off_for_interactive_and_on_for_plain_api(self):
+        from BE.app.services import hint_phase1
+        seen = {}
+
+        def builder(**kwargs):
+            seen.setdefault(kwargs.get("_mode"), []).append(hint_phase1.is_disabled())
+            return self._builder(**{k: v for k, v in kwargs.items() if k != "_mode"})
+
+        for mode, interactive in (("app", True), ("api", False)):
+            with mock.patch.dict(os.environ, {"DAVEL_PAS_MODE": "model"}), \
+                    mock.patch.object(itinerary_mod, "build_plan",
+                                      lambda mode=mode, **kw: builder(_mode=mode, **kw)):
+                itinerary_mod.plan_itinerary(
+                    itinerary_mod.ItineraryIn(trip=self.TRIP), interactive=interactive)
+        self.assertTrue(seen["app"] and all(seen["app"]))
+        self.assertTrue(seen["api"] and not any(seen["api"]))
+
 
 class TestBatchedEdgeScores(unittest.TestCase):
     def test_batched_equals_per_pair(self):

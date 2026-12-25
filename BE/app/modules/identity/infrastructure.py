@@ -46,7 +46,7 @@ class IdentityRepository:
     def session_by_refresh(self, token: str) -> IdentitySessionModel | None:
         return self.session.scalar(select(IdentitySessionModel).where(
             IdentitySessionModel.refresh_hash == secret_hash(token)
-        ))
+        ).with_for_update())
 
     def usable_action(self, token: str, purpose: str, now: datetime) -> OneTimeActionModel | None:
         return self.session.scalar(select(OneTimeActionModel).where(

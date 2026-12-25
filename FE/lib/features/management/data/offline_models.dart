@@ -68,6 +68,7 @@ class PendingEdit {
       'transport',
       'day_start',
       'day_end',
+      'preference_overrides',
       'confirm_removed_days',
       'version',
     },

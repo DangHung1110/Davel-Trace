@@ -27,6 +27,14 @@ class MapCanvas extends StatefulWidget {
     this.onMapError,
     this.onMapReady,
     this.onCoverageChanged,
+    this.mapTone = 'a',
+    this.rain = false,
+    this.tilt3d = true,
+    this.zoomInRequest = 0,
+    this.zoomOutRequest = 0,
+    this.focusStopRequest = 0,
+    this.focusedStop,
+    this.onPlaybackFinished,
   });
 
   final List<MapStop> stops;
@@ -42,7 +50,15 @@ class MapCanvas extends StatefulWidget {
   final int reloadRequest;
   final ValueChanged<String>? onMapError;
   final VoidCallback? onMapReady;
+  final VoidCallback? onPlaybackFinished;
   final ValueChanged<bool>? onCoverageChanged;
+  final String mapTone;
+  final bool rain;
+  final bool tilt3d;
+  final int zoomInRequest;
+  final int zoomOutRequest;
+  final int focusStopRequest;
+  final MapStop? focusedStop;
 
   @override
   State<MapCanvas> createState() => _MapCanvasState();
@@ -78,6 +94,23 @@ class _MapCanvasState extends State<MapCanvas> {
     } else if (oldWidget.pauseRequest != widget.pauseRequest) {
       _pauseRoute();
     }
+    if (oldWidget.zoomInRequest != widget.zoomInRequest) {
+      _controller.move(
+        _controller.camera.center,
+        (_controller.camera.zoom + 1).clamp(3, 19).toDouble(),
+      );
+    } else if (oldWidget.zoomOutRequest != widget.zoomOutRequest) {
+      _controller.move(
+        _controller.camera.center,
+        (_controller.camera.zoom - 1).clamp(3, 19).toDouble(),
+      );
+    }
+    if (oldWidget.focusStopRequest != widget.focusStopRequest) {
+      final stop = widget.focusedStop;
+      if (stop != null && stop.hasLocation) {
+        _controller.move(LatLng(stop.latitude, stop.longitude), 16.0);
+      }
+    }
     if (oldWidget.locateRequest != widget.locateRequest ||
         oldWidget.userLocation != widget.userLocation ||
         oldWidget.followUser != widget.followUser) {
@@ -96,9 +129,22 @@ class _MapCanvasState extends State<MapCanvas> {
       _carPosition = route.isEmpty ? null : route.first;
       _animationIndex = 0;
     });
-    if (route.isNotEmpty &&
-        (!widget.followUser || widget.userLocation == null)) {
-      _controller.move(route.first, 13.2);
+    if (!widget.followUser || widget.userLocation == null) {
+      final points = [
+        ...route,
+        for (final stop in widget.stops) LatLng(stop.latitude, stop.longitude),
+      ];
+      if (points.length > 1) {
+        _controller.fitCamera(
+          CameraFit.coordinates(
+            coordinates: points,
+            padding: const EdgeInsets.fromLTRB(28, 100, 28, 145),
+            maxZoom: 15.8,
+          ),
+        );
+      } else if (points.isNotEmpty) {
+        _controller.move(points.first, 13.2);
+      }
     }
     if (autoPlay) _playRoute();
   }
@@ -130,7 +176,10 @@ class _MapCanvasState extends State<MapCanvas> {
           .clamp(0, _route.length - 1)
           .toInt();
       setState(() => _carPosition = _route[_animationIndex]);
-      if (_animationIndex >= _route.length - 1) timer.cancel();
+      if (_animationIndex >= _route.length - 1) {
+        timer.cancel();
+        widget.onPlaybackFinished?.call();
+      }
     });
   }
 
@@ -186,23 +235,29 @@ class _MapCanvasState extends State<MapCanvas> {
                 polylines: [
                   Polyline(
                     points: displayRoute,
-                    color: widget.routePreview?.quality == 'interpolated'
-                        ? AppColors.warning
-                        : AppColors.primary,
+                    color: widget.routePreview?.isRealRoute == true
+                        ? AppColors.primary
+                        : AppColors.warning,
+                    pattern: widget.routePreview?.isRealRoute == true
+                        ? const StrokePattern.solid()
+                        : StrokePattern.dashed(segments: const [10, 6]),
                     strokeWidth: 5,
                   ),
                 ],
               ),
             MarkerLayer(
               markers: [
-                ...widget.stops.map(
-                  (stop) => Marker(
+                for (final (index, stop) in widget.stops.indexed)
+                  Marker(
                     point: LatLng(stop.latitude, stop.longitude),
                     width: 42,
                     height: 42,
-                    child: _PlaceMarker(icon: stop.icon, color: stop.color),
+                    child: _PlaceMarker(
+                      number: index + 1,
+                      title: stop.title,
+                      color: stop.color,
+                    ),
                   ),
-                ),
                 if (_userPosition != null)
                   Marker(
                     point: _userPosition!,
@@ -227,51 +282,19 @@ class _MapCanvasState extends State<MapCanvas> {
             ),
           ],
         ),
-        Positioned(
-          left: 10,
-          top: 10,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-            decoration: BoxDecoration(
-              color: AppColors.surface.withValues(alpha: .92),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 290),
-              child: Text(
-                {
-                  switch (widget.routePreview?.quality) {
-                    'road_route' => 'OSRM · tuyến đường bộ',
-                    'matrix_estimate' =>
-                      'Ước tính ma trận · không có hình học tuyến',
-                    'interpolated' =>
-                      'Đường nối nội suy · không phải tuyến thật',
-                    _ =>
-                      widget.routePreview?.warning ?? 'Chưa có tuyến khả dụng',
-                  },
-                  if (widget.routePreview?.warning case final warning?
-                      when warning.isNotEmpty)
-                    warning,
-                }.join(' · '),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: AppColors.primary,
-                  fontSize: 9,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
-          ),
-        ),
       ],
     );
   }
 }
 
 class _PlaceMarker extends StatelessWidget {
-  const _PlaceMarker({required this.icon, required this.color});
-  final IconData icon;
+  const _PlaceMarker({
+    required this.number,
+    required this.title,
+    required this.color,
+  });
+  final int number;
+  final String title;
   final Color color;
   @override
   Widget build(BuildContext context) => Container(
@@ -279,15 +302,26 @@ class _PlaceMarker extends StatelessWidget {
       color: color,
       shape: BoxShape.circle,
       border: Border.all(color: Colors.white, width: 3),
-      boxShadow: const [
+      boxShadow: [
         BoxShadow(
-          color: Color(0x33173C35),
+          color: AppColors.ink.withValues(alpha: 0.20),
           blurRadius: 8,
-          offset: Offset(0, 3),
+          offset: const Offset(0, 3),
         ),
       ],
     ),
-    child: Icon(icon, color: Colors.white, size: 19),
+    child: Tooltip(
+      message: '$number. $title',
+      child: Center(
+        child: Text(
+          '$number',
+          style: const TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    ),
   );
 }
 
@@ -308,10 +342,12 @@ class _CarMarker extends StatelessWidget {
   const _CarMarker();
   @override
   Widget build(BuildContext context) => Container(
-    decoration: const BoxDecoration(
+    decoration: BoxDecoration(
       color: AppColors.accent,
       shape: BoxShape.circle,
-      boxShadow: [BoxShadow(color: Color(0x441E2926), blurRadius: 8)],
+      boxShadow: [
+        BoxShadow(color: AppColors.ink.withValues(alpha: 0.27), blurRadius: 8),
+      ],
     ),
     child: const Icon(
       Icons.directions_car_filled_rounded,

@@ -42,6 +42,7 @@ def test_idempotent_selection_and_readiness_api():
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         settings = Settings(
             snapshot_name="danang-test",
+            database_url="",
             acceptance_db_path=str(Path(tmp) / "accepted.db"),
         )
         old_select = select.get_settings
@@ -84,6 +85,7 @@ def test_legacy_select_persists_but_keeps_exact_response_shape():
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         settings = Settings(
             snapshot_name="danang-test",
+            database_url="",
             acceptance_db_path=str(Path(tmp) / "accepted.db"),
         )
         old_select = select.get_settings

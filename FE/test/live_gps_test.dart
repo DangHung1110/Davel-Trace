@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:davel_trace/features/management/domain/models.dart';
 import 'package:davel_trace/features/map/map.dart';
 import 'package:davel_trace/features/map/presentation/widgets/map_canvas.dart';
 import 'package:flutter/material.dart';
@@ -151,6 +152,89 @@ void main() {
     expect(provider.watches, 1);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('map controls fit 320px with text scaled to 200%', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final provider = _StreamingLocation();
+    addTearDown(provider.fixes.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: MapScreen(
+          tripTitle: 'Một chuyến đi cuối tuần ở trung tâm thành phố Đà Nẵng',
+          planRevision: 1,
+          onOpenItinerary: () {},
+          locationProvider: provider,
+          stops: const [
+            MapStop(
+              id: 'bridge',
+              title: 'Điểm hẹn trên Cầu Rồng',
+              subtitle: '',
+              time: '',
+              durationMinutes: 0,
+              latitude: 16.06,
+              longitude: 108.22,
+              icon: Icons.place_outlined,
+              color: Colors.blue,
+            ),
+            MapStop(
+              id: 'museum',
+              title: 'Bảo tàng Chăm',
+              subtitle: '',
+              time: '10:00',
+              durationMinutes: 40,
+              latitude: 16.07,
+              longitude: 108.21,
+              icon: Icons.place_outlined,
+              color: Colors.blue,
+            ),
+          ],
+          routePreview: const RoutePreviewData(
+            source: 'fixture',
+            isRealRoute: true,
+            distanceM: 1500,
+            durationS: 360,
+            quality: 'road_route',
+            geometry: [
+              [108.22, 16.06],
+              [108.21, 16.07],
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final header = find.byKey(const Key('open-map-replan-button'));
+    final gps = find.byKey(const Key('locate-user-button'));
+    expect(
+      tester.getRect(header).overlaps(tester.getRect(gps)),
+      isFalse,
+    );
+    expect(find.textContaining('dừng 0 phút'), findsNothing);
+
+    final play = find.byKey(const Key('play-car-button'));
+    await tester.ensureVisible(play);
+    await tester.tap(play);
+    await tester.pump();
+    final pause = find.byTooltip('Tạm dừng');
+    await tester.ensureVisible(pause);
+    await tester.tap(pause);
+    await tester.pumpAndSettle();
+    expect(_canvas(tester).playRequest, 1);
+    expect(_canvas(tester).pauseRequest, 1);
+    expect(tester.takeException(), isNull);
+  });
+
   const cacheChannel = MethodChannel('plugins.flutter.io/path_provider');
   setUpAll(() async {
     await (FontLoader('Be Vietnam Pro')
@@ -203,7 +287,7 @@ void main() {
       of: find.byKey(const Key('follow-user-button')),
       matching: find.byType(IconButton),
     );
-    expect(tester.widget<IconButton>(recenter).onPressed, isNull);
+    expect(tester.widget<IconButton>(recenter).onPressed, isNotNull);
     await tester.tap(find.byKey(const Key('locate-user-button')));
     await _pumpGPS(tester);
     provider.emit(16.05);

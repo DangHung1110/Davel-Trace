@@ -106,10 +106,12 @@ def test_rolling_replan_blocks_ambient_pas_and_keeps_two(monkeypatch):
     assert not P.events()
 
 
-@pytest.mark.parametrize("kind,disabled",[("plan",False),("replan",True)])
+# The app plans at its fast budget and replans the rest of a trip; PaS was only
+# validated at the plain API budget, so both lifecycle kinds keep it off.
+@pytest.mark.parametrize("kind,disabled",[("plan",True),("replan",True)])
 def test_lifecycle_replan_scope_enters_planner_thread(monkeypatch,kind,disabled):
     from BE.app.modules.planning_lifecycle import service as s
-    monkeypatch.setattr(s,"legacy_itinerary",lambda *a: {"disabled":P.is_disabled()})
+    monkeypatch.setattr(s,"legacy_itinerary",lambda *a,**k: {"disabled":P.is_disabled()})
     monkeypatch.setattr(s,"with_product_evidence",lambda result,*a:result)
     obj=s.PlanningLifecycleService(settings=SimpleNamespace(snapshot_name="test"))
     assert obj._run_legacy_planner(_trip(),3,kind)["disabled"] is disabled
@@ -119,7 +121,8 @@ def test_itinerary_carries_replan_suppression_to_profile_threads(monkeypatch):
     from BE.app.routers import itinerary as router
     by={p["poi_id"]:p for p in POIS}
     prepared=dict(trip=_trip(),profile={},by_id=by,pois=POIS,allowed_by_id=by,cells=CELLS,
-                  profile_drops=[],tpl_name="",retired_warnings=[],retrieval={"candidates":[]},ctx={},ranked=[],gps_report=None)
+                  profile_drops=[],tpl_name="",retired_warnings=[],retrieval={"candidates":[]},ctx={},ranked=[],gps_report=None,
+                  must_visit_conflicts=[])
     monkeypatch.setattr(router.retrieval_svc,"load_pois_json",lambda *a:POIS)
     monkeypatch.setattr(router.matrix_svc,"load_cells",lambda *a:CELLS)
     monkeypatch.setattr(router.plan_pipeline,"prepare",lambda *a,**k:prepared)

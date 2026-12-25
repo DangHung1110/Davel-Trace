@@ -9,36 +9,61 @@ const script = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)]
   .map(match => match[1]).find(text => text.includes('function setUserLocation'));
 
 function fixture() {
-  const maps = [], markers = [], listeners = {}, messages = [], errors = [];
+  const maps = [], markers = [], listeners = {}, messages = [], errors = [], frames = [];
+  let now = 0;
   class Map {
-    constructor() { this.handlers = {}; this.cameras = []; maps.push(this); }
+    constructor(options = {}) {
+      this.options = options;
+      this.handlers = {};
+      this.cameras = [];
+      this.sources = {};
+      this.addedLayers = [];
+      this.zoom = options.zoom ?? 15.4;
+      maps.push(this);
+    }
     on(event, handler) { (this.handlers[event] ??= []).push(handler); }
     emit(event, payload = {}) { for (const handler of this.handlers[event] ?? []) handler(payload); }
     addControl() {}
-    getLayer() { return true; }
-    easeTo(camera) { this.cameras.push(camera); }
+    getLayer(id) { return id === 'buildings' || this.addedLayers.some(l => l.layer.id === id); }
+    getSource(id) { return this.sources[id]; }
+    addSource(id, source) { this.sources[id] = { ...source, setData(data) { this.data = data; } }; }
+    addLayer(layer, beforeId) { this.addedLayers.push({ layer, beforeId }); }
+    setPaintProperty() {}
+    setLayoutProperty() {}
+    setLight() {}
+    getZoom() { return this.zoom; }
+    fitBounds() { this.zoom = 13.5; }
+    easeTo(camera) { this.cameras.push(camera); if (camera.zoom !== undefined) this.zoom = camera.zoom; }
   }
   class Marker {
-    constructor() { markers.push(this); this.removed = false; }
+    constructor() { markers.push(this); this.removed = false; this.rotation = 0; }
     setLngLat(point) { this.point = [...point]; return this; }
+    setRotation(angle) { this.rotation = angle; return this; }
     addTo() { return this; }
     remove() { this.removed = true; }
+  }
+  class LngLatBounds {
+    extend() { return this; }
   }
   const parent = { postMessage: message => messages.push(JSON.parse(message)) };
   const window = { location: { origin: 'http://localhost:5501', search: '' }, parent,
     addEventListener: (event, handler) => { listeners[event] = handler; } };
   const context = vm.createContext({ window, document: {
     baseURI: 'http://localhost:5501/map_embed.html',
+    documentElement: { classList: { toggle() {} } },
+    body: { style: {} },
     getElementById: () => ({ style: {}, hidden: false }), createElement: () => ({ style: {}, append() {} }),
-  }, maplibregl: { Map, Marker, addProtocol() {}, NavigationControl: class {}, FullscreenControl: class {} },
+  }, maplibregl: { Map, Marker, LngLatBounds, addProtocol() {}, NavigationControl: class {}, FullscreenControl: class {} },
   pmtiles: { Protocol: class { tile() {} } }, basemaps: { layers: () => [], namedFlavor: () => ({}) },
-  URL, URLSearchParams, performance: { now: () => 0 }, cancelAnimationFrame() {}, requestAnimationFrame() {},
+  URL, URLSearchParams, performance: { now: () => now }, cancelAnimationFrame() {},
+  requestAnimationFrame: fn => { frames.push(fn); return frames.length; },
   console: { error: (...args) => errors.push(args) },
   });
   vm.runInContext(script, context);
   const send = (data, extra = {}) => listeners.message({ data: JSON.stringify(data),
     origin: window.location.origin, source: parent, ...extra });
-  return { map: maps[0], markers, messages, errors, send };
+  const advanceTo = ms => { now = ms; const fn = frames.pop(); if (fn) fn(now); };
+  return { map: maps[0], markers, messages, errors, send, advanceTo };
 }
 
 test('latest location waits for map readiness and then moves on every fix', () => {
@@ -110,4 +135,44 @@ test('frame reports actual map readiness and load failure separately from GPS', 
   const healthy = fixture();
   healthy.map.emit('load');
   assert.equal(healthy.messages.at(-1).type, 'mapReady');
+});
+
+test('3D buildings use valid vector source at minzoom 12 and route draws beneath buildings', () => {
+  const f = fixture();
+  const style = f.map.options.style;
+  assert.equal(style.sources.protomaps.tileSize, undefined);
+  const buildings = style.layers.find(layer => layer.id === 'buildings');
+  assert.equal(buildings.source, 'protomaps');
+  assert.equal(buildings.minzoom, 12);
+
+  f.map.emit('load');
+  f.send({
+    type: 'setRoute',
+    stops: [
+      { id: '1', title: 'A', latitude: 16.0603, longitude: 108.2235 },
+      { id: '2', title: 'B', latitude: 16.0610, longitude: 108.2470 },
+    ],
+    route: {
+      quality: 'road_route',
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          [108.2235, 16.0603],
+          [108.2235, 16.0603],
+          [108.2350, 16.0608],
+          [108.2470, 16.0610],
+        ],
+      },
+    },
+  });
+  assert.equal(f.map.addedLayers.find(l => l.layer.id === 'demo-route-line').beforeId, 'buildings');
+  f.send({ type: 'playRoute' });
+  assert.ok(f.map.cameras.at(-1).zoom >= 15.8);
+  f.advanceTo(45000);
+  assert.equal(f.messages.at(-1).type, 'routeFinished');
+
+  f.send({ type: 'focusStop', latitude: 16.0610, longitude: 108.2470 });
+  assert.deepEqual([...f.map.cameras.at(-1).center], [108.2470, 16.0610]);
+  assert.ok(f.map.cameras.at(-1).zoom >= 16);
+  assert.deepEqual(f.errors, []);
 });

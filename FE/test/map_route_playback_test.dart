@@ -1,4 +1,4 @@
-import 'package:davel_trace/features/management/domain/models.dart';
+import 'package:davel_trace/features/management/management.dart';
 import 'package:davel_trace/features/map/map.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -57,7 +57,7 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text('OSRM 1.2 km'), findsOneWidget);
+    expect(find.text('Tuyến đường · 1.2 km'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('play-car-button')));
     await tester.pump(const Duration(milliseconds: 80));
@@ -75,4 +75,51 @@ void main() {
     await tester.pump();
     expect(find.text('Mô phỏng tuyến'), findsOneWidget);
   });
+
+  test(
+    'demo repository uses road route when available and falls back honestly',
+    () async {
+      var calls = 0;
+      final onlineRepo = DemoManagementRepository(
+        roadRouteFetcher: (coords) async {
+          calls++;
+          return RoutePreviewData(
+            source: 'osrm',
+            quality: 'road_route',
+            isRealRoute: true,
+            distanceM: 5200,
+            durationS: 480,
+            geometry: [
+              coords.first,
+              [108.235, 16.075],
+              coords.last,
+            ],
+          );
+        },
+      );
+      final first = await onlineRepo.previewRoute('trip-demo', [
+        'act-1',
+        'act-2',
+      ]);
+      final cached = await onlineRepo.previewRoute('trip-demo', [
+        'act-1',
+        'act-2',
+      ]);
+      expect(first.quality, 'road_route');
+      expect(first.isRealRoute, isTrue);
+      expect(first.geometry, hasLength(3));
+      expect(cached.distanceM, 5200);
+      expect(calls, 1);
+
+      final offlineRepo = DemoManagementRepository(
+        roadRouteFetcher: (_) async => null,
+      );
+      final fallback = await offlineRepo.previewRoute('trip-demo', [
+        'act-1',
+        'act-2',
+      ]);
+      expect(fallback.quality, 'interpolated');
+      expect(fallback.isRealRoute, isFalse);
+    },
+  );
 }

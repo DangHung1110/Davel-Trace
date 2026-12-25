@@ -97,6 +97,33 @@ Future<void> _open(
 }
 
 void main() {
+  testWidgets('AI areas are visible and removed areas are not submitted', (
+    tester,
+  ) async {
+    Map<String, dynamic>? saved;
+    await _open(
+      tester,
+      [],
+      (result) => saved = result,
+      values: {
+        'areas': ['hoi_an', 'ngu_hanh_son', 'unknown_area'],
+      },
+    );
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('review-area-hoi_an')),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Hội An'), findsOneWidget);
+    expect(find.text('Ngũ Hành Sơn'), findsOneWidget);
+    await tester.ensureVisible(find.byTooltip('Bỏ Hội An'));
+    await tester.tap(find.byTooltip('Bỏ Hội An'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hội An'), findsNothing);
+    await _tap(tester, const Key('save-planning-review'));
+    expect(saved?['areas'], ['ngu_hanh_son']);
+  });
+
   test('API candidates parse separately from planner overrides; old responses still work', () {
     final proposal = AiInterpretationProposal.fromJson({
       'proposal_id': 'one',

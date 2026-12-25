@@ -858,11 +858,27 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
                     {pid: node_value[pid] - leg_weight * _avg_leg(travel, pid, ids)
                      for pid in ids})
 
-        def _score_with_taste(poi: dict) -> float:
-            return node_value[poi["poi_id"]]
+        soft_poi_weights = trip.get("soft_poi_weights") or {}
+        if soft_poi_weights:
+            max_priority = max(soft_poi_weights.values(), default=1)
+            group_unit = max((abs(v) for v in node_value.values()), default=1.0) or 1.0
 
-        def _cap_score(poi: dict) -> float:
-            return cap_rank[poi["poi_id"]]
+            def _group_bonus(poi_id: str) -> float:
+                return 0.3 * group_unit * soft_poi_weights.get(poi_id, 0) / max_priority
+
+            def _score_with_taste(poi: dict) -> float:
+                poi_id = poi["poi_id"]
+                return node_value[poi_id] + _group_bonus(poi_id)
+
+            def _cap_score(poi: dict) -> float:
+                poi_id = poi["poi_id"]
+                return cap_rank[poi_id] + _group_bonus(poi_id)
+        else:
+            def _score_with_taste(poi: dict) -> float:
+                return node_value[poi["poi_id"]]
+
+            def _cap_score(poi: dict) -> float:
+                return cap_rank[poi["poi_id"]]
     else:
         nov = novelty_scores(candidates)
         budget = trip.get("budget")
@@ -878,11 +894,15 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
         liked = retrieval.liked_wishes(profile_data.get("activities"))
         price_ref = price_reference(candidates)
         leans = {p["poi_id"]: soft_lean(p, profile_data, liked, price_ref) for p in candidates}
+        soft_poi_weights = trip.get("soft_poi_weights") or {}
+        max_priority = max(soft_poi_weights.values(), default=1)
 
         def _score_with_taste(poi: dict) -> float:
+            poi_id = poi["poi_id"]
             unit_delta, _hits, _clashes = profile_filter.taste_score(poi, prefs)
-            return (base_scores[poi["poi_id"]] + TASTE_WEIGHT * unit * unit_delta
-                    + unit * leans[poi["poi_id"]][0])
+            group_bonus = 0.3 * unit * soft_poi_weights.get(poi_id, 0) / max_priority
+            return (base_scores[poi_id] + TASTE_WEIGHT * unit * unit_delta
+                    + unit * leans[poi_id][0] + group_bonus)
 
         _cap_score = _score_with_taste
 
@@ -959,6 +979,9 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
             # reads the same leg. A cost only: the model keeps no time for it (the day
             # may end at `end_time` and ride home after it) and gate B3 does not check it.
             travel.update(matrix_svc.legs_to(cells, ids, origin_id))
+    elif origin_id:
+        # The first activity can be at the confirmed start itself. There is no drive.
+        travel[(origin_id, origin_id)] = 0
     q = _profile_edges(prof, edges, travel) if spec is None else edges
     # Dynamic state: same per-band multipliers the ranker scores against,
     # but here the solver chooses the band the stop lands in. A request with no

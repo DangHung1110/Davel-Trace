@@ -31,6 +31,7 @@ class AuthController extends ChangeNotifier {
   final AuthSessionStore sessionStore;
   final Future<AuthTokens> Function()? _googleSignIn;
   final bool _googlePlatformAvailable;
+  bool get googlePlatformAvailable => _googlePlatformAvailable;
   bool googleAvailable = false;
   bool developmentInboxEnabled = false;
   String? googleAuthorizationOrigin;
@@ -41,6 +42,11 @@ class AuthController extends ChangeNotifier {
   String? errorMessage;
   bool busy = false;
   Future<String?>? _refreshInFlight;
+  int _authEpoch = 0;
+
+  bool _isAuthRejection(Object error) =>
+      error is ApiException &&
+      (error.statusCode == 401 || error.statusCode == 403);
 
   Future<void> initialize() async {
     try {
@@ -61,11 +67,17 @@ class AuthController extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    final epoch = _authEpoch;
     try {
-      await _accept(await repository.refresh(token));
+      final tokens = await repository.refresh(token);
+      if (epoch != _authEpoch) return;
+      await _accept(tokens);
       notifyListeners();
-    } catch (_) {
-      await sessionStore.clear();
+    } catch (error) {
+      if (epoch != _authEpoch) return;
+      if (_isAuthRejection(error)) {
+        await sessionStore.clear();
+      }
       repository.setAccessToken(null);
       status = AuthStatus.signedOut;
       notifyListeners();
@@ -103,27 +115,51 @@ class AuthController extends ChangeNotifier {
   }
 
   Future<String?> _rotateSession() async {
+    final epoch = _authEpoch;
     final refreshToken = await sessionStore.readRefreshToken();
     if (refreshToken == null) return null;
     try {
       final tokens = await repository.refresh(refreshToken);
+      if (epoch != _authEpoch) return null;
       await _accept(tokens);
       return tokens.accessToken;
-    } catch (_) {
+    } catch (error) {
+      if (epoch != _authEpoch) return null;
+      if (!_isAuthRejection(error)) {
+        return null;
+      }
       await sessionStore.clear();
       repository.setAccessToken(null);
       account = null;
       status = AuthStatus.signedOut;
+      message = 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.';
+      errorMessage = null;
       notifyListeners();
       return null;
     }
+  }
+
+  void clearMessages() {
+    if (message == null && errorMessage == null) return;
+    message = null;
+    errorMessage = null;
+    notifyListeners();
+  }
+
+  void cancelVerification() {
+    status = AuthStatus.signedOut;
+    message = null;
+    errorMessage = null;
+    notifyListeners();
   }
 
   Future<void> register(String email, String password) => _run(() async {
     final delivery = await repository.register(email, password);
     pendingEmail = email.trim().toLowerCase();
     status = AuthStatus.verificationRequired;
-    message = delivery == 'sent'
+    message = developmentInboxEnabled && delivery == 'sent'
+        ? 'Tài khoản đã tạo. Bạn có thể lấy mã xác thực bên dưới.'
+        : delivery == 'sent'
         ? 'Tài khoản đã tạo. Hãy kiểm tra email để lấy mã xác thực.'
         : 'Tài khoản đã tạo nhưng chưa gửi được email. Hãy thử gửi lại mã.';
   });
@@ -148,7 +184,7 @@ class AuthController extends ChangeNotifier {
     } catch (error) {
       errorMessage = error is ApiException
           ? error.message
-          : 'Không lấy được mã demo.';
+          : 'Không lấy được mã xác thực. Vui lòng kiểm tra email.';
       notifyListeners();
       return null;
     }
@@ -206,8 +242,11 @@ class AuthController extends ChangeNotifier {
   }
 
   Future<void> logout() => _run(() async {
+    _authEpoch++;
     try {
       await repository.logout();
+    } catch (_) {
+      // Still sign out locally when offline or when the session already expired.
     } finally {
       await sessionStore.clear();
       repository.setAccessToken(null);
@@ -223,11 +262,13 @@ class AuthController extends ChangeNotifier {
   }
 
   Future<void> deleteAccount(String password) => _run(() async {
+    _authEpoch++;
     await repository.deleteAccount(password);
     await sessionStore.clear();
     repository.setAccessToken(null);
     account = null;
     status = AuthStatus.signedOut;
-    message = 'Tài khoản đang chờ xóa trong 30 ngày. Các phiên đã bị thu hồi.';
+    message =
+        'Tài khoản đang chờ xóa trong 30 ngày. Bạn đã được đăng xuất khỏi tất cả thiết bị.';
   });
 }

@@ -46,6 +46,8 @@ from BE.app.modules.catalog.infrastructure import load_catalog
 from BE.app.modules.routing import api as routing_api
 from BE.app.modules.planning_lifecycle import api as planning_lifecycle_api
 from BE.app.modules.ai_assistance import api as ai_assistance_api
+from BE.app.modules.trip_groups import api as trip_groups_api
+from BE.app.modules.planning_lifecycle import group_api as group_planning_api
 from BE.app.modules.routing.infrastructure import load_matrix, matrix_estimate, osrm_route
 from BE.app.modules.identity.service import IdentityError
 
@@ -61,7 +63,7 @@ LOCAL_ROUTERS = (review_router, repair_router, accept_router)
 PRODUCT_ROUTERS = (planning_evidence_router, identity_api, google_api,
                    profiles_api, trips_api, persistent_expenses_api,
                    catalog_api, routing_api, planning_lifecycle_api,
-                   ai_assistance_api)
+                   ai_assistance_api, trip_groups_api, group_planning_api)
 log = logging.getLogger("davel.api")
 
 
@@ -111,8 +113,8 @@ def _validation_message(errors: list[dict]) -> str:
         if location and location not in fields:
             fields.append(location)
     if fields:
-        return "du lieu khong hop le: " + ", ".join(fields)
-    return "du lieu khong hop le"
+        return "Thông tin nhập chưa hợp lệ: " + ", ".join(fields)
+    return "Thông tin nhập chưa hợp lệ. Vui lòng kiểm tra lại."
 
 
 @app.exception_handler(RequestValidationError)
@@ -130,7 +132,7 @@ async def pydantic_validation_error_handler(
 @app.exception_handler(StarletteHTTPException)
 async def http_exception_handler(
         request: Request, exc: StarletteHTTPException):
-    message = exc.detail if isinstance(exc.detail, str) else "yeu cau khong hop le"
+    message = exc.detail if isinstance(exc.detail, str) else "Yêu cầu chưa hợp lệ."
     return error("HTTP_ERROR", message, exc.status_code)
 
 
@@ -139,7 +141,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
     # The envelope hides the traceback from the client; the server log keeps it,
     # or a 500 is invisible to whoever runs the box.
     log.exception("unhandled error on %s %s", request.method, request.url.path)
-    return error("INTERNAL_ERROR", "loi noi bo", 500)
+    return error("INTERNAL_ERROR", "Hệ thống đang gặp sự cố tạm thời. Vui lòng thử lại sau.", 500)
 
 
 @app.exception_handler(IdentityError)

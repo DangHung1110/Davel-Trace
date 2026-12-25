@@ -172,19 +172,36 @@ class _RateLimiter:
 
     def __init__(self) -> None:
         self._events: dict[tuple[str, str], list[datetime]] = defaultdict(list)
+        self._lock = RLock()
+
+    def check(self, purpose: str, subject: str, limit: int, minutes: int) -> None:
+        cutoff = now_utc() - timedelta(minutes=minutes)
+        key = (purpose, secret_hash(subject))
+        with self._lock:
+            events = [item for item in self._events[key] if item > cutoff]
+            self._events[key] = events
+            if len(events) >= limit:
+                raise IdentityError("RATE_LIMITED", "Bạn thao tác quá nhanh. Hãy thử lại sau.", 429)
+
+    def record(self, purpose: str, subject: str) -> None:
+        key = (purpose, secret_hash(subject))
+        with self._lock:
+            self._events[key].append(now_utc())
 
     def require(self, purpose: str, subject: str, limit: int, minutes: int) -> None:
         cutoff = now_utc() - timedelta(minutes=minutes)
         key = (purpose, secret_hash(subject))
-        events = [item for item in self._events[key] if item > cutoff]
-        if len(events) >= limit:
-            raise IdentityError("RATE_LIMITED", "Bạn thao tác quá nhanh. Hãy thử lại sau.", 429)
-        events.append(now_utc())
-        self._events[key] = events
+        with self._lock:
+            events = [item for item in self._events[key] if item > cutoff]
+            if len(events) >= limit:
+                self._events[key] = events
+                raise IdentityError("RATE_LIMITED", "Bạn thao tác quá nhanh. Hãy thử lại sau.", 429)
+            events.append(now_utc())
+            self._events[key] = events
 
 
 _rate_limiter = _RateLimiter()
-_login_idempotency: dict[str, tuple[datetime, dict]] = {}
+_login_idempotency: dict[str, tuple[datetime, UUID, dict]] = {}
 _login_idempotency_lock = RLock()
 
 
@@ -245,10 +262,16 @@ class IdentityService:
 
     def register(self, email: str, password: str, terms_accepted: bool,
                  correlation_id: str) -> dict:
-        normalized = normalize_email(email)
+        try:
+            normalized = normalize_email(email)
+        except ValueError as exc:
+            raise IdentityError("VALIDATION_ERROR", "Địa chỉ email chưa hợp lệ.", 422) from exc
         if not terms_accepted:
             raise IdentityError("VALIDATION_ERROR", "Bạn cần đồng ý điều khoản.", 422)
-        encoded = hash_password(password)
+        try:
+            encoded = hash_password(password)
+        except ValueError as exc:
+            raise IdentityError("VALIDATION_ERROR", str(exc), 422) from exc
         try:
             with session_scope(self.settings.database_url) as session:
                 if IdentityRepository(session).account_by_email(normalized):
@@ -269,7 +292,10 @@ class IdentityService:
             raise IdentityError("CONFLICT", "Email đã được sử dụng.", 409) from exc
 
     def resend_verification(self, email: str, correlation_id: str) -> dict:
-        normalized = normalize_email(email)
+        try:
+            normalized = normalize_email(email)
+        except ValueError as exc:
+            raise IdentityError("VALIDATION_ERROR", "Địa chỉ email chưa hợp lệ.", 422) from exc
         _rate_limiter.require("verification_resend", normalized, 3, 15)
         with session_scope(self.settings.database_url) as session:
             repo = IdentityRepository(session)
@@ -331,22 +357,29 @@ class IdentityService:
             normalized = normalize_email(email)
         except ValueError:
             normalized = "invalid@example.invalid"
-        cache_key = f"{normalized}:{idempotency_key}" if idempotency_key else None
-        if cache_key:
-            with _login_idempotency_lock:
-                cached = _login_idempotency.get(cache_key)
-                if cached and cached[0] > now_utc():
-                    return cached[1]
-        _rate_limiter.require("login", normalized, 5, 15)
+        _rate_limiter.check("login", normalized, 5, 15)
         with session_scope(self.settings.database_url) as session:
             repo = IdentityRepository(session)
             account = repo.account_by_email(normalized)
             if not account or not verify_password(password, account.password_hash):
+                _rate_limiter.record("login", normalized)
                 self._audit(session, "login", "denied", correlation_id)
+                session.commit()
                 raise IdentityError("INVALID_CREDENTIALS", "Email hoặc mật khẩu không đúng.", 401)
             if account.status != "active":
+                _rate_limiter.record("login", normalized)
                 self._audit(session, "login", "ineligible", correlation_id, account.account_id)
+                session.commit()
                 raise IdentityError("ACCOUNT_NOT_ELIGIBLE", "Tài khoản chưa sẵn sàng đăng nhập.", 403)
+            cache_key = f"{account.account_id}:{idempotency_key}" if idempotency_key else None
+            now = now_utc()
+            if cache_key:
+                with _login_idempotency_lock:
+                    cached = _login_idempotency.get(cache_key)
+                if cached and cached[0] > now:
+                    live = session.get(IdentitySessionModel, cached[1])
+                    if live and live.revoked_at is None and live.access_expires_at > now:
+                        return cached[2]
             record, access, refresh = self._new_session(
                 session, account, device_label, client_kind
             )
@@ -356,8 +389,11 @@ class IdentityService:
             payload = self._session_payload(account, roles, record, access, refresh)
             if cache_key:
                 with _login_idempotency_lock:
+                    expired = [k for k, (exp, _, _) in _login_idempotency.items() if exp <= now]
+                    for k in expired:
+                        _login_idempotency.pop(k, None)
                     _login_idempotency[cache_key] = (
-                        now_utc() + timedelta(minutes=5), payload,
+                        now + timedelta(minutes=5), record.session_id, payload,
                     )
             return payload
 
@@ -444,14 +480,22 @@ class IdentityService:
 
     def request_recovery(self, email: str, correlation_id: str,
                          purpose: str = "recover_password") -> dict:
-        normalized = normalize_email(email)
+        try:
+            normalized = normalize_email(email)
+        except ValueError as exc:
+            raise IdentityError("VALIDATION_ERROR", "Địa chỉ email chưa hợp lệ.", 422) from exc
         _rate_limiter.require(purpose, normalized, 3, 15)
         with session_scope(self.settings.database_url) as session:
             repo = IdentityRepository(session)
             account = repo.account_by_email(normalized, lock=True)
+            now = now_utc()
             eligible = account and (
                 (purpose == "recover_password" and account.status == "active") or
-                (purpose == "cancel_deletion" and account.status == "deletion_pending")
+                (
+                    purpose == "cancel_deletion"
+                    and account.status == "deletion_pending"
+                    and (account.purge_after is None or account.purge_after > now)
+                )
             )
             if eligible:
                 self._issue_action(session, account, purpose, correlation_id)
@@ -460,13 +504,18 @@ class IdentityService:
 
     def confirm_recovery(self, token: str, new_password: str,
                          correlation_id: str) -> None:
-        validate_password(new_password)
+        try:
+            validate_password(new_password)
+        except ValueError as exc:
+            raise IdentityError("VALIDATION_ERROR", str(exc), 422) from exc
         with session_scope(self.settings.database_url) as session:
             repo = IdentityRepository(session)
             action = repo.usable_action(token, "recover_password", now_utc())
             if not action:
                 raise IdentityError("ACTION_INVALID", "Mã khôi phục không hợp lệ hoặc đã hết hạn.", 400)
             account = repo.account(action.account_id, lock=True)
+            if not account or account.status != "active":
+                raise IdentityError("ACTION_INVALID", "Mã khôi phục không hợp lệ hoặc đã hết hạn.", 400)
             if verify_password(new_password, account.password_hash):
                 raise IdentityError("VALIDATION_ERROR", "Mật khẩu mới phải khác mật khẩu hiện tại.", 422)
             session.add(PasswordHistoryModel(account_id=account.account_id,
@@ -517,6 +566,7 @@ class IdentityService:
             if not account or not verify_password(password, account.password_hash):
                 self._audit(session, "recent_auth", "denied", principal.correlation_id,
                             principal.account_id, principal.session_id)
+                session.commit()
                 raise IdentityError("INVALID_CREDENTIALS", "Mật khẩu không đúng.", 401)
 
     def export(self, principal: Principal, export_id: UUID, session=None) -> dict:
@@ -529,6 +579,8 @@ class IdentityService:
         ))
         if not record:
             raise IdentityError("NOT_FOUND", "Không tìm thấy bản xuất dữ liệu.", 404)
+        if record.expires_at and record.expires_at <= now_utc():
+            raise IdentityError("EXPORT_EXPIRED", "Bản xuất dữ liệu đã hết hạn.", 410)
         return {
             "export_id": str(record.export_id), "status": record.status,
             "checksum": record.checksum,
@@ -568,7 +620,12 @@ class IdentityService:
             if not action:
                 raise IdentityError("ACTION_INVALID", "Mã khôi phục không hợp lệ hoặc đã hết hạn.", 400)
             account = repo.account(action.account_id, lock=True)
-            if not account or account.status != "deletion_pending":
+            now = now_utc()
+            if (
+                not account
+                or account.status != "deletion_pending"
+                or (account.purge_after is not None and account.purge_after <= now)
+            ):
                 raise IdentityError("ACTION_INVALID", "Mã khôi phục không hợp lệ hoặc đã hết hạn.", 400)
             action.used_at = now_utc()
             account.status = "active"

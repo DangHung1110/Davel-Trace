@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../application/auth_controller.dart';
+import 'auth_page.dart';
+import 'google_continue_button.dart';
 import 'recovery_screen.dart';
 import 'register_screen.dart';
 
@@ -12,154 +16,346 @@ class SignInScreen extends StatefulWidget {
   State<SignInScreen> createState() => _SignInScreenState();
 }
 
-class _SignInScreenState extends State<SignInScreen> {
+class _SignInScreenState extends State<SignInScreen>
+    with SingleTickerProviderStateMixin {
   final email = TextEditingController();
   final password = TextEditingController();
+  final _form = GlobalKey<FormState>();
   bool obscure = true;
-  bool googleTermsAccepted = false;
+  late bool _showForm =
+      widget.controller.message != null ||
+      widget.controller.errorMessage != null;
+  late final AnimationController _sheetController = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 360),
+    reverseDuration: const Duration(milliseconds: 280),
+    value: _showForm ? 1.0 : 0.0,
+  );
+
+  void _openForm() {
+    widget.controller.clearMessages();
+    setState(() => _showForm = true);
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _sheetController.value = 1.0;
+    } else {
+      unawaited(_sheetController.forward());
+    }
+  }
+
+  void _openRecovery() {
+    widget.controller.clearMessages();
+    Navigator.of(context).push(
+      authSlideUpRoute<void>(
+        (_) => RecoveryScreen(controller: widget.controller),
+      ),
+    );
+  }
+
+  void _login() {
+    if (widget.controller.busy || !_form.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
+    unawaited(widget.controller.login(email.text.trim(), password.text));
+  }
 
   @override
   void dispose() {
+    _sheetController.dispose();
     email.dispose();
     password.dispose();
     super.dispose();
   }
 
+  void _back() {
+    if (widget.controller.busy) return;
+    FocusScope.of(context).unfocus();
+    password.clear();
+    widget.controller.clearMessages();
+    setState(() {
+      obscure = true;
+      _showForm = false;
+    });
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _sheetController.value = 0.0;
+    } else {
+      unawaited(_sheetController.reverse());
+    }
+  }
+
+  void _register() {
+    widget.controller.clearMessages();
+    Navigator.of(context).push(
+      authSlideUpRoute<void>(
+        (_) => RegisterScreen(
+          controller: widget.controller,
+          onOpenSignIn: () {
+            Navigator.of(context).pop();
+            if (mounted && !_showForm) _openForm();
+          },
+        ),
+      ),
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 440),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(24, 40, 24, 24),
-            children: [
-              const Icon(Icons.explore_rounded, size: 52),
-              const SizedBox(height: 16),
-              Text(
-                'Davel Trace',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.headlineMedium
-                    ?.copyWith(fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Quản lý chuyến đi Đà Nẵng gọn gàng, rõ ràng.',
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 28),
-              TextField(
-                controller: email,
-                keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(
-                  labelText: 'Email',
-                  prefixIcon: Icon(Icons.mail_outline),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: password,
-                obscureText: obscure,
-                decoration: InputDecoration(
-                  labelText: 'Mật khẩu',
-                  prefixIcon: const Icon(Icons.lock_outline),
-                  suffixIcon: IconButton(
-                    onPressed: () => setState(() => obscure = !obscure),
-                    icon: Icon(
-                      obscure
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
+  Widget build(BuildContext context) {
+    final bg = authBackground(context);
+    return AnimatedBuilder(
+      animation: Listenable.merge([widget.controller, _sheetController]),
+      builder: (context, _) {
+        final t = Curves.easeOutCubic.transform(_sheetController.value);
+        final sheetVisible = _showForm || _sheetController.value > 0.001;
+        return PopScope(
+          canPop: !_showForm,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop && _showForm) _back();
+          },
+          child: ColoredBox(
+            color: bg,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Offstage(
+                  offstage: _showForm && _sheetController.value >= 0.999,
+                  child: IgnorePointer(
+                    ignoring: _showForm,
+                    child: ExcludeSemantics(
+                      excluding: _showForm,
+                      child: Transform.scale(
+                        scale: 1.0 - (0.04 * t),
+                        child: Opacity(
+                          opacity: (1.0 - (0.28 * t)).clamp(0.0, 1.0),
+                          child: Scaffold(
+                            backgroundColor: bg,
+                            body: SafeArea(
+                              child: Center(
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 480,
+                                  ),
+                                  child: LayoutBuilder(
+                                    builder: (context, size) {
+                                      return SingleChildScrollView(
+                                        keyboardDismissBehavior:
+                                            ScrollViewKeyboardDismissBehavior
+                                                .onDrag,
+                                        child: ConstrainedBox(
+                                          constraints: BoxConstraints(
+                                            minHeight: size.maxHeight,
+                                          ),
+                                          child: _welcome(size),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
+                if (sheetVisible)
+                  FractionalTranslation(
+                    translation: Offset(0, 1.0 - t),
+                    child: Opacity(
+                      opacity: (0.72 + 0.28 * t).clamp(0.0, 1.0),
+                      child: _credentials(context),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _welcome(BoxConstraints size) {
+    final artSize = (size.maxHeight * .39).clamp(0.0, size.maxWidth * .84);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 14, 24, 24),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.white,
+                textStyle: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+                side: const BorderSide(color: Color(0x66ffffff)),
+                shape: const StadiumBorder(),
               ),
-              if (widget.controller.errorMessage != null) ...[
-                const SizedBox(height: 12),
-                Text(
-                  widget.controller.errorMessage!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+              icon: const Icon(Icons.map_outlined, size: 17),
+              label: const Text('Xem thử chuyến đi mẫu'),
+              onPressed: widget.controller.continueDemo,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            child: Column(
+              children: [
+                authWordmark(40),
+                const SizedBox(height: 8),
+                const Text(
+                  'Lên lịch khám phá Đà Nẵng',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Color(0xffd8f3e8), fontSize: 15),
+                ),
+                const SizedBox(height: 32),
+                Image.asset(
+                  authArt,
+                  height: artSize,
+                  fit: BoxFit.contain,
+                  excludeFromSemantics: true,
                 ),
               ],
-              if (widget.controller.message != null) ...[
-                const SizedBox(height: 12),
-                Text(widget.controller.message!),
-              ],
-              const SizedBox(height: 20),
+            ),
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
               FilledButton(
-                onPressed: widget.controller.busy
-                    ? null
-                    : () => widget.controller.login(email.text, password.text),
-                child: Text(
-                  widget.controller.busy ? 'Đang xử lý…' : 'Đăng nhập',
+                style: FilledButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: authSea,
+                  shape: const StadiumBorder(),
+                  minimumSize: const Size(0, 56),
                 ),
-              ),
-              if (widget.controller.googleAvailable) ...[
-                CheckboxListTile(
-                  value: googleTermsAccepted,
-                  onChanged: widget.controller.busy
-                      ? null
-                      : (value) => setState(
-                          () => googleTermsAccepted = value ?? false,
-                        ),
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  title: const Text(
-                    'Tôi đồng ý điều khoản sử dụng khi tiếp tục bằng Google.',
-                  ),
-                ),
-                OutlinedButton.icon(
-                  onPressed: widget.controller.busy || !googleTermsAccepted
-                      ? null
-                      : widget.controller.loginWithGoogle,
-                  icon: const Icon(Icons.login),
-                  label: const Text('Tiếp tục bằng Google'),
-                ),
-              ],
-              TextButton(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        RegisterScreen(controller: widget.controller),
-                  ),
-                ),
+                onPressed: _register,
                 child: const Text('Tạo tài khoản'),
               ),
+              const SizedBox(height: 10),
               TextButton(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        RecoveryScreen(controller: widget.controller),
-                  ),
+                style: TextButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size(0, 52),
                 ),
-                child: const Text('Quên mật khẩu?'),
-              ),
-              TextButton(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => RecoveryScreen(
-                      controller: widget.controller,
-                      cancelDeletion: true,
-                    ),
-                  ),
-                ),
-                child: const Text('Khôi phục tài khoản đang chờ xóa'),
-              ),
-              const Divider(height: 32),
-              OutlinedButton.icon(
-                onPressed: widget.controller.continueDemo,
-                icon: const Icon(Icons.science_outlined),
-                label: const Text('Tiếp tục với dữ liệu demo'),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Dữ liệu demo chỉ nằm trên thiết bị và không giả là dữ liệu tài khoản.',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12),
+                onPressed: _openForm,
+                child: const Text('Đăng nhập'),
               ),
             ],
           ),
-        ),
+        ],
       ),
-    ),
-  );
+    );
+  }
+
+  Widget _credentials(BuildContext context) {
+    final busy = widget.controller.busy;
+    return AuthPage(
+      title: 'Chào bạn trở lại',
+      subtitle: 'Đăng nhập để mở lịch trình của bạn.',
+      back: _back,
+      busy: busy,
+      children: [
+        AutofillGroup(
+          child: Form(
+            key: _form,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextFormField(
+                  controller: email,
+                  autocorrect: false,
+                  keyboardType: TextInputType.emailAddress,
+                  textInputAction: TextInputAction.next,
+                  autofillHints: const [AutofillHints.email],
+                  validator: (value) {
+                    final trimmed = (value ?? '').trim();
+                    if (trimmed.isEmpty) return 'Nhập email của bạn.';
+                    if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
+                        .hasMatch(trimmed)) {
+                      return 'Nhập địa chỉ email hợp lệ.';
+                    }
+                    return null;
+                  },
+                  decoration: const InputDecoration(
+                    labelText: 'Email',
+                    prefixIcon: Icon(Icons.mail_outline_rounded),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: password,
+                  obscureText: obscure,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  autofillHints: const [AutofillHints.password],
+                  textInputAction: TextInputAction.done,
+                  onFieldSubmitted: (_) => _login(),
+                  validator: (value) =>
+                      (value ?? '').isEmpty ? 'Nhập mật khẩu của bạn.' : null,
+                  decoration: InputDecoration(
+                    labelText: 'Mật khẩu',
+                    prefixIcon: const Icon(Icons.lock_outline_rounded),
+                    suffixIcon: IconButton(
+                      tooltip: obscure ? 'Hiện mật khẩu' : 'Ẩn mật khẩu',
+                      onPressed: () => setState(() => obscure = !obscure),
+                      icon: Icon(
+                        obscure
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                      ),
+                    ),
+                  ),
+                ),
+                if (widget.controller.errorMessage != null) ...[
+                  const SizedBox(height: 12),
+                  AuthAlertBanner(
+                    message: widget.controller.errorMessage!,
+                    isError: true,
+                    onDismiss: widget.controller.clearMessages,
+                  ),
+                ],
+                if (widget.controller.message != null) ...[
+                  const SizedBox(height: 12),
+                  AuthAlertBanner(
+                    message: widget.controller.message!,
+                    isError: false,
+                    onDismiss: widget.controller.clearMessages,
+                  ),
+                ],
+
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: busy ? null : _openRecovery,
+                    child: const Text('Quên mật khẩu?'),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                FilledButton(
+                  onPressed: busy ? null : _login,
+                  child: Text(busy ? 'Đang xử lý…' : 'Đăng nhập'),
+                ),
+                if (widget.controller.googlePlatformAvailable) ...[
+                  const SizedBox(height: 14),
+                  GoogleContinueButton(controller: widget.controller),
+                ],
+                const SizedBox(height: 18),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    const Text('Chưa có tài khoản?'),
+                    TextButton(
+                      onPressed: busy ? null : _register,
+                      child: const Text('Tạo tài khoản'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }

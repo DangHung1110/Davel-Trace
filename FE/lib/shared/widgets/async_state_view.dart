@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
+import 'mvp3_components.dart';
 
 class AsyncStateView extends StatelessWidget {
   const AsyncStateView({
@@ -18,38 +19,48 @@ class AsyncStateView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.mvp3;
     if (loading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return Scaffold(
+        backgroundColor: t.paper,
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 320),
+            child: const Mvp3StateNotice(
+              icon: Icons.refresh_rounded,
+              message: 'Đang tải chuyến đi',
+              isLoading: true,
+            ),
+          ),
+        ),
+      );
     }
     if (error == null) return child;
     return Scaffold(
+      backgroundColor: t.paper,
       body: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Padding(
-            padding: const EdgeInsets.all(28),
+          constraints: const BoxConstraints(maxWidth: 380),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(
-                  Icons.cloud_off_outlined,
-                  size: 52,
-                  color: AppColors.primary,
+                Mvp3StateNotice(
+                  icon: Icons.error_outline_rounded,
+                  message: 'Chưa tải được chuyến đi',
+                  detail: error,
+                  isError: true,
                 ),
-                const SizedBox(height: 16),
-                Text(
-                  'Backend chưa sẵn sàng',
-                  style: Theme.of(context).textTheme.headlineMedium,
-                ),
-                const SizedBox(height: 8),
-                Text(error!, textAlign: TextAlign.center),
-                const SizedBox(height: 18),
-                FilledButton.icon(
-                  key: const Key('retry-api-button'),
-                  onPressed: onRetry,
-                  icon: const Icon(Icons.refresh_rounded),
-                  label: const Text('Thử kết nối lại'),
-                ),
+                if (onRetry != null) ...[
+                  const SizedBox(height: 16),
+                  Mvp3ActionButton(
+                    key: const Key('retry-api-button'),
+                    label: 'Thử lại',
+                    icon: Icons.refresh_rounded,
+                    onPressed: onRetry,
+                  ),
+                ],
               ],
             ),
           ),

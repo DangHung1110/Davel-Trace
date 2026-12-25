@@ -104,6 +104,11 @@ PLAN_DETERMINISTIC_TIME = 5.0
 # API wall guards; offline callers retain their own deterministic budgets.
 PLAN_WALL_LIMIT_S = float(os.environ.get("DAVEL_PLAN_WALL_S") or 30.0)
 POOL_ENUM_WALL_CAP_S = float(os.environ.get("DAVEL_POOL_ENUM_WALL_S") or 25.0)
+# The app needs actionable options while the user is waiting. It uses the same
+# objectives and hard gate with a smaller search allowance per solve.
+APP_PLAN_DETERMINISTIC_TIME = 0.85
+APP_DISTINCT_DETERMINISTIC_TIME = 0.45
+APP_PLAN_WALL_LIMIT_S = 7.0
 
 
 from BE.app.services.plan_pipeline import _place_id, is_gps, _origin_id, _gps_report
@@ -121,6 +126,10 @@ def itinerary(body: ItineraryIn, diverse: bool = False):
     pairwise-different plans by (quality - POI-set Jaccard); the enumeration
     stats travel in each plan's `solution_pool`.
     """
+    return plan_itinerary(body, diverse)
+
+
+def plan_itinerary(body: ItineraryIn, diverse: bool = False, *, interactive: bool = False):
     settings = get_settings()
     try:
         pois = retrieval_svc.load_pois_json(
@@ -165,6 +174,12 @@ def itinerary(body: ItineraryIn, diverse: bool = False):
         plan["itinerary_id"] = str(uuid4())
         plan["trip_id"] = body.trip.trip_id
         plan["profile"] = profile_name
+        activities = []
+        for activity in plan.get("activities") or []:
+            place = by_id.get(activity.get("poi_id")) or {}
+            name = activity.get("name") or activity.get("title") or place.get("name")
+            activities.append({**activity, "name": name} if name else activity)
+        plan["activities"] = activities
         from BE.app.services.objective import active_metadata
         plan['objective'] = active_metadata()
         plan["profile_filter"] = {"dropped": len(verified_drops),
@@ -172,6 +187,10 @@ def itinerary(body: ItineraryIn, diverse: bool = False):
                                   "rules": drop_counts}
         if gps_report is not None:
             plan["gps_origin"] = gps_report
+        if prepared["must_visit_conflicts"]:
+            plan["must_visit_conflicts"] = prepared["must_visit_conflicts"]
+        if trip.get("must_visit_override"):
+            plan["must_visit_override"] = trip["must_visit_override"]
         warnings = base_warnings + list(plan.get("warnings") or [])
         if warnings:
             plan["warnings"] = warnings
@@ -179,14 +198,19 @@ def itinerary(body: ItineraryIn, diverse: bool = False):
             plan.pop("warnings", None)
         return plan
 
+    search_time = APP_PLAN_DETERMINISTIC_TIME if interactive else PLAN_DETERMINISTIC_TIME
+    wall_limit_s = APP_PLAN_WALL_LIMIT_S if interactive else PLAN_WALL_LIMIT_S
     # ContextVars do not automatically cross profile thread boundaries.
-    pas_allowed = not hint_phase1.is_disabled()
+    # PaS was validated at the plain API budget, not the app's fast budget.
+    pas_allowed = not interactive and not hint_phase1.is_disabled()
 
     def build_one(profile_name: str, pool_size: int = 1,
-                  deterministic_time: float = PLAN_DETERMINISTIC_TIME, **extra) -> dict:
+                  deterministic_time: float = search_time, **extra) -> dict:
+        if interactive and "diagnose" not in extra:
+            extra["diagnose"] = False
         with hint_phase1.api_search(PLAN_DETERMINISTIC_TIME, allowed=pas_allowed):
             plan = plan_pipeline.solve_prepared(prepared, profile_name, pool_size=pool_size,
-                workers=PLAN_WORKERS, timeout_s=PLAN_WALL_LIMIT_S,
+                workers=PLAN_WORKERS, timeout_s=wall_limit_s,
                 pool_wall_cap_s=POOL_ENUM_WALL_CAP_S,
                 deterministic_time=deterministic_time, builder=build_plan, **extra)
         plan["profile"] = profile_name
@@ -210,7 +234,8 @@ def itinerary(body: ItineraryIn, diverse: bool = False):
         if profile_name not in body.profiles or plan.get("_rung") is None:
             return []
         fresh = build_one(
-            profile_name, deterministic_time=DISTINCT_DETERMINISTIC_TIME,
+            profile_name, deterministic_time=(
+                APP_DISTINCT_DETERMINISTIC_TIME if interactive else DISTINCT_DETERMINISTIC_TIME),
             distinct_from=[frozenset(pool_svc.poi_set(o)) for o in others],
             max_rung=plan["_rung"])
         if not fresh.get("activities") or not fresh.get("passed"):

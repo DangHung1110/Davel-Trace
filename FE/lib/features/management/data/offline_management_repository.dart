@@ -16,7 +16,10 @@ abstract interface class OfflineSyncControl {
 }
 
 class OfflineManagementRepository
-    implements LiveManagementRepository, OfflineSyncControl {
+    implements
+        LiveManagementRepository,
+        OfflineSyncControl,
+        DraftRouteRepository {
   OfflineManagementRepository({
     required this.live,
     required this.persistence,
@@ -691,6 +694,22 @@ class OfflineManagementRepository
       live.searchPois(query, category: category);
   @override
   Future<PoiItem> getPoiDetails(String id) => live.getPoiDetails(id);
+
+  @override
+  Future<RoutePreviewData> previewDraftRoute(
+    String tripId,
+    List<String> poiIds,
+  ) async {
+    final repository = live;
+    if (repository is DraftRouteRepository) {
+      return (repository as DraftRouteRepository).previewDraftRoute(
+        tripId,
+        poiIds,
+      );
+    }
+    throw UnsupportedError('Draft route unavailable');
+  }
+
   @override
   Future<RoutePreviewData> previewRoute(String tripId, List<String> ids) =>
       live.previewRoute(tripId, ids);
@@ -791,10 +810,15 @@ ExpenseSummaryData _recalculate(List<ExpenseItem> items, int budget) {
   for (final item in items) {
     byCategory[item.category] =
         (byCategory[item.category] ?? 0) + item.amountVnd;
-    final day = isoDate(item.spentAt);
+    final localDate = item.spentAt.isUtc
+        ? item.spentAt.add(const Duration(hours: 7))
+        : item.spentAt;
+    final day = isoDate(localDate);
     byDay[day] = (byDay[day] ?? 0) + item.amountVnd;
   }
-  final utilization = budget == 0 ? 0.0 : spent / budget * 100;
+  final utilization = budget <= 0
+      ? (spent > 0 ? 100.0 : 0.0)
+      : spent / budget * 100;
   return ExpenseSummaryData(
     budgetVnd: budget,
     spentVnd: spent,

@@ -19,19 +19,41 @@ def preview(principal, trip_id: str, activity_ids: list[str], catalog: dict,
         for day in trip.get("days", [])
         for activity in day.get("activities", [])
     }
+    if any(activity_id not in activity_map for activity_id in activity_ids):
+        raise LookupError("Activity not found in trip.")
+    candidates = [
+        (activity_id, activity_map[activity_id].get("poi_id"), activity_map[activity_id]["title"])
+        for activity_id in activity_ids
+    ]
+    return _route(candidates, catalog, matrix, route_provider, estimate_provider)
+
+
+def preview_places(principal, trip_id: str, poi_ids: list[str], catalog: dict,
+                   matrix: dict, trip_reader, route_provider, estimate_provider) -> dict:
+    if not 2 <= len(poi_ids) <= 25 or len(set(poi_ids)) < 2:
+        raise ValueError("A route requires 2-25 ordered places with at least 2 distinct destinations.")
+    trip_reader.get(principal, UUID(trip_id))
+    return route_for_places(poi_ids, catalog, matrix, route_provider, estimate_provider)
+
+
+def route_for_places(poi_ids, catalog, matrix, route_provider, estimate_provider):
+    """Route catalog stops a capability has already authorized."""
+    candidates = [(str(index), poi_id, None) for index, poi_id in enumerate(poi_ids)]
+    return _route(candidates, catalog, matrix, route_provider, estimate_provider)
+
+
+def _route(candidates, catalog, matrix, route_provider, estimate_provider) -> dict:
     stops: list[Stop] = []
     unresolved = 0
-    for activity_id in activity_ids:
-        activity = activity_map.get(activity_id)
-        if activity is None:
-            raise LookupError("Activity not found in trip.")
-        poi_id = activity.get("poi_id")
+    for activity_id, poi_id, title in candidates:
         place = resolve_place(catalog, poi_id) if poi_id else None
         if place is None:
             unresolved += 1
             continue
+        if stops and stops[-1].poi_id == poi_id:
+            continue
         stops.append(Stop(
-            activity_id=activity_id, title=activity["title"], poi_id=poi_id,
+            activity_id=activity_id, title=title or place.get("name", poi_id), poi_id=poi_id,
             latitude=place["lat"], longitude=place["lon"],
         ))
     if len(stops) < 2:
@@ -57,7 +79,8 @@ def preview(principal, trip_id: str, activity_ids: list[str], catalog: dict,
     if estimate is not None:
         public = estimate.to_public()
         if unresolved:
-            public["warning"] = "Một số hoạt động chưa có địa điểm trong danh mục nên đã được bỏ qua."
+            extra = "Một số hoạt động chưa có địa điểm trong danh mục nên đã được bỏ qua."
+            public["warning"] = f"{public['warning']} {extra}".strip() if public.get("warning") else extra
         return public
     result = linear_interpolation(stops).to_public()
     if unresolved:

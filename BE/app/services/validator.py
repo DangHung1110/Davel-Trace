@@ -22,7 +22,7 @@ from BE.app.services.gate import (
     rest_rule_violation,
     split_days,
 )
-from BE.app.services.profile_filter import drop_reason
+from BE.app.services.profile_filter import plan_drop_reason
 from BE.app.services.soft_rules import (
     soft_checks,
     CATEGORY_DAILY_CAP,
@@ -41,9 +41,8 @@ def _offenders(gate: str, itinerary: dict, trip: dict, pois: dict,
         return [a.get("poi_id") for a in acts
                 if a.get("poi_id") not in pois or not pois[a["poi_id"]].get("verified")]
     if gate == "PROFILE_SAFE":
-        profile = trip.get("profile") or {}
         return [a.get("poi_id") for a in acts
-                if drop_reason(pois.get(a.get("poi_id")) or {}, profile)]
+                if plan_drop_reason(a.get("poi_id"), pois, trip)]
     if gate == "VROH":
         out = []
         for a in acts:

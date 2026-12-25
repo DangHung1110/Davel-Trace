@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../../../app_state.dart';
+import '../../../core/networking/api_client.dart';
+import '../../../shared/widgets/app_alerts.dart';
 import '../../../shared/widgets/app_header.dart';
+import '../../../shared/widgets/mvp3_components.dart';
 import '../../../shared/widgets/surface_card.dart';
 import '../../../theme/app_theme.dart';
 import '../../management/domain/models.dart';
-import '../../profile/presentation/profile_screen.dart';
+import '../../profile/profile.dart';
 import 'itinerary_screen.dart';
 
 class TripsScreen extends StatefulWidget {
@@ -13,20 +16,75 @@ class TripsScreen extends StatefulWidget {
     super.key,
     required this.state,
     required this.onOpenMap,
+    this.onOpenGroups,
+    this.groupTripIds = const {},
+    this.groupApi,
+    this.onOpenManualMap,
     this.detailRequest = 0,
     this.collectionRequest = 0,
   });
   final AppState state;
   final VoidCallback onOpenMap;
+  final VoidCallback? onOpenGroups;
+  final Set<String> groupTripIds;
+  final ApiClient? groupApi;
+  final VoidCallback? onOpenManualMap;
   final int detailRequest;
   final int collectionRequest;
+
+  static Future<Trip?> createTrip(BuildContext context, AppState state) async {
+    if (state.isMutating || state.isPlanning) return null;
+    if (state.activeProfile == null) {
+      final profile = await showModalBottomSheet<Map<String, dynamic>>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        showDragHandle: true,
+        builder: (_) => const ProfileEditor(),
+      );
+      if (profile == null || !context.mounted) return null;
+      await state.createProfile(profile);
+    }
+    if (!context.mounted) return null;
+    final data = await Navigator.of(context).push<Map<String, dynamic>>(
+      MaterialPageRoute(builder: (_) => const TripEditor()),
+    );
+    if (data == null || !context.mounted) return null;
+    final previous = state.activeTrip?.id;
+    await state.createTrip(data);
+    final created = state.activeTrip;
+    return created?.id == previous ? null : created;
+  }
 
   @override
   State<TripsScreen> createState() => _TripsScreenState();
 }
 
 class _TripsScreenState extends State<TripsScreen> {
-  bool _detail = false;
+  late bool _detail = widget.detailRequest > 0;
+  int _filterIndex = 0;
+
+  String _formatDateRange(Trip trip) {
+    final s = trip.startDate;
+    final e = trip.endDate;
+    if (s.year == e.year && s.month == e.month && s.day == e.day) {
+      return '${s.day} thg ${s.month}, ${s.year}';
+    }
+    if (s.year == e.year && s.month == e.month) {
+      return '${s.day} – ${e.day} thg ${e.month}, ${e.year}';
+    }
+    return '${s.day}/${s.month} – ${e.day}/${e.month}/${e.year}';
+  }
+
+  List<Trip> _filteredTrips(List<Trip> trips) {
+    if (_filterIndex == 0) return trips;
+    final today = DateTime.now();
+    final cutoff = DateTime(today.year, today.month, today.day);
+    if (_filterIndex == 1) {
+      return trips.where((t) => !t.endDate.isBefore(cutoff)).toList();
+    }
+    return trips.where((t) => t.endDate.isBefore(cutoff)).toList();
+  }
 
   @override
   void didUpdateWidget(covariant TripsScreen oldWidget) {
@@ -38,33 +96,14 @@ class _TripsScreenState extends State<TripsScreen> {
   }
 
   Future<void> _create() async {
-    final state = widget.state;
-    if (state.activeProfile == null) {
-      final data = await showModalBottomSheet<Map<String, dynamic>>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        showDragHandle: true,
-        builder: (_) => const ProfileEditor(),
-      );
-      if (data == null || !mounted) return;
-      try {
-        await state.createProfile(data);
-      } catch (_) {
-        _error();
-        return;
+    try {
+      final created = await TripsScreen.createTrip(context, widget.state);
+      if (mounted && created != null) {
+        setState(() => _detail = true);
+        showAppSuccess(context, 'Đã tạo chuyến đi "${created.title}".');
       }
-    }
-    if (!mounted) return;
-    final previous = state.activeTrip?.id;
-    await ItineraryScreen(
-      state: state,
-      onOpenMap: widget.onOpenMap,
-    ).openTripEditor(context);
-    if (mounted &&
-        state.activeTrip != null &&
-        state.activeTrip!.id != previous) {
-      setState(() => _detail = true);
+    } catch (_) {
+      _error();
     }
   }
 
@@ -79,19 +118,20 @@ class _TripsScreenState extends State<TripsScreen> {
 
   void _error() {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          widget.state.errorMessage ?? 'Không thể mở chuyến đi. Hãy thử lại.',
-        ),
-      ),
+    showAppError(
+      context,
+      widget.state.errorMessage ?? 'Không thể mở chuyến đi. Hãy thử lại.',
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final state = widget.state;
+    if (state.activeTrip == null && _detail) {
+      _detail = false;
+    }
     if (_detail && state.activeTrip != null) {
+      final activeId = state.activeTrip!.id;
       return PopScope(
         canPop: false,
         onPopInvokedWithResult: (didPop, _) {
@@ -99,150 +139,312 @@ class _TripsScreenState extends State<TripsScreen> {
         },
         child: ItineraryScreen(
           state: state,
+          groupApi: widget.groupTripIds.contains(activeId)
+              ? widget.groupApi
+              : null,
           onOpenMap: widget.onOpenMap,
+          onOpenManualMap: widget.onOpenManualMap,
           onBack: () => setState(() => _detail = false),
         ),
       );
     }
-    return Column(
-      children: [
-        const AppHeader(section: 'Davel Trace'),
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: state.refresh,
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-              children: [
-                Text(
-                  'Chuyến đi của bạn',
-                  style: Theme.of(context).textTheme.headlineMedium,
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Chọn một chuyến để xem lịch trình, bản đồ và chi tiêu.',
-                ),
-                const SizedBox(height: 20),
-                FilledButton.icon(
-                  key: const Key('create-trip-button'),
-                  onPressed: state.isMutating || state.isPlanning
-                      ? null
-                      : _create,
-                  icon: const Icon(Icons.add),
-                  label: const Text('Tạo chuyến đi'),
-                ),
-                const SizedBox(height: 16),
-                if (state.isDemoManagement)
-                  const Padding(
-                    padding: EdgeInsets.only(bottom: 16),
-                    child: Text(
-                      'Bản demo · Thay đổi chưa được lưu vào tài khoản.',
-                      key: Key('trip-demo-notice'),
-                      style: TextStyle(fontSize: 12),
+    final t = context.mvp3;
+    final text = Theme.of(context).textTheme;
+    final filteredTrips = _filteredTrips(state.trips);
+    final savedTrips = filteredTrips;
+    return ColoredBox(
+      color: t.paper,
+      child: Column(
+        children: [
+          const AppHeader(section: 'Davel Trace', showThemeToggle: true),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: state.refresh,
+              child: CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
+                    sliver: SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Chuyến đi của bạn',
+                                  style: text.headlineMedium,
+                                ),
+                              ),
+                              if (state.trips.isNotEmpty)
+                                StatusPill(
+                                  label: '${state.trips.length} chuyến',
+                                  background: t.ground,
+                                  foreground: t.muted,
+                                ),
+                            ],
+                          ),
+                          if (state.trips.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            Mvp3ChoiceChipRow(
+                              items: const ['Tất cả', 'Sắp tới', 'Đã đi'],
+                              selectedIndices: {_filterIndex},
+                              onSelected: (i) =>
+                                  setState(() => _filterIndex = i),
+                            ),
+                          ],
+                          if (state.isDemoManagement) ...[
+                            const SizedBox(height: 12),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 9,
+                              ),
+                              decoration: BoxDecoration(
+                                color: t.toneAt(3).background,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.info_outline_rounded,
+                                    size: 16,
+                                    color: t.toneAt(3).foreground,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Bạn đang xem thử. Thay đổi chỉ lưu trên thiết bị này.',
+                                      key: const Key('trip-demo-notice'),
+                                      style: TextStyle(
+                                        color: t.toneAt(3).foreground,
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 14),
+                          Mvp3DaNangShowcaseBanner(
+                            key: const Key('danang-showcase-banner'),
+                            height: MediaQuery.sizeOf(context).height < 680
+                                ? 188
+                                : 228,
+                            onTap: widget.onOpenMap,
+                          ),
+                          if (widget.onOpenGroups != null) ...[
+                            const SizedBox(height: 16),
+                            _GroupEntry(onTap: widget.onOpenGroups!),
+                          ],
+                          if (savedTrips.isNotEmpty) ...[
+                            const SizedBox(height: 18),
+                            Mvp3SectionHeading(
+                              title: 'Lịch đã lưu',
+                              trailingText: '${savedTrips.length} lịch',
+                            ),
+                            for (var index = 0; index < savedTrips.length; index++) ...[
+                              () {
+                                final trip = savedTrips[index];
+                                final isActiveTrip =
+                                    trip.id == state.activeTrip?.id;
+                                final savedCount = isActiveTrip
+                                    ? (state.savedPlanForSelectedDay?.plan
+                                              .activities
+                                              .length ??
+                                          0)
+                                    : 0;
+                                final manualCount = isActiveTrip
+                                    ? (state.itinerary?.activities.length ?? 0)
+                                    : 0;
+                                final stopCount = savedCount > 0
+                                    ? savedCount
+                                    : manualCount;
+                                final subtitleParts = [
+                                  _formatDateRange(trip),
+                                  if (stopCount > 0)
+                                    '$stopCount điểm'
+                                  else
+                                    '${trip.travelers} người',
+                                  if (widget.groupTripIds.contains(trip.id))
+                                    'Nhóm',
+                                ];
+                                return Mvp3ListRow(
+                                  key: Key('open-trip-${trip.id}'),
+                                  icon: Icons.calendar_today_rounded,
+                                  toneIndex: index % 4,
+                                  title: trip.title,
+                                  subtitle: subtitleParts.join(' · '),
+                                  showDivider: index < savedTrips.length - 1,
+                                  onTap: state.isMutating || state.isPlanning
+                                      ? null
+                                      : () => _open(trip),
+                                );
+                              }(),
+                            ],
+                          ],
+                        ],
+                      ),
                     ),
                   ),
                 if (state.trips.isEmpty)
-                  SurfaceCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Icon(
-                          Icons.luggage_outlined,
-                          size: 36,
-                          color: AppColors.primary,
+                  SliverPadding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    sliver: SliverToBoxAdapter(
+                      child: SurfaceCard(
+                        padding: const EdgeInsets.all(22),
+                        child: Column(
+                          children: [
+                            const IconBadge(
+                              icon: Icons.luggage_rounded,
+                              size: 52,
+                              iconSize: 26,
+                              radius: 15,
+                            ),
+                            const SizedBox(height: 14),
+                            Text(
+                              widget.onOpenGroups == null
+                                  ? 'Chưa có chuyến đi'
+                                  : 'Bạn chưa tạo chuyến nào',
+                              style: text.titleMedium,
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Tạo chuyến để chọn ngày đi và lên lịch khám phá.',
+                              style: text.bodyMedium,
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 16),
-                        Text(
-                          'Chưa có chuyến đi',
-                          style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                    ),
+                  )
+                else if (savedTrips.isEmpty)
+                  SliverPadding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    sliver: SliverToBoxAdapter(
+                      child: SurfaceCard(
+                        padding: const EdgeInsets.all(18),
+                        child: Text(
+                          'Chưa có chuyến nào trong mục này.',
+                          style: text.bodyMedium,
                         ),
-                        const SizedBox(height: 8),
-                        const Text(
-                          'Bắt đầu với ngày đi, ngân sách và những nơi bạn muốn khám phá.',
-                        ),
-                      ],
+                      ),
                     ),
                   ),
-                for (final trip in state.trips) ...[
-                  _TripCard(
-                    trip: trip,
-                    selected: state.activeTrip?.id == trip.id,
-                    onTap: state.isMutating || state.isPlanning
-                        ? null
-                        : () => _open(trip),
-                  ),
-                  const SizedBox(height: 12),
-                ],
                 if (state.archivedTrips.isNotEmpty ||
-                    state.deletedTrips.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  TripArchiveButton(state: state),
-                ],
+                    state.deletedTrips.isNotEmpty)
+                  SliverPadding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    sliver: SliverToBoxAdapter(
+                      child: TripArchiveButton(state: state),
+                    ),
+                  ),
+                const SliverToBoxAdapter(child: SizedBox(height: 16)),
               ],
             ),
           ),
         ),
+        StickyBottomBar(
+          child: SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              key: const Key('create-trip-button'),
+              onPressed: state.isMutating || state.isPlanning ? null : _create,
+              icon: const Icon(Icons.add_rounded, size: 20),
+              label: const Text('Tạo chuyến đi'),
+            ),
+          ),
+        ),
       ],
+    ),
     );
   }
 }
 
-class _TripCard extends StatelessWidget {
-  const _TripCard({
-    required this.trip,
-    required this.selected,
-    required this.onTap,
-  });
-  final Trip trip;
-  final bool selected;
-  final VoidCallback? onTap;
+class _GroupEntry extends StatelessWidget {
+  const _GroupEntry({required this.onTap});
+  final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: AppColors.surface,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(16),
-      side: BorderSide(color: selected ? AppColors.primary : AppColors.outline),
-    ),
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      key: Key('open-trip-${trip.id}'),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final t=context.mvp3; return SurfaceCard(color:t.soft,borderColor:Colors.transparent,
+      padding: EdgeInsets.zero,
+      radius: 18,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: const Key('open-group-trips'),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+            child: Row(
               children: [
-                const Icon(Icons.luggage_outlined, color: AppColors.primary),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    selected ? 'Đang xem' : 'Đà Nẵng',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.primary,
-                    ),
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: t.accent.withValues(alpha: .10),
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    Icons.groups_rounded,
+                    color: t.accent,
+                    size: 23,
                   ),
                 ),
-                const Icon(Icons.chevron_right_rounded),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Chuyến đi nhóm',
+                        style: text.titleMedium?.copyWith(
+                          color: t.accent,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Cùng chọn lịch, trò chuyện và chia chi phí',
+                        style: text.bodySmall?.copyWith(
+                          color: t.accent,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: t.accent.withValues(alpha: .10),
+                    shape: BoxShape.circle,
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    Icons.arrow_forward_rounded,
+                    color: t.accent,
+                    size: 18,
+                  ),
+                ),
               ],
             ),
-            const SizedBox(height: 12),
-            Text(trip.title, style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 8),
-            Text('${_date(trip.startDate)} đến ${_date(trip.endDate)}'),
-            const SizedBox(height: 4),
-            Text(
-              '${trip.travelers} người · ${moneyVnd(trip.budgetVnd)}',
-              style: const TextStyle(fontSize: 12),
-            ),
-          ],
+          ),
         ),
       ),
-    ),
-  );
-
-  String _date(DateTime date) => '${date.day}/${date.month}/${date.year}';
+    );
+  }
 }

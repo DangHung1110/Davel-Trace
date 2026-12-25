@@ -75,5 +75,8 @@ def with_product_evidence(planned: dict, data_version: str) -> dict:
         kept["data_version"] = data_version
         kept["planner_source"] = PLANNER_SOURCE
         kept["shadow"] = {"status": "disabled", "authoritative": False}
+        effective_must = ((stored.get("_context") or {}).get("trip") or {}).get("must_visit")
+        if effective_must is not None:
+            kept["_effective_must_visit"] = list(effective_must)
         selectable.append(kept)
     return {**planned, "plans": selectable}

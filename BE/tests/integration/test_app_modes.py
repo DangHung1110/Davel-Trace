@@ -11,6 +11,7 @@ def test_demo_without_database_uses_annotated_legacy_adapter(tmp_path) -> None:
     service = create_planning_evidence_service(
         Settings(
             app_mode="demo",
+            database_url="",
             acceptance_db_path=str(tmp_path / "legacy.db"),
             _env_file=None,
         )
@@ -24,6 +25,7 @@ def test_production_cannot_start_without_postgresql() -> None:
     with pytest.raises(ValueError, match="DATABASE_URL"):
         Settings(
             app_mode="production",
+            database_url="",
             allowed_origins="https://app.example",
             _env_file=None,
         )

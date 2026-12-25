@@ -4,7 +4,6 @@ import '../domain/models.dart';
 abstract interface class PlanningRepository {
   Future<PlanningResult> requestPlan(Map<String, dynamic> request);
   Future<AcceptanceSummary> accept(String itineraryId, String key);
-  Future<Map<String, dynamic>> readiness();
   Future<void> logExpense(String tripId, Map<String, dynamic> expense);
 }
 
@@ -17,7 +16,16 @@ abstract interface class ItineraryLifecycleRepository {
     String key, {
     List<String> completedActivityIds,
     List<String> skippedActivityIds,
+    String? currentPoiId,
+    String? remainingFrom,
+    Map<String, double>? currentLocation,
+    Map<String, dynamic> changedConstraints,
+    bool includeCurrentStop,
   });
+}
+
+abstract interface class ItineraryPlanReader {
+  Future<SavedItineraryPlan> readVersion(String versionId);
 }
 
 abstract interface class AiPlanningRepository {
@@ -30,6 +38,7 @@ class HttpPlanningRepository
     implements
         PlanningRepository,
         ItineraryLifecycleRepository,
+        ItineraryPlanReader,
         AiPlanningRepository {
   HttpPlanningRepository(this._api);
   final ApiClient _api;
@@ -72,11 +81,6 @@ class HttpPlanningRepository
       Map<String, dynamic>.from(json['acceptance'] as Map),
     );
   }
-
-  @override
-  Future<Map<String, dynamic>> readiness() async => Map<String, dynamic>.from(
-    await _api.get('/v1/planning/readiness') as Map,
-  );
 
   @override
   Future<Map<String, dynamic>> aiReadiness() async =>
@@ -134,6 +138,13 @@ class HttpPlanningRepository
   }
 
   @override
+  Future<SavedItineraryPlan> readVersion(String versionId) async =>
+      SavedItineraryPlan.fromJson(
+        await _api.get('/v1/itinerary-versions/$versionId')
+            as Map<String, dynamic>,
+      );
+
+  @override
   Future<void> activateVersion(String versionId, String key) async {
     await _api.post(
       '/v1/itinerary-versions/$versionId/activate',
@@ -148,6 +159,11 @@ class HttpPlanningRepository
     String key, {
     List<String> completedActivityIds = const [],
     List<String> skippedActivityIds = const [],
+    String? currentPoiId,
+    String? remainingFrom,
+    Map<String, double>? currentLocation,
+    Map<String, dynamic> changedConstraints = const {},
+    bool includeCurrentStop = false,
   }) async {
     final json = Map<String, dynamic>.from(
       await _api.post(
@@ -157,6 +173,12 @@ class HttpPlanningRepository
           'source_version_id': sourceVersionId,
           'completed_activity_ids': completedActivityIds,
           'skipped_activity_ids': skippedActivityIds,
+          'current_poi_id': ?currentPoiId,
+          'remaining_from': ?remainingFrom,
+          'current_location': ?currentLocation,
+          if (changedConstraints.isNotEmpty)
+            'changed_constraints': changedConstraints,
+          if (includeCurrentStop) 'include_current_stop': true,
           'target_count': 5,
         },
       ) as Map,

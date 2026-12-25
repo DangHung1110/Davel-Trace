@@ -1,13 +1,17 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 import 'core/errors/api_exception.dart';
 import 'core/networking/api_client.dart';
+import 'core/observability/correlation_id.dart';
 import 'features/management/data/management_repository.dart';
 import 'features/management/data/offline_management_repository.dart';
 import 'features/management/data/offline_models.dart';
 import 'features/management/domain/models.dart';
 import 'features/planning/data/planning_repository.dart';
 import 'features/planning/domain/models.dart';
+import 'features/planning/domain/plan_days.dart';
 import 'local_preferences.dart';
 
 class AppState extends ChangeNotifier {
@@ -47,14 +51,14 @@ class AppState extends ChangeNotifier {
   List<PoiItem> pois = [];
   RoutePreviewData? routePreview;
   final Map<String, PoiItem?> mapPlaces = {};
-  int _mapPlacesRevision = 0;
+  int _routePreviewRevision = 0;
   DemoSource demoSource = DemoSource.seeded;
   List<PlanAlternative> planAlternatives = PlanAlternative.seeded();
   PlanAlternative? activeAlternative;
   AcceptanceSummary? acceptance;
   String? currentPlanningRequestId;
   List<ItineraryVersionSummary> itineraryVersions = [];
-  Map<String, dynamic>? planningReadiness;
+  SavedItineraryPlan? _savedItineraryPlan;
   Map<String, dynamic>? aiReadiness;
   AiInterpretationProposal? aiProposal;
   PlanExplanation? planExplanation;
@@ -62,33 +66,38 @@ class AppState extends ChangeNotifier {
   bool isExplaining = false;
   String? aiMessage;
   Map<String, dynamic> _confirmedPlanningOverrides = const {};
+  Future<void> Function(List<String>)? _retryPlanningWithMustVisits;
   int _aiRequestRevision = 0;
   int _planningRevision = 0;
   bool _disposed = false;
   bool isPlanning = false;
   String plannerMessage =
-      'Đang dùng dữ liệu mẫu trên máy. Bấm tạo phương án để thử FastAPI.';
+      'Đang dùng lịch mẫu trên thiết bị. Nhấn lập lịch để tạo phương án phù hợp.';
   final Map<String, String> _planningKeys = {};
   final Map<String, String> _acceptanceKeys = {};
   final Map<String, String> _activationKeys = {};
-  final Map<String, String> _replanKeys = {};
+  (String, String)? _lastReplan;
 
   Future<void> initialize() async {
+    if (_disposed) return;
     isLoading = true;
     errorMessage = null;
     notifyListeners();
     try {
       await offlineSync?.loadStatus();
+      if (_disposed) return;
       final result = await repository.listProfiles();
+      if (_disposed) return;
       profiles = result.$1;
       final preferredId = result.$2 ?? await preferences.activeProfileId();
+      if (_disposed) return;
       activeProfile = _findProfile(preferredId) ?? profiles.firstOrNull;
       if (activeProfile != null) {
         await _loadTrips(selectFirst: true);
       } else {
         _clearTripData();
       }
-      await preferences.recordSuccessfulSync();
+      if (!_disposed) await preferences.recordSuccessfulSync();
     } catch (error) {
       errorMessage = _message(error);
     } finally {
@@ -107,7 +116,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> _loadTrips({String? selectId, bool selectFirst = false}) async {
     final profile = activeProfile;
-    if (profile == null) return;
+    if (profile == null || _disposed) return;
     trips = await repository.listTrips(profile.id);
     if (repository is LiveManagementRepository) {
       final lifecycle = await Future.wait([
@@ -141,11 +150,13 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _loadTripDetail(String id) async {
+    if (_disposed) return;
     if (activeTrip?.id != id) {
       skipAiProposal();
       _resetPlanningContext();
     }
     final detail = await repository.getTrip(id);
+    if (_disposed) return;
     activeTrip = detail.$1;
     itinerary = detail.$2;
     expenseSummary = detail.$3;
@@ -167,10 +178,7 @@ class AppState extends ChangeNotifier {
     if (!isDemoManagement &&
         planningRepository is ItineraryLifecycleRepository) {
       try {
-        itineraryVersions =
-            await (planningRepository as ItineraryLifecycleRepository).history(
-              id,
-            );
+        await _loadItineraryVersions(id);
       } catch (_) {
         itineraryVersions = [];
       }
@@ -187,13 +195,15 @@ class AppState extends ChangeNotifier {
 
   void _resetPlanningContext() {
     _planningRevision++;
+    _lastReplan = null;
+    _retryPlanningWithMustVisits = null;
     isPlanning = false;
     planAlternatives = isDemoManagement ? PlanAlternative.seeded() : [];
     activeAlternative = null;
     acceptance = null;
     currentPlanningRequestId = null;
     itineraryVersions = [];
-    planningReadiness = null;
+    _savedItineraryPlan = null;
     demoSource = DemoSource.seeded;
   }
 
@@ -201,7 +211,26 @@ class AppState extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _planningRevision++;
+    _aiRequestRevision++;
     super.dispose();
+  }
+
+  void clearError() {
+    if (errorMessage == null) return;
+    errorMessage = null;
+    notifyListeners();
+  }
+
+  void selectPreviewAlternative(PlanAlternative alternative) {
+    if (activeAlternative?.id == alternative.id) return;
+    activeAlternative = alternative;
+    planExplanation = null;
+    notifyListeners();
+  }
+
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
   }
 
   void _clearTripData({bool keepTrips = false}) {
@@ -339,6 +368,17 @@ class AppState extends ChangeNotifier {
     await updateActiveTrip({'preference_overrides': preferences});
   }
 
+  Future<void> setPlanningAreas(List<String> areas) async {
+    final trip = activeTrip;
+    if (trip == null || _disposed) return;
+    final next = areas.toSet().toList();
+    final saved = trip.preferenceOverrides['areas'];
+    if (saved is List && setEquals(saved.toSet(), next.toSet())) return;
+    await updateActiveTrip({
+      'preference_overrides': {...trip.preferenceOverrides, 'areas': next},
+    });
+  }
+
   Future<void> selectTrip(Trip trip) => _mutate(() async {
     if (repository is LiveManagementRepository) {
       await (repository as LiveManagementRepository).setActiveTrip(trip);
@@ -356,6 +396,9 @@ class AppState extends ChangeNotifier {
   Future<void> archiveActiveTrip() => _mutate(() async {
     final trip = activeTrip!;
     final archived = await repository.archiveTrip(trip);
+    if (repository is LiveManagementRepository) {
+      (repository as LiveManagementRepository).activeTripId = null;
+    }
     trips = trips.where((item) => item.id != trip.id).toList();
     archivedTrips = [archived, ...archivedTrips];
     _clearTripData(keepTrips: true);
@@ -449,17 +492,95 @@ class AppState extends ChangeNotifier {
         .toList();
   }
 
+  SavedItineraryPlan? get savedPlanForSelectedDay {
+    final saved = _savedItineraryPlan;
+    final trip = activeTrip;
+    if (saved == null ||
+        trip == null ||
+        saved.tripId != trip.id ||
+        saved.plan.activities.isEmpty) {
+      return null;
+    }
+    DateTime calendarDate(DateTime date) =>
+        DateTime.utc(date.year, date.month, date.day);
+    final start = calendarDate(trip.startDate);
+    int tripDay(DateTime date) =>
+        calendarDate(date).difference(start).inDays + 1;
+    final selected = selectedTripDate ?? trip.startDate;
+    final fallbackDay = tripDay(saved.date ?? trip.startDate)
+        .clamp(1, tripDates.length);
+    final activities = saved.plan.activitiesForDay(
+      tripDay(selected),
+      fallbackDay: fallbackDay,
+    );
+    return activities.isEmpty
+        ? null
+        : SavedItineraryPlan(
+            versionId: saved.versionId,
+            tripId: saved.tripId,
+            plan: saved.plan.copyWith(activities: activities),
+            date: selected,
+          );
+  }
+
   List<DateTime> get tripDates {
     final trip = activeTrip;
     if (trip == null) return const [];
+    final startUtc = DateTime.utc(
+      trip.startDate.year,
+      trip.startDate.month,
+      trip.startDate.day,
+    );
+    final endUtc = DateTime.utc(
+      trip.endDate.year,
+      trip.endDate.month,
+      trip.endDate.day,
+    );
+    final count = (endUtc.difference(startUtc).inDays + 1).clamp(1, 365);
     return List.generate(
-      trip.endDate.difference(trip.startDate).inDays + 1,
-      (index) => trip.startDate.add(Duration(days: index)),
+      count,
+      (index) => DateTime(
+        trip.startDate.year,
+        trip.startDate.month,
+        trip.startDate.day + index,
+      ),
     );
   }
 
+  DateTime? _matchingTripDate(DateTime? target) {
+    if (target == null) return null;
+    for (final date in tripDates) {
+      if (date.year == target.year &&
+          date.month == target.month &&
+          date.day == target.day) {
+        return date;
+      }
+    }
+    return null;
+  }
+
+  DateTime? _savedPlanAnchorDate(SavedItineraryPlan? saved) {
+    if (saved == null) return activeTrip?.startDate;
+    final windowDate = DateTime.tryParse(
+      saved.plan.window['date']?.toString() ?? '',
+    );
+    if (windowDate != null) return windowDate;
+    final windowDay = int.tryParse(saved.plan.window['day']?.toString() ?? '');
+    if (windowDay != null && windowDay >= 1 && windowDay <= tripDates.length) {
+      return tripDates[windowDay - 1];
+    }
+    if (saved.date != null) return saved.date;
+    final firstDay = saved.plan.daysInPlan.firstOrNull;
+    if (firstDay != null && firstDay >= 1 && firstDay <= tripDates.length) {
+      return tripDates[firstDay - 1];
+    }
+    return activeTrip?.startDate;
+  }
+
   void selectTripDate(DateTime date) {
+    if (selectedTripDate == date) return;
     selectedTripDate = date;
+    routePreview = null;
     notifyListeners();
   }
 
@@ -546,14 +667,19 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> loadRoutePreview() async {
-    final allActivities = itinerary?.activities ?? const <ActivityItem>[];
+    final revision = ++_routePreviewRevision;
+    final tripId = activeTrip?.id;
+    final itinerarySnapshot = itinerary;
+    final date = selectedTripDate;
+    final allActivities = activitiesForSelectedDay;
     final activities = allActivities
         .where((item) => item.poiId != null)
         .toList();
     final customCount = allActivities.length - activities.length;
-    final placeLookup = _loadMapPlaces(activities);
-    if (activeTrip == null || activities.length < 2) {
-      routePreview = RoutePreviewData(
+    final placeLookup = _loadMapPlaces(activities.map((item) => item.poiId!));
+    RoutePreviewData result;
+    if (tripId == null || activities.length < 2) {
+      result = RoutePreviewData(
         source: 'none',
         isRealRoute: false,
         distanceM: 0,
@@ -564,52 +690,55 @@ class AppState extends ChangeNotifier {
             : 'Cần ít nhất hai hoạt động có liên kết địa điểm. '
                   '$customCount hoạt động riêng được bỏ qua.',
       );
-      await placeLookup;
-      notifyListeners();
-      return;
-    }
-    try {
-      routePreview = await repository.previewRoute(
-        activeTrip!.id,
-        activities.map((item) => item.id).toList(),
-      );
-    } catch (_) {
-      routePreview = const RoutePreviewData(
-        source: 'none',
-        isRealRoute: false,
-        distanceM: 0,
-        durationS: 0,
-        quality: 'unavailable',
-        warning: 'Không thể tải thông tin tuyến lúc này.',
-      );
-    }
-    if (customCount > 0) {
-      final current = routePreview!;
-      routePreview = RoutePreviewData(
-        source: current.source,
-        isRealRoute: current.isRealRoute,
-        distanceM: current.distanceM,
-        durationS: current.durationS,
-        quality: current.quality,
-        geometry: current.geometry,
-        warning: [
-          current.warning,
-          '$customCount hoạt động riêng không có POI nên được bỏ qua.',
-        ].whereType<String>().where((value) => value.isNotEmpty).join(' '),
-      );
+    } else {
+      try {
+        result = await repository.previewRoute(
+          tripId,
+          activities.map((item) => item.id).toList(),
+        );
+      } catch (_) {
+        result = const RoutePreviewData(
+          source: 'none',
+          isRealRoute: false,
+          distanceM: 0,
+          durationS: 0,
+          quality: 'unavailable',
+          warning: 'Không thể tải thông tin tuyến lúc này.',
+        );
+      }
+      if (customCount > 0) {
+        result = RoutePreviewData(
+          source: result.source,
+          isRealRoute: result.isRealRoute,
+          distanceM: result.distanceM,
+          durationS: result.durationS,
+          quality: result.quality,
+          geometry: result.geometry,
+          warning: [
+            result.warning,
+            '$customCount hoạt động chưa có điểm đến trên bản đồ.',
+          ].whereType<String>().where((value) => value.isNotEmpty).join(' '),
+        );
+      }
     }
     await placeLookup;
+    if (_disposed ||
+        revision != _routePreviewRevision ||
+        activeTrip?.id != tripId ||
+        selectedTripDate != date ||
+        !identical(itinerarySnapshot, itinerary)) {
+      return;
+    }
+    routePreview = result;
     notifyListeners();
   }
 
-  Future<void> _loadMapPlaces(List<ActivityItem> activities) async {
-    final ids = activities
-        .map((item) => item.poiId!)
+  Future<void> _loadMapPlaces(Iterable<String> poiIds) async {
+    final ids = poiIds
         .toSet()
         .where((id) => !mapPlaces.containsKey(id))
         .toList();
     if (ids.isEmpty) return;
-    final revision = ++_mapPlacesRevision;
     final places = await Future.wait(
       ids.map((id) async {
         try {
@@ -622,21 +751,48 @@ class AppState extends ChangeNotifier {
         }
       }),
     );
-    if (revision != _mapPlacesRevision) return;
+    if (_disposed) return;
     mapPlaces.addEntries(places.where((entry) => entry.value != null));
   }
 
-  Future<void> requestPlan() async {
+  Future<void> requestPlan({bool group = false}) => _requestPlan(
+    group: group,
+    acceptedOverrides: _confirmedPlanningOverrides,
+  );
+
+  Future<void> retryWithMustVisits(List<String> poiIds) async {
+    if (poiIds.isNotEmpty) await _retryPlanningWithMustVisits?.call(poiIds);
+  }
+
+  Map<String, dynamic> _keepMustVisits(
+    Map<String, dynamic> overrides,
+    List<String> poiIds,
+  ) => {
+    ...overrides,
+    'must_visit_override': {
+      ...(overrides['must_visit_override'] as List? ?? const [])
+          .whereType<String>(),
+      ...poiIds,
+    }.toList()..sort(),
+  };
+
+  Future<void> _requestPlan({
+    required bool group,
+    required Map<String, dynamic> acceptedOverrides,
+  }) async {
     final trip = activeTrip;
     final profile = activeProfile;
-    if (trip == null || profile == null) return;
-    final overrides = {
-      ..._confirmedPlanningOverrides,
-      'base_poi_id': ?trip.basePoiId,
-    };
+    if (_disposed || isPlanning || trip == null || profile == null) return;
+    final overrides = {...acceptedOverrides, 'base_poi_id': ?trip.basePoiId};
+    _retryPlanningWithMustVisits = (poiIds) => _requestPlan(
+      group: group,
+      acceptedOverrides: _keepMustVisits(overrides, poiIds),
+    );
     final revision = _planningRevision;
+    final cacheKey = '${trip.id}:${trip.version}:$overrides';
     isPlanning = true;
     errorMessage = null;
+    planExplanation = null;
     notifyListeners();
     try {
       final result = await planningRepository.requestPlan({
@@ -666,44 +822,40 @@ class AppState extends ChangeNotifier {
         },
         'target_count': 5,
         'constraint_overrides': overrides,
-        '_idempotency_key': _planningKeys.putIfAbsent(
-          '${trip.id}:${trip.version}:$overrides',
-          () => 'plan-${trip.id}-${DateTime.now().microsecondsSinceEpoch}',
-        ),
+        '_idempotency_key': group
+            ? 'group-plan-${CorrelationId.create()}'
+            : _planningKeys.putIfAbsent(
+                cacheKey,
+                () => 'plan-${CorrelationId.create()}',
+              ),
       });
       if (_disposed || revision != _planningRevision) return;
       if (result.status == 'failed') {
+        _planningKeys.remove(cacheKey);
         throw ApiException(
           result.failureCode ?? 'PLANNING_FAILED',
-          'Không thể lập lịch với dữ liệu hiện tại. Hãy kiểm tra ràng buộc chuyến đi.',
+          _planningFailureMessage(result.failureCode),
         );
       }
       if (result.items.isEmpty) {
+        _planningKeys.remove(cacheKey);
         throw const ApiException(
           'NO_FEASIBLE_PLAN',
-          'Backend chưa tìm được phương án khả thi.',
+          'Chưa tìm được lịch phù hợp. Hãy điều chỉnh thời gian hoặc ngân sách rồi thử lại.',
         );
       }
       planAlternatives = result.items;
       activeAlternative = result.items.first;
       acceptance = null;
+      aiMessage = null;
       currentPlanningRequestId = result.requestId;
       demoSource = DemoSource.live;
-      plannerMessage = result.shortageReason == null
-          ? 'FastAPI đã trả ${result.items.length} phương án qua cổng cứng.'
-          : 'FastAPI trả ${result.items.length} phương án; không thêm phương án kém chỉ để đủ số lượng.';
+      plannerMessage = group
+          ? 'Đã gửi ${result.items.length} phương án để cả nhóm xem và góp ý.'
+          : 'Đã tìm được ${result.items.length} lịch gợi ý.';
       _confirmedPlanningOverrides = const {};
-      try {
-        final readiness = await planningRepository.readiness();
-        if (!_disposed && revision == _planningRevision) {
-          planningReadiness = readiness;
-        }
-      } catch (_) {
-        if (!_disposed && revision == _planningRevision) {
-          planningReadiness = null;
-        }
-      }
     } catch (error) {
+      _planningKeys.remove(cacheKey);
       if (_disposed || revision != _planningRevision) return;
       demoSource = planAlternatives.isEmpty
           ? DemoSource.seeded
@@ -711,7 +863,7 @@ class AppState extends ChangeNotifier {
       if (planAlternatives.isEmpty) {
         if (isDemoManagement) planAlternatives = PlanAlternative.seeded();
       }
-      plannerMessage = 'Không nối được planner; giữ dữ liệu demo và không giả lập lưu server.';
+      plannerMessage = 'Chưa tải được lịch gợi ý. Bạn có thể thử lại.';
       errorMessage = _message(error);
     } finally {
       if (!_disposed && revision == _planningRevision) {
@@ -721,11 +873,22 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  String _planningFailureMessage(String? code) => switch (code) {
+    'PLANNING_TIMEOUT' || 'TIMEOUT' =>
+      'Hệ thống cần thêm thời gian để tính lịch. Vui lòng thử lại.',
+    'GROUP_INPUTS_CHANGED' =>
+      'Thông tin chuyến nhóm vừa thay đổi. Hãy tải lại rồi tạo phương án mới.',
+    'NO_FEASIBLE_PLAN' || 'INFEASIBLE' =>
+      'Chưa tìm được lịch phù hợp với thời gian và ngân sách hiện tại. Hãy nới lỏng một vài điều kiện rồi thử lại.',
+    _ =>
+      'Không thể lập lịch với thông tin hiện tại. Hãy kiểm tra lại thời gian hoặc ngân sách chuyến đi.',
+  };
+
   Future<void> interpretPlanningRequest(String text) async {
     final trip = activeTrip;
     final repository = planningRepository;
     if (trip == null || repository is! AiPlanningRepository) {
-      aiMessage = 'Trợ lý AI không có trong chế độ demo này.';
+      aiMessage = 'Đăng nhập để sử dụng trợ lý AI lập lịch.';
       notifyListeners();
       return;
     }
@@ -743,7 +906,7 @@ class AppState extends ChangeNotifier {
           (readiness['capabilities'] as Map?)?['interpretation'] != true) {
         throw const ApiException(
           'LLM_DISABLED',
-          'Trợ lý AI chưa được cấu hình; bạn vẫn có thể tạo lịch trực tiếp.',
+          'Trợ lý AI tạm thời chưa sẵn sàng; bạn vẫn có thể tự tạo lịch từ thông tin chuyến đi.',
         );
       }
       final proposal = await aiRepository.interpret(trip.id, text);
@@ -753,7 +916,7 @@ class AppState extends ChangeNotifier {
           ? 'Hãy chọn hoặc bỏ các địa điểm chưa xác định trong bước kiểm tra.'
           : proposal.unresolved.isEmpty
           ? 'Hãy kiểm tra đề xuất trước khi xác nhận.'
-          : 'Có ${proposal.unresolved.length} giá trị chưa xác minh; chúng sẽ không được dùng.';
+          : 'Có ${proposal.unresolved.length} mục chưa rõ nên sẽ không tự động áp dụng.';
     } catch (error) {
       if (revision == _aiRequestRevision) {
         aiMessage = _message(error);
@@ -768,6 +931,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> confirmAiProposalAndPlan({
     Map<String, dynamic>? corrections,
+    bool group = false,
   }) async {
     final proposal = aiProposal;
     if (proposal == null) return;
@@ -781,7 +945,25 @@ class AppState extends ChangeNotifier {
       return;
     }
     final confirmed = Map<String, dynamic>.from(proposal.confirmedOverrides);
-    if (corrections != null) confirmed.addAll(corrections);
+    if (corrections != null) {
+      for (final entry in corrections.entries) {
+        if (entry.value == null) {
+          confirmed.remove(entry.key);
+        } else {
+          confirmed[entry.key] = entry.value;
+        }
+      }
+    }
+    if (group) {
+      for (final key in [
+        'traveler_count',
+        'indicative_budget',
+        'day_start',
+        'day_end',
+      ]) {
+        confirmed.remove(key);
+      }
+    }
     final mustVisit = List<String>.from(confirmed['must_visit'] as List? ?? []);
     final avoid = List<String>.from(confirmed['avoid'] as List? ?? []);
     if (mustVisit.toSet().intersection(avoid.toSet()).isNotEmpty) {
@@ -791,9 +973,13 @@ class AppState extends ChangeNotifier {
     }
     _confirmedPlanningOverrides = confirmed;
     aiProposal = null;
-    aiMessage = 'Đã xác nhận đề xuất; planner deterministic đang xử lý.';
+    aiMessage = null;
     notifyListeners();
-    await requestPlan();
+    try {
+      await requestPlan(group: group);
+    } finally {
+      _confirmedPlanningOverrides = const {};
+    }
   }
 
   void skipAiProposal() {
@@ -833,6 +1019,7 @@ class AppState extends ChangeNotifier {
     final tripId = activeTrip?.id;
     if (!isDemoManagement && demoSource != DemoSource.live) return;
     if (!alternative.gatePassed ||
+        !alternative.selectable ||
         !planAlternatives.any((item) => item.id == alternative.id)) {
       return;
     }
@@ -841,8 +1028,6 @@ class AppState extends ChangeNotifier {
     errorMessage = null;
     notifyListeners();
     try {
-      activeAlternative = alternative;
-      acceptance = null;
       if (demoSource == DemoSource.live) {
         final key = _acceptanceKeys.putIfAbsent(
           alternative.id,
@@ -850,24 +1035,32 @@ class AppState extends ChangeNotifier {
         );
         final result = await planningRepository.accept(alternative.id, key);
         if (_disposed || revision != _planningRevision) return;
+        activeAlternative = alternative;
         acceptance = result;
+        planExplanation = null;
         try {
           if (tripId != null) await _loadTripDetail(tripId);
         } catch (error) {
-          errorMessage = 'Đã lưu lịch trình, nhưng chưa tải lại được. Hãy làm mới chuyến đi.';
+          errorMessage =
+              'Đã lưu lịch trình, nhưng chưa tải lại được. Hãy làm mới chuyến đi.';
         }
-        await loadItineraryHistory();
-        plannerMessage =
-            'Đã chốt và lưu acceptance ${acceptance!.id.substring(0, 8)}.';
+        if (isDemoManagement) await loadItineraryHistory();
+        final planDate = _matchingTripDate(
+          _savedPlanAnchorDate(_savedItineraryPlan),
+        );
+        if (planDate != null) selectedTripDate = planDate;
+        plannerMessage = 'Đã chốt và lưu lịch trình.';
       } else {
+        activeAlternative = alternative;
+        acceptance = null;
+        planExplanation = null;
         plannerMessage =
-            'Đã chọn cục bộ để demo; chưa tạo acceptance trên server.';
+            'Lịch mẫu chỉ xem trên thiết bị, chưa lưu vào tài khoản.';
       }
     } catch (error) {
       if (_disposed || revision != _planningRevision) return;
       errorMessage = _message(error);
-      plannerMessage =
-          'Chưa thể chốt trên server; lựa chọn chỉ hiển thị cục bộ.';
+      plannerMessage = 'Chưa thể lưu lịch trình lúc này. Vui lòng thử lại.';
     } finally {
       if (!_disposed && revision == _planningRevision) {
         isPlanning = false;
@@ -881,12 +1074,42 @@ class AppState extends ChangeNotifier {
     if (trip == null || planningRepository is! ItineraryLifecycleRepository) {
       return;
     }
+    await _loadItineraryVersions(trip.id);
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> _loadItineraryVersions(String tripId) async {
     final lifecycle = planningRepository as ItineraryLifecycleRepository;
     final revision = _planningRevision;
-    final versions = await lifecycle.history(trip.id);
+    final versions = await lifecycle.history(tripId);
     if (_disposed || revision != _planningRevision) return;
     itineraryVersions = versions;
-    notifyListeners();
+    final version = versions.where((item) => item.active).firstOrNull;
+    final reader = planningRepository;
+    if (version == null || reader is! ItineraryPlanReader) {
+      _savedItineraryPlan = null;
+      return;
+    }
+    if (_savedItineraryPlan?.versionId == version.id) return;
+    _savedItineraryPlan = null;
+    try {
+      final saved = await (reader as ItineraryPlanReader).readVersion(
+        version.id,
+      );
+      await _loadMapPlaces(
+        saved.plan.activities.map((item) => item['poi_id']).whereType<String>(),
+      );
+      if (!_disposed &&
+          revision == _planningRevision &&
+          activeTrip?.id == tripId &&
+          itineraryVersions.any(
+            (item) => item.active && item.id == saved.versionId,
+          )) {
+        _savedItineraryPlan = saved;
+      }
+    } catch (_) {
+      // Manual activities remain available when the saved snapshot cannot load.
+    }
   }
 
   Future<void> activateItineraryVersion(ItineraryVersionSummary version) async {
@@ -901,15 +1124,23 @@ class AppState extends ChangeNotifier {
     try {
       final key = _activationKeys.putIfAbsent(
         version.id,
-        () => 'activate-${activeTrip?.id ?? 'trip'}-${version.id}',
+        () => 'activate-${CorrelationId.create()}',
       );
       await lifecycle.activateVersion(version.id, key);
+      _activationKeys.remove(version.id);
       if (_disposed || revision != _planningRevision) return;
       final tripId = activeTrip?.id;
       if (tripId != null) await _loadTripDetail(tripId);
-      await loadItineraryHistory();
-      plannerMessage = 'Đã kích hoạt lại phiên bản ${version.ordinal}.';
+      if (isDemoManagement) await loadItineraryHistory();
+      if (savedPlanForSelectedDay == null) {
+        final planDate = _matchingTripDate(
+          _savedPlanAnchorDate(_savedItineraryPlan),
+        );
+        if (planDate != null) selectedTripDate = planDate;
+      }
+      plannerMessage = 'Đã dùng lại lịch ${version.ordinal}.';
     } catch (error) {
+      _activationKeys.remove(version.id);
       if (_disposed || revision != _planningRevision) return;
       errorMessage = _message(error);
     } finally {
@@ -920,33 +1151,92 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> requestReplan() async {
+  Future<bool> requestReplan({
+    String? sourceVersionId,
+    List<String> completedActivityIds = const [],
+    List<String> skippedActivityIds = const [],
+    String? currentPoiId,
+    String? remainingFrom,
+    Map<String, double>? currentLocation,
+    Map<String, dynamic> changedConstraints = const {},
+    bool includeCurrentStop = false,
+  }) async {
     final trip = activeTrip;
-    final source = itineraryVersions.where((item) => item.active).firstOrNull;
-    if (trip == null ||
+    final source =
+        sourceVersionId ??
+        itineraryVersions.where((item) => item.active).firstOrNull?.id;
+    if (_disposed ||
+        isPlanning ||
+        trip == null ||
         planningRepository is! ItineraryLifecycleRepository ||
         source == null) {
-      return;
+      return false;
     }
     final lifecycle = planningRepository as ItineraryLifecycleRepository;
     final revision = _planningRevision;
     isPlanning = true;
     errorMessage = null;
+    planExplanation = null;
     notifyListeners();
     try {
-      final key = _replanKeys.putIfAbsent(
-        '${source.id}:${trip.version}',
-        () => 'replan-${trip.id}-${source.id}-${trip.version}',
+      final departure = currentLocation == null
+          ? null
+          : {
+              'lat': currentLocation['lat']!,
+              'lon': currentLocation['lon']!,
+              'accuracy_m': ?currentLocation['accuracy_m'],
+            };
+      final completed = completedActivityIds.toSet().toList()..sort();
+      final skipped = skippedActivityIds.toSet().toList()..sort();
+      final arguments = jsonEncode([
+        trip.id,
+        trip.version,
+        source,
+        completed,
+        skipped,
+        currentPoiId,
+        remainingFrom,
+        departure,
+        changedConstraints,
+        includeCurrentStop,
+      ]);
+      final previous = _lastReplan;
+      final key = previous != null && previous.$1 == arguments
+          ? previous.$2
+          : 'replan-${CorrelationId.create()}';
+      _lastReplan = (arguments, key);
+      _retryPlanningWithMustVisits = (poiIds) => requestReplan(
+        sourceVersionId: source,
+        completedActivityIds: completed,
+        skippedActivityIds: skipped,
+        currentPoiId: currentPoiId,
+        remainingFrom: remainingFrom,
+        currentLocation: departure,
+        changedConstraints: _keepMustVisits(changedConstraints, poiIds),
+        includeCurrentStop: includeCurrentStop,
       );
-      final result = await lifecycle.replan(trip.id, source.id, key);
-      if (_disposed || revision != _planningRevision) return;
+      final result = await lifecycle.replan(
+        trip.id,
+        source,
+        key,
+        completedActivityIds: completed,
+        skippedActivityIds: skipped,
+        currentPoiId: currentPoiId,
+        remainingFrom: remainingFrom,
+        currentLocation: departure,
+        changedConstraints: changedConstraints,
+        includeCurrentStop: includeCurrentStop,
+      );
+      if (_disposed || revision != _planningRevision) return false;
       if (result.status == 'failed') {
+        _lastReplan = null;
         throw ApiException(
           result.failureCode ?? 'REPLAN_FAILED',
-          'Không thể lập lại phần còn lại với các ràng buộc hiện tại.',
+          'Không thể sắp xếp lại phần lịch còn lại với giờ và yêu cầu hiện tại.',
         );
       }
       if (result.items.isEmpty) {
+        _lastReplan = null;
         throw const ApiException(
           'NO_FEASIBLE_REPLAN',
           'Không còn phương án khả thi cho phần chuyến đi còn lại.',
@@ -955,14 +1245,18 @@ class AppState extends ChangeNotifier {
       planAlternatives = result.items;
       activeAlternative = result.items.first;
       acceptance = null;
+      aiMessage = null;
       currentPlanningRequestId = result.requestId;
       demoSource = DemoSource.live;
       plannerMessage =
           'Đã tạo ${result.items.length} phương án cho phần còn lại.';
+      return true;
     } catch (error) {
-      if (_disposed || revision != _planningRevision) return;
+      _lastReplan = null;
+      if (_disposed || revision != _planningRevision) return false;
       errorMessage = _message(error);
       plannerMessage = 'Chưa thể lập lại phần chuyến đi còn lại.';
+      return false;
     } finally {
       if (!_disposed && revision == _planningRevision) {
         isPlanning = false;
@@ -978,13 +1272,12 @@ class AppState extends ChangeNotifier {
     acceptance = null;
     currentPlanningRequestId = null;
     itineraryVersions = [];
-    planningReadiness = null;
     aiReadiness = null;
     aiProposal = null;
     planExplanation = null;
     aiMessage = null;
     _confirmedPlanningOverrides = const {};
-    plannerMessage = 'Đã quay về dữ liệu demo trên thiết bị.';
+    plannerMessage = 'Đã đặt lại lịch mẫu trên thiết bị.';
     notifyListeners();
   }
 

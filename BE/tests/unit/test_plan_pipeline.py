@@ -106,12 +106,27 @@ def test_traveller_can_insist_on_a_profile_dropped_must_visit():
     prepared = pipeline.prepare(raw, POIS, CELLS, fetch_weather=False)
     assert prepared['trip']['must_visit'] == ['beach1']
     assert 'beach1' in prepared['allowed_by_id']
+    assert prepared['must_visit_conflicts'][0]['can_override'] is True
+    assert pipeline.profile_filter.plan_drop_reason(
+        'beach1', prepared['allowed_by_id'], prepared['trip']
+    ) is None
     assert any('theo yeu cau du ho so canh bao' in w for w in prepared['retired_warnings'])
     # Once handed to the solver, leaving it out is a failed plan again (request-first).
     missing = pipeline.solve_prepared(prepared, builder=lambda **kw: _waived_plan(['rest1'], **kw))
     assert missing['passed'] is False
     kept = pipeline.solve_prepared(prepared, builder=lambda **kw: _waived_plan(['beach1'], **kw))
     assert kept['passed'] is True
+
+
+def test_must_visit_override_still_respects_accessibility():
+    pois = [{**p, 'intensity': 5} if p['poi_id'] == 'beach1' else p for p in POIS]
+    trip = _trip(must_visit=['beach1'], must_visit_override=['beach1'], profile={
+        'must_avoid': ['beach'], 'accessibility': ['wheelchair'],
+    })
+    prepared = pipeline.prepare(trip, pois, CELLS, fetch_weather=False)
+    assert prepared['must_visit_conflicts'][0]['can_override'] is False
+    assert 'beach1' not in prepared['trip']['must_visit']
+    assert 'beach1' not in prepared['allowed_by_id']
 
 
 def test_mandatory_alias_is_judged_as_its_canonical_place():

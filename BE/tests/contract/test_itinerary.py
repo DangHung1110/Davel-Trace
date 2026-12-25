@@ -120,13 +120,26 @@ class TestItineraryContract(unittest.TestCase):
                          {"beach", "noodle"})
 
         profiles = ["savings", "balanced", "experience"]
-        r = client.post("/v1/itinerary", json={"trip": TRIP, "profiles": profiles})
-        if r.status_code == 501:
-            body = r.json()
+        # With explicit activities on a 2-POI pool, request-first drops duplicate copies
+        # instead of repeating the exact same 2 stops across all three profiles.
+        r_req = client.post("/v1/itinerary", json={"trip": TRIP, "profiles": profiles})
+        if r_req.status_code == 501:
+            body = r_req.json()
             self.assertEqual(set(body), {"error", "message"})
             self.assertEqual(body["error"], "PLANNER_UNAVAILABLE")
             return
+        self.assertEqual(r_req.status_code, 200, r_req.text)
+        req_body = r_req.json()
+        self.assertGreaterEqual(len(req_body["plans"]), 1)
+        self.assertTrue(
+            set(plan["profile"] for plan in req_body["plans"]).issubset(profiles)
+        )
 
+        # Without explicit activities/must_visit, all three requested profiles return.
+        r = client.post(
+            "/v1/itinerary",
+            json={"trip": {**TRIP, "activities": []}, "profiles": profiles},
+        )
         self.assertEqual(r.status_code, 200, r.text)
         body = r.json()
         self.assertIsNone(body["selected"])
