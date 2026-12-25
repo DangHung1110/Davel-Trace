@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
+from contextlib import nullcontext
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 import json
@@ -519,9 +520,8 @@ class PlanningLifecycleService:
         executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="planner")
         def run_planner():
             from BE.app.services import hint_phase1
-            # PaS v5 was validated on the plain API budget only; the app's fast
-            # plan budget and remaining-trip replans keep it off until measured.
-            with hint_phase1.disabled():
+            # Remaining-trip replans keep PaS off until measured on this path.
+            with hint_phase1.disabled() if kind != "plan" else nullcontext():
                 return legacy_itinerary(
                     # Internal: it keeps `paid_access`, which the public TripRequest ignores.
                     ItineraryIn(trip=InternalTripRequest(**trip_input)),

@@ -201,8 +201,9 @@ def plan_itinerary(body: ItineraryIn, diverse: bool = False, *, interactive: boo
     search_time = APP_PLAN_DETERMINISTIC_TIME if interactive else PLAN_DETERMINISTIC_TIME
     wall_limit_s = APP_PLAN_WALL_LIMIT_S if interactive else PLAN_WALL_LIMIT_S
     # ContextVars do not automatically cross profile thread boundaries.
-    # PaS was validated at the plain API budget, not the app's fast budget.
-    pas_allowed = not interactive and not hint_phase1.is_disabled()
+    # In the app's fast budget PaS only adds its region; the budget is not cut.
+    pas_allowed = (not hint_phase1.is_disabled()
+                   and (not interactive or hint_phase1.app_enabled()))
 
     def build_one(profile_name: str, pool_size: int = 1,
                   deterministic_time: float = search_time, **extra) -> dict:

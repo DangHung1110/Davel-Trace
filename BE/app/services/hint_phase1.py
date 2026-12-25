@@ -13,6 +13,8 @@ Env vars:
   (default ``38``, from the training distribution).
 - ``DAVEL_PAS_MEAL_KEEP``: keep this many highest-scored eligible restaurants
   outside S0 (default ``3``; ``0`` restores the previous region).
+- ``DAVEL_PAS_APP``: PaS for new plans made in the app (fast budget). Unset means
+  on; ``off``/``0``/``false``/empty turns it off there only. Replans never use PaS.
 """
 from __future__ import annotations
 
@@ -55,6 +57,12 @@ def active_mode() -> str:
 
 def enabled() -> bool:
     return bool(active_mode())
+
+
+def app_enabled() -> bool:
+    """PaS for the app's fast plan path. Unset means on; the plain API ignores it."""
+    raw = os.environ.get("DAVEL_PAS_APP")
+    return raw is None or raw.strip().lower() not in _OFF
 
 
 def is_disabled() -> bool:
@@ -293,7 +301,8 @@ def apply(model, visit, ids, must, pois) -> dict | None:
     # Model order is ascending (score, pool position). Its tail contains the
     # highest-scored restaurants; stable ties preserve the model's own order.
     meal_kept = restaurants[-meal_keep:] if meal_keep else []
-    kept = set(meal_kept)
+    # The model never saw group picks: keep them outside S0 so it cannot drop them.
+    kept = set(meal_kept) | set(scope["trip"].get("soft_poi_weights") or {})
     zeros = set([pid for pid in eligible if pid not in kept][:m])
     selected = add_region(model, visit, ids, protected, zeros, delta)
     event = dict(request_id=scope["request_id"], day=scope["day"], mode=mode,

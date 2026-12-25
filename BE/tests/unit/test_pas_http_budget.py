@@ -106,15 +106,22 @@ def test_rolling_replan_blocks_ambient_pas_and_keeps_two(monkeypatch):
     assert not P.events()
 
 
-# The app plans at its fast budget and replans the rest of a trip; PaS was only
-# validated at the plain API budget, so both lifecycle kinds keep it off.
-@pytest.mark.parametrize("kind,disabled",[("plan",True),("replan",True)])
+# New app plans may use PaS; a replan of the rest of a trip never does.
+@pytest.mark.parametrize("kind,disabled",[("plan",False),("replan",True)])
 def test_lifecycle_replan_scope_enters_planner_thread(monkeypatch,kind,disabled):
     from BE.app.modules.planning_lifecycle import service as s
     monkeypatch.setattr(s,"legacy_itinerary",lambda *a,**k: {"disabled":P.is_disabled()})
     monkeypatch.setattr(s,"with_product_evidence",lambda result,*a:result)
     obj=s.PlanningLifecycleService(settings=SimpleNamespace(snapshot_name="test"))
     assert obj._run_legacy_planner(_trip(),3,kind)["disabled"] is disabled
+
+
+def test_app_fast_budget_is_never_cut(monkeypatch):
+    from BE.app.routers import itinerary as router
+    monkeypatch.setenv("DAVEL_PAS_MODE","model")
+    with P.api_search(router.PLAN_DETERMINISTIC_TIME):
+        for det in (router.APP_PLAN_DETERMINISTIC_TIME,router.APP_DISTINCT_DETERMINISTIC_TIME):
+            assert P.api_budget({"applied":True},det,None)==det
 
 
 def test_itinerary_carries_replan_suppression_to_profile_threads(monkeypatch):

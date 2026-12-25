@@ -208,7 +208,7 @@ class TestRouterParallelRefill(unittest.TestCase):
             self.assertEqual(call["deterministic_time"], expected)
             self.assertFalse(call["diagnose"])
 
-    def test_pas_is_off_for_interactive_and_on_for_plain_api(self):
+    def test_pas_is_on_for_app_and_api_and_app_switch_is_separate(self):
         from BE.app.services import hint_phase1
         seen = {}
 
@@ -216,13 +216,16 @@ class TestRouterParallelRefill(unittest.TestCase):
             seen.setdefault(kwargs.get("_mode"), []).append(hint_phase1.is_disabled())
             return self._builder(**{k: v for k, v in kwargs.items() if k != "_mode"})
 
-        for mode, interactive in (("app", True), ("api", False)):
-            with mock.patch.dict(os.environ, {"DAVEL_PAS_MODE": "model"}), \
+        for mode, interactive, switch in (("app", True, "1"), ("app_off", True, "off"),
+                                          ("api", False, "off")):
+            with mock.patch.dict(os.environ, {"DAVEL_PAS_MODE": "model",
+                                              "DAVEL_PAS_APP": switch}), \
                     mock.patch.object(itinerary_mod, "build_plan",
                                       lambda mode=mode, **kw: builder(_mode=mode, **kw)):
                 itinerary_mod.plan_itinerary(
                     itinerary_mod.ItineraryIn(trip=self.TRIP), interactive=interactive)
-        self.assertTrue(seen["app"] and all(seen["app"]))
+        self.assertTrue(seen["app"] and not any(seen["app"]))
+        self.assertTrue(seen["app_off"] and all(seen["app_off"]))
         self.assertTrue(seen["api"] and not any(seen["api"]))
 
 
