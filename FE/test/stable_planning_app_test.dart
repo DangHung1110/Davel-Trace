@@ -181,6 +181,18 @@ class _PromptPlanningRepository extends _LifecyclePlanningRepository
       throw UnimplementedError();
 }
 
+class _OffTopicPlanningRepository extends _PromptPlanningRepository {
+  @override
+  Future<AiInterpretationProposal> interpret(
+    String tripId,
+    String text,
+  ) async => AiInterpretationProposal.fromJson({
+    'proposal_id': 'off-topic',
+    'status': 'off_topic',
+    'message': 'Mình chỉ hỗ trợ lên lịch và chỉnh chuyến du lịch Đà Nẵng.',
+  });
+}
+
 class _SavedMapManagement extends _HotelManagement
     implements DraftRouteRepository {
   List<String>? routedIds;
@@ -284,6 +296,45 @@ void main() {
       });
     },
   );
+
+  testWidgets('an off-topic prompt shows the notice and no review', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final planning = _OffTopicPlanningRepository();
+    final state = AppState(_HotelManagement(), planningRepository: planning);
+    addTearDown(state.dispose);
+    await state.initialize();
+    await tester.pumpWidget(
+      MaterialApp(home: PlanningScreen(state: state, startWithPrompt: true)),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('planning-ai-prompt')),
+      'Giải bài tập toán giúp tôi',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('submit-planning-ai-prompt')));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Mình chỉ hỗ trợ lên lịch và chỉnh chuyến du lịch Đà Nẵng.'),
+      findsOneWidget,
+    );
+    expect(find.byType(PlanningRequestReview), findsNothing);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const Key('request-ai-interpretation')),
+          )
+          .onPressed,
+      isNotNull,
+    );
+    expect(planning.planningKeys, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'the focused prompt closes safely and opens review after a retry',
