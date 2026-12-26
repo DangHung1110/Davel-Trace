@@ -1,14 +1,17 @@
 """Authenticated HTTP endpoints for private trip groups."""
 
+import asyncio
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Query, Response
+from fastapi import APIRouter, Depends, Header, Query, Response, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, ConfigDict, Field
 
-from BE.app.modules.identity.dependencies import current_principal
+from BE.app.modules.identity.dependencies import current_principal, principal_from_token
 from BE.app.modules.identity.domain import Principal
+from BE.app.modules.identity.service import IdentityError
 
+from .chat_hub import chat_hub
 from .service import TripGroupService
 
 router = APIRouter(prefix="/v1/trip-groups", tags=["trip-groups"])
@@ -195,14 +198,69 @@ def list_messages(
 
 @router.post("/{trip_id}/chat", status_code=201)
 def send_message(trip_id: UUID, body: MessageBody, current: Actor):
-    return TripGroupService().post_message(
+    message = TripGroupService().post_message(
         current.account_id, trip_id, body.text, body.poi_id, body.reply_to_id
     )
+    chat_hub.publish(trip_id, {"type": "message", "item": message})
+    return message
 
 
 @router.put("/{trip_id}/chat/pinned-meeting")
 def pin_meeting(trip_id: UUID, body: PinBody, current: Actor):
-    return TripGroupService().pin_meeting(current.account_id, trip_id, body.message_id)
+    result = TripGroupService().pin_meeting(current.account_id, trip_id, body.message_id)
+    chat_hub.publish(
+        trip_id,
+        {"type": "pinned_meeting", "pinned_meeting": result.get("pinned_meeting")},
+    )
+    return result
+
+
+@router.websocket("/{trip_id}/chat/ws")
+async def chat_stream(websocket: WebSocket, trip_id: UUID):
+    """Real-time group chat stream.
+
+    Authenticates via `Authorization: Bearer <token>` header (native clients) or
+    an initial JSON frame `{"type": "auth", "token": "<token>"}` (web/mobile)
+    so bearer tokens are never placed in URL query strings.
+    """
+    await websocket.accept()
+    token = ""
+    auth_header = websocket.headers.get("authorization") or ""
+    if auth_header.lower().startswith("bearer "):
+        token = auth_header.split(" ", 1)[1].strip()
+    if not token:
+        try:
+            first = await asyncio.wait_for(websocket.receive_json(), timeout=5.0)
+        except (asyncio.TimeoutError, WebSocketDisconnect, ValueError, RuntimeError):
+            await websocket.close(code=4401)
+            return
+        if not isinstance(first, dict) or first.get("type") != "auth":
+            await websocket.close(code=4401)
+            return
+        token = str(first.get("token") or "").strip()
+    try:
+        actor = await asyncio.to_thread(principal_from_token, token)
+    except IdentityError:
+        await websocket.close(code=4401)
+        return
+    try:
+        await asyncio.to_thread(TripGroupService().authorize_chat, actor.account_id, trip_id)
+    except IdentityError:
+        await websocket.close(code=4403)
+        return
+
+    loop = asyncio.get_running_loop()
+    chat_hub.subscribe(trip_id, websocket, loop)
+    try:
+        await websocket.send_json({"type": "connected", "trip_id": str(trip_id)})
+        while True:
+            incoming = await websocket.receive_json()
+            if isinstance(incoming, dict) and incoming.get("type") == "ping":
+                await websocket.send_json({"type": "pong"})
+    except (WebSocketDisconnect, ValueError, RuntimeError):
+        pass
+    finally:
+        chat_hub.unsubscribe(trip_id, websocket, loop)
 
 
 @router.post("/{trip_id}/fund/contributions", status_code=201)

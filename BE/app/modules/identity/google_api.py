@@ -2,7 +2,7 @@
 
 import json
 import secrets
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 from fastapi import APIRouter, Header, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -10,7 +10,12 @@ from pydantic import BaseModel, Field
 
 from BE.app.core.config import get_settings
 from BE.app.core.request_context import get_correlation_id
-from BE.app.modules.identity.google_oauth import GoogleFlow, cookie_name, exchange_google_code
+from BE.app.modules.identity.google_oauth import (
+    GoogleFlow,
+    cookie_name,
+    exchange_google_code,
+    is_mobile_callback,
+)
 from BE.app.modules.identity.service import IdentityError
 
 router = APIRouter(tags=["identity"])
@@ -41,6 +46,21 @@ def popup_result(origin: str | None, payload: dict, status: int = 200) -> HTMLRe
     return response
 
 
+def mobile_result(callback_uri: str, payload: dict) -> RedirectResponse:
+    """Redirect native Custom Tab back to the allowlisted app scheme with a one-time handoff only."""
+    query = urlencode({k: str(v) for k, v in payload.items() if v is not None})
+    target = f"{callback_uri}?{query}" if query else callback_uri
+    return RedirectResponse(
+        target,
+        status_code=302,
+        headers={
+            "Cache-Control": "no-store",
+            "Pragma": "no-cache",
+            "Referrer-Policy": "no-referrer",
+        },
+    )
+
+
 @router.get("/v1/auth/google/start")
 def start(request: Request, origin: str, terms_accepted: bool = False):
     settings = get_settings()
@@ -68,9 +88,15 @@ def callback(request: Request, state: str = "", code: str = "", error: str = "")
             raise IdentityError("GOOGLE_LOGIN_INVALID", "Google không trả về mã đăng nhập hợp lệ.", 400)
         claims = exchange_google_code(settings, code, browser)
         handoff = flow.finish(attempt_id, claims, nonce_hash, get_correlation_id())
-        response = popup_result(origin, {"handoff": handoff})
+        if is_mobile_callback(origin, settings):
+            response = mobile_result(origin, {"handoff": handoff})
+        else:
+            response = popup_result(origin, {"handoff": handoff})
     except IdentityError as exc:
-        response = popup_result(origin, {"error": exc.code, "message": exc.message}, exc.status)
+        if origin and is_mobile_callback(origin, settings):
+            response = mobile_result(origin, {"error": exc.code, "message": exc.message})
+        else:
+            response = popup_result(origin, {"error": exc.code, "message": exc.message}, exc.status)
     response.delete_cookie(cookie_name(state), path=CALLBACK_PATH)
     return response
 

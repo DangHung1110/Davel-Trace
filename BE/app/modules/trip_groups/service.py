@@ -912,6 +912,10 @@ class TripGroupService:
                 "has_more": len(rows) > limit,
             }
 
+    def authorize_chat(self, account_id: UUID, trip_id: UUID) -> None:
+        with session_scope(self.database_url) as session:
+            require_trip_group(session, account_id, trip_id)
+
     def post_message(
         self, account_id: UUID, trip_id: UUID, text: str, poi_id: str | None,
         reply_to_id: UUID | None = None,

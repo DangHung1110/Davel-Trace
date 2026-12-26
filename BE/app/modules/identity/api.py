@@ -83,6 +83,7 @@ def capabilities():
     development = settings.app_mode in {AppMode.demo, AppMode.test} and settings.identity_dev_outbox_enabled
     return {"google_sign_in": settings.google_configured,
             "google_authorization_origin": f"{urlsplit(settings.google_redirect_uri).scheme}://{urlsplit(settings.google_redirect_uri).netloc}",
+            "google_mobile_redirect_uri": settings.mobile_google_redirect_uri,
             "development_inbox": development,
             "email_delivery": "development" if development else "smtp" if settings.smtp_configured else "unavailable"}
 
