@@ -1,11 +1,12 @@
 # Production container for Davel-Trace Backend (FastAPI + OR-Tools CP-SAT + LightGBM + PMTiles).
-# Compatible with Azure Container Apps, AWS EC2/ECS, and Hugging Face Spaces (set PORT=7860).
+# Compatible with Render, Azure Container Apps, AWS EC2/ECS, and Hugging Face Spaces (set PORT=7860).
 # Build from repository root:
 #   docker build -f BE/Dockerfile -t davel-trace-be .
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app \
     PIP_NO_CACHE_DIR=1 \
     PORT=8000 \
     APP_MODE=production \
@@ -23,14 +24,14 @@ COPY BE/requirements.txt /app/BE/requirements.txt
 RUN pip install --upgrade pip \
     && pip install -r /app/BE/requirements.txt
 
-# Copy backend source, migrations, ML weights, Đà Nẵng snapshot, PMTiles archive, and 3D map embed.
-COPY BE/__init__.py /app/BE/__init__.py
+# Copy backend source, migrations, runtime eval/ML models, Đà Nẵng snapshot, PMTiles archive, and 3D map embed.
+COPY BE/common.py /app/BE/common.py
 COPY BE/alembic.ini /app/BE/alembic.ini
-COPY BE/alembic /app/BE/alembic
+COPY BE/migrations /app/BE/migrations
 COPY BE/app /app/BE/app
-COPY BE/common /app/BE/common
+COPY BE/eval /app/BE/eval
+COPY BE/ml /app/BE/ml
 COPY BE/data /app/BE/data
-COPY BE/models /app/BE/models
 COPY BE/deploy/entrypoint.sh /app/BE/deploy/entrypoint.sh
 COPY data/danang.pmtiles /app/data/danang.pmtiles
 COPY FE/web/map_embed.html /app/FE/web/map_embed.html

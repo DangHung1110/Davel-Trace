@@ -1,6 +1,16 @@
 #!/bin/sh
 set -eu
 
+# Normalize managed PostgreSQL URLs (Render, Neon, Supabase, Azure) to SQLAlchemy's psycopg3 dialect.
+case "${DATABASE_URL:-}" in
+  postgres://*)
+    export DATABASE_URL="postgresql+psycopg://${DATABASE_URL#postgres://}"
+    ;;
+  postgresql://*)
+    export DATABASE_URL="postgresql+psycopg://${DATABASE_URL#postgresql://}"
+    ;;
+esac
+
 # Run Alembic schema migrations automatically before serving when DATABASE_URL is configured.
 if [ "${RUN_MIGRATIONS:-true}" = "true" ] && [ -n "${DATABASE_URL:-}" ]; then
   echo "[davel-be] Running Alembic migrations to head..."

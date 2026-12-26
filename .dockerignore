@@ -29,7 +29,6 @@ coverage/
 *.backup
 backups/
 BE/tests/
-BE/eval/
 BE/scripts/
 FE/android/
 FE/ios/

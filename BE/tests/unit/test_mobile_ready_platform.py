@@ -148,10 +148,20 @@ def test_group_chat_websocket_auth_isolation_and_live_broadcast(monkeypatch) -> 
 def test_production_dockerfile_and_entrypoint_include_runtime_artifacts() -> None:
     dockerfile = (REPO_ROOT / "BE" / "Dockerfile").read_text(encoding="utf-8")
     entrypoint = (REPO_ROOT / "BE" / "deploy" / "entrypoint.sh").read_text(encoding="utf-8")
+    dockerignore = (REPO_ROOT / ".dockerignore").read_text(encoding="utf-8")
+    render_yaml = (REPO_ROOT / "render.yaml").read_text(encoding="utf-8")
     assert "libgomp1" in dockerfile
     assert "data/danang.pmtiles" in dockerfile
     assert "FE/web/map_embed.html" in dockerfile
     assert "USER davel" in dockerfile
     assert "PLANNER_PROCESS_WORKERS=2" in dockerfile
     assert "alembic -c BE/alembic.ini upgrade head" in entrypoint
+    assert "postgresql+psycopg://" in entrypoint
     assert "uvicorn BE.app.main:app" in entrypoint
+    assert "BE/eval/" not in dockerignore
+    assert 'value: "0"' in render_yaml
+
+    for line in dockerfile.splitlines():
+        if line.startswith("COPY "):
+            src = line.split()[1]
+            assert (REPO_ROOT / src).exists(), f"Dockerfile COPY source missing: {src}"
