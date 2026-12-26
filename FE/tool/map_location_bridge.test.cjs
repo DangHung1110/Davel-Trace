@@ -176,3 +176,65 @@ test('3D buildings use valid vector source at minzoom 12 and route draws beneath
   assert.ok(f.map.cameras.at(-1).zoom >= 16);
   assert.deepEqual(f.errors, []);
 });
+
+test('native mobile WebView bridge emits via DavelMapNative and receives via __davelMapReceive', () => {
+  const nativeMessages = [];
+  const maps = [], markers = [];
+  class Map {
+    constructor() { this.handlers = {}; this.cameras = []; this.zoom = 15.5; maps.push(this); }
+    on(event, handler) { (this.handlers[event] ??= []).push(handler); }
+    emit(event, payload = {}) { for (const handler of this.handlers[event] ?? []) handler(payload); }
+    getLayer() { return false; }
+    getSource() { return null; }
+    addSource() {}
+    addLayer() {}
+    setPaintProperty() {}
+    setLayoutProperty() {}
+    setLight() {}
+    getZoom() { return this.zoom; }
+    fitBounds() {}
+    easeTo(camera) { this.cameras.push(camera); }
+  }
+  class Marker {
+    constructor() { markers.push(this); }
+    setLngLat(point) { this.point = [...point]; return this; }
+    addTo() { return this; }
+    remove() {}
+  }
+  const window = {
+    location: { origin: 'https://api.example.com', search: '' },
+    parent: null,
+    DavelMapNative: { postMessage: payload => nativeMessages.push(JSON.parse(payload)) },
+    addEventListener() {},
+  };
+  window.parent = window;
+  const context = vm.createContext({
+    window,
+    document: {
+      baseURI: 'https://api.example.com/v1/maps/embed',
+      documentElement: { classList: { toggle() {} } },
+      body: { style: {} },
+      getElementById: () => ({ style: {}, hidden: false }),
+      createElement: () => ({ style: {}, append() {} }),
+    },
+    maplibregl: { Map, Marker, LngLatBounds: class { extend() { return this; } }, addProtocol() {} },
+    pmtiles: { Protocol: class { tile() {} } },
+    URL, URLSearchParams, performance: { now: () => 0 }, cancelAnimationFrame() {},
+    requestAnimationFrame: () => 1,
+    console: { error() {} },
+  });
+  vm.runInContext(script, context);
+  maps[0].emit('load');
+  assert.equal(nativeMessages.at(-1).type, 'mapReady');
+
+  window.__davelMapReceive(JSON.stringify({
+    type: 'setUserLocation',
+    latitude: 16.061,
+    longitude: 108.227,
+    follow: true,
+    recenter: true,
+  }));
+  assert.deepEqual(markers[0].point, [108.227, 16.061]);
+  maps[0].emit('dragstart', { originalEvent: {} });
+  assert.equal(nativeMessages.at(-1).type, 'mapUserPan');
+});

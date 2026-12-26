@@ -149,11 +149,13 @@ class GroupPolling extends StatefulWidget {
     super.key,
     required this.onRefresh,
     this.hasFailure,
+    this.interval = const Duration(seconds: 5),
     required this.child,
   });
 
   final Future<void> Function() onRefresh;
   final bool Function()? hasFailure;
+  final Duration interval;
   final Widget child;
 
   @override
@@ -174,13 +176,26 @@ class _GroupPollingState extends State<GroupPolling>
     _start();
   }
 
+  @override
+  void didUpdateWidget(covariant GroupPolling oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.interval != widget.interval) {
+      _timer?.cancel();
+      _timer = null;
+      _start();
+    }
+  }
+
   void _start() {
     if (_timer != null || !_foreground || !mounted) return;
-    _timer = Timer(Duration(seconds: 5 * (1 << _failures)), () async {
-      _timer = null;
-      await _refresh();
-      _start();
-    });
+    _timer = Timer(
+      Duration(seconds: widget.interval.inSeconds * (1 << _failures)),
+      () async {
+        _timer = null;
+        await _refresh();
+        _start();
+      },
+    );
   }
 
   Future<void> _refresh() async {
@@ -263,11 +278,7 @@ class GroupProblem extends StatelessWidget {
                 children: [
                   Text(
                     message,
-                    style: TextStyle(
-                      color: t.ink,
-                      fontSize: 13.5,
-                      height: 1.4,
-                    ),
+                    style: TextStyle(color: t.ink, fontSize: 13.5, height: 1.4),
                   ),
                   TextButton(
                     onPressed: onRetry,
@@ -378,9 +389,7 @@ class GroupPlacePicker extends StatefulWidget {
 
 class _GroupPlacePickerState extends State<GroupPlacePicker> {
   final _query = TextEditingController();
-  late Future<List<PoiItem>>? _result = widget.showAll
-      ? _fetch('')
-      : null;
+  late Future<List<PoiItem>>? _result = widget.showAll ? _fetch('') : null;
 
   Future<List<PoiItem>> _fetch(String query) async {
     final items = await widget.repository.places(query);

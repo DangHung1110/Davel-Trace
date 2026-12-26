@@ -511,7 +511,12 @@
       }
 
       function notifyParent(type, values = {}) {
-        window.parent.postMessage(JSON.stringify({ type, ...values }), window.location.origin);
+        const payload = JSON.stringify({ type, ...values });
+        if (window.DavelMapNative && typeof window.DavelMapNative.postMessage === "function") {
+          window.DavelMapNative.postMessage(payload);
+        } else {
+          window.parent.postMessage(payload, window.location.origin);
+        }
       }
 
       function showError(message) {
@@ -879,7 +884,7 @@
         followUserLocation = false;
         followRouteCamera = false;
         if (pendingUserLocation) pendingUserLocation.follow = false;
-        window.parent.postMessage(JSON.stringify({ type: "mapUserPan" }), window.location.origin);
+        notifyParent("mapUserPan");
       }
 
       async function renderTrip(stops, route = null, autoPlay = false) {
@@ -921,15 +926,16 @@
             ? "Đường nối minh họa"
             : "Chưa có tuyến";
         statusElement.hidden =
-          window.parent !== window || stops.length < 2 || quality === "road_route";
+          window.parent !== window ||
+          Boolean(window.DavelMapNative) ||
+          stops.length < 2 ||
+          quality === "road_route";
         if (autoPlay) setTimeout(playRoute, 1300);
       }
 
-      window.addEventListener("message", (event) => {
-        if (event.origin !== window.location.origin || event.source !== window.parent) return;
+      function handleBridgeMessage(raw) {
         try {
-          const message =
-            typeof event.data === "string" ? JSON.parse(event.data) : event.data;
+          const message = typeof raw === "string" ? JSON.parse(raw) : raw;
           if (message?.type === "setRoute") {
             renderTrip(message.stops || [], message.route || null, Boolean(message.autoPlay));
           } else if (message?.type === "playRoute") {
@@ -957,6 +963,13 @@
         } catch (_) {
           // Ignore malformed non-app bridge messages silently.
         }
+      }
+
+      window.__davelMapReceive = handleBridgeMessage;
+
+      window.addEventListener("message", (event) => {
+        if (event.origin !== window.location.origin || event.source !== window.parent) return;
+        handleBridgeMessage(event.data);
       });
 
       async function startMap() {

@@ -10,6 +10,7 @@ import '../../../shared/widgets/surface_card.dart';
 import '../../../theme/app_theme.dart';
 import '../../management/domain/models.dart';
 import '../../map/map.dart';
+import '../data/group_chat_socket.dart';
 import '../data/group_repository.dart';
 import 'group_shared.dart';
 
@@ -39,11 +40,49 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   String? _failure;
   PoiItem? _place;
   Json? _replyingTo;
+  GroupChatSocket? _socket;
 
   @override
   void initState() {
     super.initState();
     unawaited(_refresh());
+    _connectRealtime();
+  }
+
+  void _connectRealtime() {
+    if (group.detail?['sample'] == true) return;
+    final token = group.repository.accessToken;
+    if (token == null || token.isEmpty) return;
+    final socket = GroupChatSocket(
+      tripId: group.tripId,
+      tokenProvider: () => group.repository.accessToken,
+      baseUrl: group.repository.baseUrl,
+      onEvent: _onRealtimeEvent,
+    );
+    _socket = socket;
+    socket.start();
+  }
+
+  void _onRealtimeEvent(Map<String, dynamic> event) {
+    if (!mounted) return;
+    final type = event['type']?.toString();
+    if (type == 'message') {
+      final row = jsonObject(event['item']);
+      final id = textField(row, 'id');
+      if (id.isNotEmpty) {
+        setState(() {
+          _messages[id] = row;
+          _failure = null;
+        });
+      }
+    } else if (type == 'pinned_meeting') {
+      if (group.detail != null) {
+        group.update({
+          ...?group.detail,
+          'pinned_meeting': event['pinned_meeting'],
+        });
+      }
+    }
   }
 
   Future<void> _refresh({String? before}) async {
@@ -236,6 +275,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
 
   @override
   void dispose() {
+    _socket?.dispose();
     _draft.dispose();
     _draftFocus.dispose();
     _scroll.dispose();
@@ -243,14 +283,33 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => GroupPolling(
-    onRefresh: _refresh,
-    hasFailure: () => _failure != null || group.failure != null,
-    child: ListenableBuilder(
-      listenable: group,
-      builder: (context, _) => _content(),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final socket = _socket;
+    if (socket == null) {
+      return GroupPolling(
+        onRefresh: _refresh,
+        hasFailure: () => _failure != null || group.failure != null,
+        child: ListenableBuilder(
+          listenable: group,
+          builder: (context, _) => _content(),
+        ),
+      );
+    }
+    return ValueListenableBuilder<bool>(
+      valueListenable: socket.connected,
+      builder: (context, live, _) => GroupPolling(
+        onRefresh: _refresh,
+        interval: live
+            ? const Duration(seconds: 30)
+            : const Duration(seconds: 5),
+        hasFailure: () => _failure != null || group.failure != null,
+        child: ListenableBuilder(
+          listenable: group,
+          builder: (context, _) => _content(),
+        ),
+      ),
+    );
+  }
 
   Widget _content() {
     final rows = group.detail == null

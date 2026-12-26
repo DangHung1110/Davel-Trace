@@ -227,18 +227,25 @@ void main() {
     await tester.enterText(fields.at(1), 'DavelTrace123');
     await tester.enterText(fields.at(2), 'DavelTrace124');
     final terms = find.byType(CheckboxListTile);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -240));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(terms);
+    await tester.pumpAndSettle();
     await tester.tap(terms);
     await tester.pumpAndSettle();
     final submit = find.widgetWithText(FilledButton, 'Tạo tài khoản');
     await tester.ensureVisible(submit);
+    await tester.pumpAndSettle();
     await tester.tap(submit);
     await tester.pumpAndSettle();
     expect(find.text('Hai mật khẩu chưa khớp.'), findsOneWidget);
     expect(repository.registeredEmail, isNull);
 
+    await tester.ensureVisible(fields.at(2));
+    await tester.pumpAndSettle();
     await tester.enterText(fields.at(2), 'DavelTrace123');
     await tester.ensureVisible(submit);
+    await tester.pumpAndSettle();
     await tester.tap(submit);
     await tester.pumpAndSettle();
     expect(find.text('Xác nhận email'), findsOneWidget);

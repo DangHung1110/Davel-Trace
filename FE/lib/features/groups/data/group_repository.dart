@@ -15,6 +15,9 @@ class GroupRepository {
 
   final ApiClient api;
 
+  String? get accessToken => api.accessToken;
+  String get baseUrl => api.baseUrl;
+
   static const _base = '/v1/trip-groups';
 
   Future<List<Json>> list() async =>

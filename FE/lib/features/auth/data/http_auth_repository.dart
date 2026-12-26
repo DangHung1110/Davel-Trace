@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import '../../../core/networking/api_client.dart';
 import '../domain/models.dart';
 import 'auth_repository.dart';
@@ -5,6 +7,15 @@ import 'auth_repository.dart';
 class HttpAuthRepository implements AuthRepository {
   HttpAuthRepository({ApiClient? client}) : _client = client ?? ApiClient();
   final ApiClient _client;
+
+  static (String label, String kind) _clientIdentity() {
+    if (kIsWeb) return ('Davel Trace Web', 'web');
+    return switch (defaultTargetPlatform) {
+      TargetPlatform.android => ('Davel Trace Android', 'mobile'),
+      TargetPlatform.iOS => ('Davel Trace iOS', 'mobile'),
+      _ => ('Davel Trace Desktop', 'desktop'),
+    };
+  }
 
   @override
   void setAccessToken(String? value) => _client.accessToken = value;
@@ -35,18 +46,20 @@ class HttpAuthRepository implements AuthRepository {
       _client.post('/v1/auth/verification/confirm', body: {'token': token});
 
   @override
-  Future<AuthTokens> login(String email, String password) async =>
-      AuthTokens.fromJson(
-        await _client.post(
-          '/v1/auth/login',
-          body: {
-            'email': email,
-            'password': password,
-            'device_label': 'Davel Trace Web',
-            'client_kind': 'web',
-          },
-        ) as Map<String, dynamic>,
-      );
+  Future<AuthTokens> login(String email, String password) async {
+    final (deviceLabel, clientKind) = _clientIdentity();
+    return AuthTokens.fromJson(
+      await _client.post(
+        '/v1/auth/login',
+        body: {
+          'email': email,
+          'password': password,
+          'device_label': deviceLabel,
+          'client_kind': clientKind,
+        },
+      ) as Map<String, dynamic>,
+    );
+  }
 
   @override
   Future<AuthTokens> refresh(String refreshToken) async => AuthTokens.fromJson(

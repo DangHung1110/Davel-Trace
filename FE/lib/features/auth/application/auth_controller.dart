@@ -35,6 +35,7 @@ class AuthController extends ChangeNotifier {
   bool googleAvailable = false;
   bool developmentInboxEnabled = false;
   String? googleAuthorizationOrigin;
+  String? googleMobileRedirectUri;
   AuthStatus status = AuthStatus.initializing;
   AccountSummary? account;
   String? pendingEmail;
@@ -55,6 +56,8 @@ class AuthController extends ChangeNotifier {
           _googlePlatformAvailable && capabilities['google_sign_in'] == true;
       googleAuthorizationOrigin =
           capabilities['google_authorization_origin'] as String?;
+      googleMobileRedirectUri =
+          capabilities['google_mobile_redirect_uri'] as String?;
       developmentInboxEnabled = capabilities['development_inbox'] == true;
     } catch (_) {
       googleAvailable = false;
@@ -199,6 +202,7 @@ class AuthController extends ChangeNotifier {
       await (_googleSignIn?.call() ??
           google.signInWithGoogle(
             authorizationOrigin: googleAuthorizationOrigin,
+            mobileRedirectUri: googleMobileRedirectUri,
           )),
     );
   });
@@ -268,7 +272,6 @@ class AuthController extends ChangeNotifier {
     repository.setAccessToken(null);
     account = null;
     status = AuthStatus.signedOut;
-    message =
-        'Tài khoản đang chờ xóa trong 30 ngày. Bạn đã được đăng xuất khỏi tất cả thiết bị.';
+    message = 'Tài khoản đang chờ xóa trong 30 ngày. Bạn đã được đăng xuất khỏi tất cả thiết bị.';
   });
 }

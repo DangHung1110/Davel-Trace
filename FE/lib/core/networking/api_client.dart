@@ -14,6 +14,7 @@ class ApiClient {
 
   final http.Client _client;
   final String _baseUrl;
+  String get baseUrl => _baseUrl;
   String? _accessToken;
   String? _refreshedFromToken;
   String? _refreshedToToken;
