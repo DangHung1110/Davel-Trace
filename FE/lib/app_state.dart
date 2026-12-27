@@ -911,6 +911,13 @@ class AppState extends ChangeNotifier {
       }
       final proposal = await aiRepository.interpret(trip.id, text);
       if (revision != _aiRequestRevision) return;
+      if (proposal.offTopic) {
+        aiMessage =
+            proposal.message ??
+            'Mình chỉ hỗ trợ lên lịch và chỉnh chuyến du lịch Đà Nẵng. '
+                'Bạn hãy mô tả lại mong muốn cho chuyến đi nhé.';
+        return;
+      }
       aiProposal = proposal;
       aiMessage = proposal.placeResolutions.isNotEmpty
           ? 'Hãy chọn hoặc bỏ các địa điểm chưa xác định trong bước kiểm tra.'

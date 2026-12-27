@@ -383,6 +383,8 @@ class AiInterpretationProposal {
     required this.model,
     required this.externalProcessing,
     this.placeResolutions = const [],
+    this.offTopic = false,
+    this.message,
   });
 
   final String id;
@@ -395,6 +397,8 @@ class AiInterpretationProposal {
   final String? model;
   final bool externalProcessing;
   final List<PlaceNameResolution> placeResolutions;
+  final bool offTopic;
+  final String? message;
 
   factory AiInterpretationProposal.fromJson(Map<String, dynamic> json) =>
       AiInterpretationProposal(
@@ -415,6 +419,8 @@ class AiInterpretationProposal {
         provider: json['provider'] as String? ?? 'unknown',
         model: json['model'] as String?,
         externalProcessing: json['external_processing'] as bool? ?? false,
+        offTopic: json['status'] == 'off_topic',
+        message: json['message'] as String?,
         placeResolutions: (json['place_resolutions'] as List? ?? const [])
             .map(
               (item) => PlaceNameResolution.fromJson(
