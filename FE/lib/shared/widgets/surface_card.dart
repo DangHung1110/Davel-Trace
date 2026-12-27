@@ -199,7 +199,7 @@ class StatusPill extends StatelessWidget {
   }
 }
 
-/// Circular icon badge matching `.tone` in FE_preview/mvp3/ui.css.
+/// Circular icon badge.
 class IconBadge extends StatelessWidget {
   const IconBadge({
     super.key,

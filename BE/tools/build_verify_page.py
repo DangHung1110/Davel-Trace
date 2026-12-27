@@ -82,7 +82,7 @@ DEFAULT_SNAPSHOT = REPO_ROOT / "BE" / "data" / "snapshots" / "danang-v1"
 DEFAULT_OUT = {"review": REPO_ROOT / "FE" / "verify_review.html",
                "sample": REPO_ROOT / "FE" / "verify_sample.html"}
 
-# Sightseeing first (docs/verify-proposal.md 6.4): bar/spa already got most
+# Sightseeing first (docs/data/verify-proposal.md 6.4): bar/spa already got most
 # of their rows from the auto batch.
 PRIORITY_CATS = ["landmark", "attraction", "nature", "park", "museum", "beach",
                  "viewpoint"]
@@ -1244,7 +1244,7 @@ INTRO = {
     Để trống = giữ nguyên. Ô sai định dạng sẽ đỏ và chặn xuất file.</li>
   <li>Tiến độ tự lưu trong trình duyệt (localStorage), theo đúng file + đúng dữ liệu.</li>
 </ol>
-<h3>2. Tiêu chí ngắn gọn (chi tiết: <code>docs/verify-criteria.md</code>, <code>docs/verify-samples.md</code>)</h3>
+<h3>2. Tiêu chí ngắn gọn (chi tiết: <code>docs/data/verify-criteria.md</code>, <code>docs/data/verify-samples.md</code>)</h3>
 <div class="crit">
   <div><b>Tồn tại &amp; vị trí</b>Mở Google Maps: điểm còn hoạt động và đúng chỗ. Từ 1/7/2025 Hội An thuộc TP Đà Nẵng.</div>
   <div><b>Giờ mở cửa</b>Nhập giờ thường ngày, nhiều ca cách bằng dấu phẩy (vd <code>10:30-14:00, 17:00-22:00</code>). Qua đêm vẫn được (<code>18:00-02:00</code>).</div>

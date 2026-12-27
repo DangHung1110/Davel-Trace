@@ -1,6 +1,6 @@
 # Implementation Plan: Stable Planner and Configurable LLM Integration
 
-**Branch**: `task/012-planning-llm-integration` | **Date**: 2026-11-14 | **Spec**: [spec.md](./spec.md)
+**Branch**: `task/012-planning-llm-integration` | **Date**: 2026-11-14 | **Spec**: [spec.md](spec.md)
 
 **Input**: Feature specification from `/specs/012-planning-llm-integration/spec.md`
 
@@ -42,7 +42,7 @@ Upgrade the planner already embedded in the product platform with the measured b
 
 ## Phase 0 Research Decisions
 
-Research decisions and rejected alternatives are recorded in [research.md](./research.md). All technical unknowns are resolved; no `NEEDS CLARIFICATION` markers remain.
+Research decisions and rejected alternatives are recorded in [research.md](research.md). All technical unknowns are resolved; no `NEEDS CLARIFICATION` markers remain.
 
 ## Phase 1 Design
 

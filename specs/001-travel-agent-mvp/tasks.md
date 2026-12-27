@@ -203,7 +203,7 @@ description: "Task list for Personalized Travel Agent MVP"
 
 ## Milestone M1 (mobility prior — ngoài MVP line)
 
-- [ ] T062 Foursquare mobility prior P(cat|cat,bucket) + PATM feature (prior.py/crosswalk/transition_prior.json, features #17, eval vs unigram + ablation) [PARTIAL 2026-09-28 lane A: ppl −10.9% MET / acc +6.0% SHORT / ablation +1.0pp SHORT (+5pp); feature wired, tests green; NO tick - see docs/mobility-prior.md]
+- [ ] T062 Foursquare mobility prior P(cat|cat,bucket) + PATM feature (prior.py/crosswalk/transition_prior.json, features #17, eval vs unigram + ablation) [PARTIAL 2026-09-28 lane A: ppl −10.9% MET / acc +6.0% SHORT / ablation +1.0pp SHORT (+5pp); feature wired, tests green; NO tick - see docs/data/mobility-prior.md]
 
 ## Milestone M2 (dwell duration prior — ngoài MVP line)
 
@@ -211,4 +211,4 @@ description: "Task list for Personalized Travel Agent MVP"
 
 ## Milestone M4 (weather label — ngoài MVP line)
 
-- [ ] T063 OSM tags+geometry + indoor/outdoor labeler + validator/explainer hooks (weather_label/, seed+OSM smoke; real eval macro-F1>=0.95 PENDING user I/O audit) [WIP 2026-09-28 lane A: DN 2978 + HoiAn 1396 elements (TEMP), rules smoke indoor2655/outdoor323, GBDT hook ready; NO tick - see docs/weather-label.md]
+- [ ] T063 OSM tags+geometry + indoor/outdoor labeler + validator/explainer hooks (weather_label/, seed+OSM smoke; real eval macro-F1>=0.95 PENDING user I/O audit) [WIP 2026-09-28 lane A: DN 2978 + HoiAn 1396 elements (TEMP), rules smoke indoor2655/outdoor323, GBDT hook ready; NO tick - see docs/data/weather-label.md]

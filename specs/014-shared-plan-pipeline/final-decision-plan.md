@@ -2,7 +2,7 @@
 
 Status: request-first policy approved in conversation; objective activation and
 another bulk comparison remain pending. See request-first-policy.md for this delta.
-Source: objective-followup.md and reports/objective_v1/E4_FOLLOWUP_FIXES_20261203.md.
+Source: objective-followup.md and reports/objective_v1/notes/E4_FOLLOWUP_FIXES_20261203.md.
 The user asked how to handle the remaining three parts. Keep the current E4 weight
 files and frozen Kaggle artifacts unchanged during mechanical/search corrections.
 Use the project's spec directory; unrelated tasks/ work must remain untouched.

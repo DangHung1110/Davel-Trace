@@ -35,7 +35,7 @@ separate:
   which systemic errors and labels were corrected. Treat 72.5% as a pre-final
   reference only; rerun a blind seed after all latest corrections before
   claiming final accuracy. Gold-standard macro-F1 target >=0.95 remains pending
-  in `docs/weather-label.md`.
+  in `docs/data/weather-label.md`.
 - Final PATM pair file was checked and versioned as `pairs_v4_final.json`
   (now `git show de7e0be:BE/ml/patm/pairs_v4_final.json`, superseded by v5): 2,028 rows (944 rule, 934 LLM-judge, 150
   human), with 123 rows referencing removed POIs excluded. Current snapshot:
@@ -113,8 +113,8 @@ separate:
 - The preferred direction for the eventual FE merge was `Davel-Trace-002` as
   base, then port planner FE into it. FE merge/API integration has not been
   performed in this handoff.
-- In the current working tree, `docs/mobile-ui-references.md` and
-  `docs/research_brief_dynamic.md` are untracked user files. Leave them
+- In the current working tree, `docs/product/mobile-ui-references.md` and
+  `docs/archive/research_brief_dynamic.md` are untracked user files. Leave them
   untouched and out of unrelated commits.
 - Do not claim the PATM is personalized just because it has user feature
   columns. Training data and conditional evaluation must demonstrate that.

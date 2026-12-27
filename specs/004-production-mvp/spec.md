@@ -14,7 +14,7 @@ Davel Trace is a Vietnamese-first travel companion for planning and managing a D
 
 This feature converts the current demonstrator into a complete product MVP. Demo-only, in-memory, and device-local repositories remain useful for explicit showcase or offline modes, but they are not accepted as the authoritative store for signed-in users.
 
-Implementation is intentionally split into independently reviewable increments. This document remains the product-wide source of scope and success criteria; [increments.md](./increments.md) defines delivery order, and each increment receives its own Spec Kit specification, plan, tasks, tests, and PR.
+Implementation is intentionally split into independently reviewable increments. This document remains the product-wide source of scope and success criteria; [increments.md](increments.md) defines delivery order, and each increment receives its own Spec Kit specification, plan, tasks, tests, and PR.
 
 ## Scope
 

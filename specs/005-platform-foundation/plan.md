@@ -1,6 +1,6 @@
 # Implementation Plan: Product Platform Foundation
 
-**Branch**: `task/005-platform-foundation` | **Date**: 2026-10-31 | **Spec**: [spec.md](./spec.md)
+**Branch**: `task/005-platform-foundation` | **Date**: 2026-10-31 | **Spec**: [spec.md](spec.md)
 
 **Input**: Feature specification from `specs/005-platform-foundation/spec.md`
 
@@ -140,4 +140,4 @@ server.py                        # byte-range static map server, unchanged contr
 
 ## Complexity Tracking
 
-No Constitution violations require justification. Repository ports and compatibility adapters are temporary migration mechanisms with explicit removal conditions in [module-boundaries.md](./contracts/module-boundaries.md).
+No Constitution violations require justification. Repository ports and compatibility adapters are temporary migration mechanisms with explicit removal conditions in [module-boundaries.md](contracts/module-boundaries.md).

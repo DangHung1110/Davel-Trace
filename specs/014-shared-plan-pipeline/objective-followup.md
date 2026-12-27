@@ -43,7 +43,7 @@ Kaggle bundle/data unchanged. Never merge main on the user's behalf.
   hints; prune a pool only after a proven optimal remainder below its quality band.
 - 237 related tests passed. The14 focused cases per version use the same budgets;
   q01 E4 savings/pool8 improves191.06→52.88s with no J decrease in this sample.
-- Full follow-up: reports/objective_v1/E4_FOLLOWUP_FIXES_20261203.md. WSL cache was
+- Full follow-up: reports/objective_v1/notes/E4_FOLLOWUP_FIXES_20261203.md. WSL cache was
   reclaimed without closing Chrome/user apps. Focused HTTP pilot is8/8 complete;
   all24 plans pass hard gate/schema/score-consistency checks. E4q01diverse improves
   192.49→53.77s; q02 remains109.57s. Sonnet quota still blocks blind judging.

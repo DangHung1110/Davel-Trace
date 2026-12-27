@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Kiểm chứng độc lập số liệu audit POI (CHỈ ĐỌC snapshot danang-v1).
 
-Chỉ dùng thư viện chuẩn. Chạy:  python -X utf8 reports/audit_scripts/crosscheck.py
-Ghi: reports/audit_crosscheck_20261118.md (báo cáo + khối json số chính).
+Chỉ dùng thư viện chuẩn. Chạy:  python -X utf8 reports/data_audit/crosscheck.py
+Ghi: reports/data_audit/audit_crosscheck_20261118.md (báo cáo + khối json số chính).
 Console chỉ in đếm, không in dữ liệu cá nhân.
 """
 import collections
@@ -16,7 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SNAP = ROOT / "BE/data/snapshots/danang-v1/pois.json"
-OUT_MD = ROOT / "reports/audit_crosscheck_20261118.md"
+OUT_MD = ROOT / "reports/data_audit/audit_crosscheck_20261118.md"
 
 TODAY = dt.date(2026, 11, 18)
 CUTOFF_12M = dt.date(2025, 11, 18)
@@ -398,7 +398,7 @@ def main():
     md = f"""# Kiểm chứng độc lập số liệu audit POI (CHỈ ĐỌC)
 
 - Ngày: {TODAY} · Snapshot: `BE/data/snapshots/danang-v1/pois.json` (snapshot={data.get('snapshot')}, source={data.get('source')}, fetched_at={data.get('fetched_at')}, enriched_at={data.get('enriched_at')})
-- Script: `reports/audit_scripts/crosscheck.py` (chỉ thư viện chuẩn, không gọi API ngoài, không đọc `data_audit_20261118.md`)
+- Script: `reports/data_audit/crosscheck.py` (chỉ thư viện chuẩn, không gọi API ngoài, không đọc `data_audit_20261118.md`)
 - Giả định: "có toạ độ" = không None/NaN/0 (toạ độ ngoài khung vẫn được tính là có, và rơi vào B). "Đóng cửa" khớp trên chuỗi đã lowercase; đ→d khi so trùng tên.
 
 ## 1. Tổng số POI

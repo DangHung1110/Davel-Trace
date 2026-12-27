@@ -1,7 +1,7 @@
 # Đề xuất verify POI chính xác (Phase 4)
 
 Ngày: 29/10/2026. Nhánh: `task/stable-p4-verify-data` (P1–P3 + dữ liệu verify của
-`exp/full-audit`). Bổ sung cho `docs/verify-criteria.md`, không thay thế nó.
+`exp/full-audit`). Bổ sung cho `docs/data/verify-criteria.md`, không thay thế nó.
 
 ## 1. Verify để làm gì
 

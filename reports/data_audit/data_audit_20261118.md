@@ -1281,7 +1281,7 @@ Biến thể nghiêm ngặt (bảng phụ): thêm `verified==true` và giá rõ 
 ]
 ```
 
-Danh sách script: `reports/audit_scripts/data_audit.py` (sinh báo cáo này), `reports/audit_scripts/crosscheck.py` (kiểm chứng độc lập).
+Danh sách script: `reports/data_audit/data_audit.py` (sinh báo cáo này), `reports/data_audit/crosscheck.py` (kiểm chứng độc lập).
 
 ```json
 {

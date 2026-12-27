@@ -122,7 +122,7 @@ subset, không trừ thêm lần nữa. Không đổi trọng số.
 
 A/B 40 held-out + gold 30 cho thấy <150 tăng quán ăn, né ngưỡng bằng bữa 14:00,
 tăng trùng món/site và thời gian giải quá giới hạn 10%. Bảng số liệu và nguồn:
-`reports/objective_v1/A2_AB_20261127.md`. Thử nghiệm <150 bị bác bỏ.
+`reports/objective_v1/notes/A2_AB_20261127.md`. Thử nghiệm <150 bị bác bỏ.
 
 Dataset mới dùng schema 4, `objective-shown-v4-a2-pairs`,
 `a2_rule=all_restaurant_pairs`. Pilots schema 2/3, gồm `pilot_20261127_main_v3`,

@@ -38,8 +38,10 @@ python server.py --port 8080
 - Commit bước nhỏ, message tiếng Anh prefix rõ (`feat:`, `fix:`, `chore:`, `docs:`).
 - Trước khi chạy agent task lớn: tạo checkpoint
   `git commit -am "wip: checkpoint before agent run"` và `git push`.
-- File `data/danang.pmtiles` (~11MB) và `go-pmtiles_*/pmtiles.exe`
+- File `data/danang.pmtiles` (~11MB) và bản sao `FE/web/data/danang.pmtiles`
   đang tracked có chủ đích — KHÔNG xóa, KHÔNG đưa vào `.gitignore`.
+- Tài liệu mới đặt vào `docs/` theo nhóm (xem `docs/README.md`), kết quả đo vào
+  `reports/`; không để file rời ở thư mục gốc.
 
 ## 4. Spec-driven workflow
 

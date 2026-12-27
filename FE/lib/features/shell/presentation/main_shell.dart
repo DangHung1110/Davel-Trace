@@ -779,7 +779,7 @@ class _SidebarNavItem extends StatelessWidget {
   }
 }
 
-/// Contextual right-hand panel on Desktop (`article` in FE_preview/board.css).
+/// Contextual right-hand panel on Desktop.
 class _DesktopContextPane extends StatelessWidget {
   const _DesktopContextPane({
     required this.selectedIndex,

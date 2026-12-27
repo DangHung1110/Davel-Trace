@@ -50,7 +50,7 @@ option must not be sacrificed merely to reach three different options.
 - [x] Checkpoint: related tests, real q06 on all profiles/arms, focused HTTP pilot.
 - [x] Record provenance, measured trade-offs and any remaining limitations; update PR.
 
-Evidence: `reports/objective_v1/REQUEST_FIRST_POLICY_20261203.md`: 264 related
+Evidence: `reports/objective_v1/notes/REQUEST_FIRST_POLICY_20261203.md`: 264 related
 tests passed; six real HTTP requests returned 18 gate-passing, request-complete
 plans. Both arms retain all three profiles on q06 standard and diverse. This
 focused regression check does not decide the objective default or a general SLA.

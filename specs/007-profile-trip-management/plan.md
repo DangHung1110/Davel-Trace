@@ -1,6 +1,6 @@
 # Implementation Plan: Profile and Trip Management
 
-**Branch**: `task/007-profile-trip-management` | **Date**: 2026-11-02 | **Spec**: [spec.md](./spec.md)
+**Branch**: `task/007-profile-trip-management` | **Date**: 2026-11-02 | **Spec**: [spec.md](spec.md)
 
 **Input**: Feature specification from `specs/007-profile-trip-management/spec.md`
 

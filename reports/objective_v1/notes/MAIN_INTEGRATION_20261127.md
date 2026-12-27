@@ -1,4 +1,4 @@
-> Cập nhật 27/11: giữ A2 main sau A/B; phần <150/schema 3 bên dưới là lịch sử bị bác bỏ. Trạng thái mới: `reports/objective_v1/A2_AB_20261127.md`, schema 4.
+> Cập nhật 27/11: giữ A2 main sau A/B; phần <150/schema 3 bên dưới là lịch sử bị bác bỏ. Trạng thái mới: `reports/objective_v1/notes/A2_AB_20261127.md`, schema 4.
 
 # Tích hợp main và pipeline BT — 27/11/2026
 

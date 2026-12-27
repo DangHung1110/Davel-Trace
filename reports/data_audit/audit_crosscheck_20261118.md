@@ -1,7 +1,7 @@
 # Kiểm chứng độc lập số liệu audit POI (CHỈ ĐỌC)
 
 - Ngày: 2026-11-18 · Snapshot: `BE/data/snapshots/danang-v1/pois.json` (snapshot=danang-v1, source=serpapi/google-maps, fetched_at=2026-10-03, enriched_at=2026-10-26)
-- Script: `reports/audit_scripts/crosscheck.py` (chỉ thư viện chuẩn, không gọi API ngoài, không đọc `data_audit_20261118.md`)
+- Script: `reports/data_audit/crosscheck.py` (chỉ thư viện chuẩn, không gọi API ngoài, không đọc `data_audit_20261118.md`)
 - Giả định: "có toạ độ" = không None/NaN/0 (toạ độ ngoài khung vẫn được tính là có, và rơi vào B). "Đóng cửa" khớp trên chuỗi đã lowercase; đ→d khi so trùng tên.
 
 ## 1. Tổng số POI

@@ -26,7 +26,7 @@ JUDGE = DATA / "objective_learning/judge_e4_vs_v1_20261201"
 SCRIPT_INPUT = RUN / "heldout_gold_script_input.jsonl"
 V1_OUT = RUN / "heldout_script_v1.jsonl"
 E4_OUT = RUN / "heldout_script_e4.jsonl"
-REPORT = ROOT / "reports/objective_v1/E4_DEFAULT_CHECKS_20261201.md"
+REPORT = ROOT / "reports/objective_v1/notes/E4_DEFAULT_CHECKS_20261201.md"
 
 
 def write_jsonl(path: Path, rows: list[dict]) -> None:

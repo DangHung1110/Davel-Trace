@@ -1,6 +1,6 @@
 # Incremental Delivery Roadmap: Davel Trace Product Platform
 
-**Umbrella specification**: [spec.md](./spec.md)
+**Umbrella specification**: [spec.md](spec.md)
 **Working branch**: `feat/product-platform`
 **Rule**: No big-bang rewrite. Each increment preserves verified behavior, has its own Spec Kit artifacts, and is independently demonstrable before the next increment begins.
 

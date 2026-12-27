@@ -1,6 +1,6 @@
 # Implementation Plan: Personalized Travel Agent MVP
 
-**Branch**: `001-travel-agent-mvp` | **Date**: 2026-09-21 | **Spec**: [spec.md](./spec.md)
+**Branch**: `001-travel-agent-mvp` | **Date**: 2026-09-21 | **Spec**: [spec.md](spec.md)
 
 **Input**: Feature specification from `/specs/001-travel-agent-mvp/spec.md`
 

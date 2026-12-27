@@ -201,7 +201,7 @@ rank/score và data version của từng phương án được tính ở
 `BE/app/modules/planning_lifecycle/stable_planner.py`, không sửa planner.
 
 - `POST /v1/itinerary` và catalog `/v1/pois` đọc snapshot ở `SNAPSHOT_DIR`. Mặc định (và trong
-  `.env.example`) là dữ liệu thật `BE/data/snapshots/danang-v2` (1.009 POI, 918 đang dùng, định
+  `.env.example`) là dữ liệu thật `BE/data/snapshots/danang-v2` (1.029 POI, 936 đang dùng, định
   dạng v2.1, đọc qua `BE.common.poi_view`). `SNAPSHOT_NAME` để trống thì lấy tên thư mục
   (`danang-v2`); giá trị này được lưu làm `data_version` của từng lần lập lịch, nên đổi nó thì
   các phương án cũ chưa chọn bị coi là hết hạn. Bản cũ `BE/data/snapshots/danang-v1` (750 POI)

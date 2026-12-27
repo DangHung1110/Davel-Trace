@@ -51,4 +51,4 @@ authorized pushing the task branch and creating a PR into main; merging remains 
 Diverse latency optimization and E4 weight ablations
 are deferred until separate evidence warrants them.
 
-Implementation evidence and external steps: reports/objective_v1/SHARED_PIPELINE_RETRAIN_20261202.md. Bundle smoke has equal inputs in 4/4, equal outputs in 3/4 with one feasible-timeout/optimal drift; no claim of cross-process bitwise reproducibility.
+Implementation evidence and external steps: reports/objective_v1/notes/SHARED_PIPELINE_RETRAIN_20261202.md. Bundle smoke has equal inputs in 4/4, equal outputs in 3/4 with one feasible-timeout/optimal drift; no claim of cross-process bitwise reproducibility.

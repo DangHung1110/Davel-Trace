@@ -1,6 +1,6 @@
 # Phase 5: hoàn tất planner (31/10/2026)
 
-Nhánh `task/stable-p5-finish`, tách từ `feat/stable-p1-p4`. Tiêu chí Phase 4 đã đạt trước đó (`docs/verify-samples.md` mục 14).
+Nhánh `task/stable-p5-finish`, tách từ `feat/stable-p1-p4`. Tiêu chí Phase 4 đã đạt trước đó (`docs/data/verify-samples.md` mục 14).
 
 | Việc | Trạng thái |
 |---|---|
@@ -95,7 +95,7 @@ trung vị 5,62 giây, p95 5,77 giây, tối đa 6,27 giây, không lịch nào 
 - SC-009: đổi thước đo.
 - Repair (`/v1/repair`, chỉ dùng ở trang test local) chưa hỗ trợ lịch nhiều ngày: trả nguyên lịch kèm `note`.
 - Cầu Rồng chưa vào lịch mặc định. Lịch có hồ sơ thường không có bữa tối.
-- Rút mẫu blind mới từ 541 POI để người kiểm độc lập (`docs/verify-samples.md` mục 12).
+- Rút mẫu blind mới từ 541 POI để người kiểm độc lập (`docs/data/verify-samples.md` mục 12).
 
 ## 7. Lịch 2 ngày (FR-020)
 

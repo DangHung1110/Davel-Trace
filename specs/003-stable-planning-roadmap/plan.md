@@ -1,6 +1,6 @@
 # Implementation Plan: Stable Planning Roadmap MVP
 
-**Branch**: `feat/stable-planning-roadmap` | **Date**: 2026-10-28 | **Spec**: [spec.md](./spec.md)
+**Branch**: `feat/stable-planning-roadmap` | **Date**: 2026-10-28 | **Spec**: [spec.md](spec.md)
 
 **Input**: Feature specification from `/specs/003-stable-planning-roadmap/spec.md`
 

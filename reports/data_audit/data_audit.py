@@ -2,8 +2,8 @@
 """Audit chỉ đọc cho Davel-Trace: kiểm kê dữ liệu + code, hồ sơ POI, phân hạng A/B/C.
 
 Chỉ dùng thư viện chuẩn. Không gọi mạng, không chạy crawler, không ghi file nào ngoài báo cáo.
-Chạy:  python -X utf8 reports/audit_scripts/data_audit.py
-Ghi:   reports/data_audit_20261118.md (có khối ```json cuối báo cáo, đúng thứ tự key đề bài).
+Chạy:  python -X utf8 reports/data_audit/data_audit.py
+Ghi:   reports/data_audit/data_audit_20261118.md (có khối ```json cuối báo cáo, đúng thứ tự key đề bài).
 """
 from __future__ import annotations
 
@@ -1001,7 +1001,7 @@ def main():
     A(json.dumps([redact_scrub(x) for _, x in sample], ensure_ascii=False, indent=2))
     A("```")
     A("")
-    A("Danh sách script: `reports/audit_scripts/data_audit.py` (sinh báo cáo này), `reports/audit_scripts/crosscheck.py` (kiểm chứng độc lập).")
+    A("Danh sách script: `reports/data_audit/data_audit.py` (sinh báo cáo này), `reports/data_audit/crosscheck.py` (kiểm chứng độc lập).")
     A("")
 
     # ---- JSON cuối ----
