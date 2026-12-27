@@ -1,4 +1,4 @@
-"""POST /v1/itinerary on danang-v2 pays for what the stops need (specs/025).
+"""POST /v1/itinerary on danang-v2 pays for what the stops need.
 
 A family of four that must see Cầu Vàng and Fantasy Park from the Sala hotel buys
 four Sun World tickets (the cable car is in that ticket): before, the plan said

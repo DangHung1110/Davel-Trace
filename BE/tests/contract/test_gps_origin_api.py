@@ -1,4 +1,4 @@
-"""POST /v1/itinerary with a GPS fix as `trip.origin` (specs/024-gps-origin).
+"""POST /v1/itinerary with a GPS fix as `trip.origin`.
 
 A small temporary snapshot (a hotel and three stops in Da Nang, every leg in the
 matrix) and the real planner: a fix near the hotel starts the day from a row of its

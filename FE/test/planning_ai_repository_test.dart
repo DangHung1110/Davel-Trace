@@ -87,6 +87,23 @@ class _FailedAiRepository extends _AiRepository {
   }
 }
 
+class _OffTopicAiRepository extends _AiRepository {
+  _OffTopicAiRepository(this.message);
+  final String? message;
+
+  @override
+  Future<AiInterpretationProposal> interpret(
+    String tripId,
+    String text,
+  ) async => AiInterpretationProposal.fromJson({
+    'proposal_id': 'off-topic',
+    'status': 'off_topic',
+    'message': ?message,
+    'fields': <String, dynamic>{},
+    'unresolved': <String>[],
+  });
+}
+
 class _DelayedAiRepository extends _AiRepository {
   final pending = Completer<AiInterpretationProposal>();
   @override
@@ -187,6 +204,25 @@ void main() {
     expect(state.demoSource, DemoSource.live);
     expect(state.errorMessage, isNull);
   });
+
+  for (final message in ['Mình chỉ hỗ trợ chuyến du lịch.', null]) {
+    test('off-topic text shows a notice, not a proposal ($message)', () async {
+      SharedPreferences.setMockInitialValues({});
+      final repository = _OffTopicAiRepository(message);
+      final state = AppState(
+        FakeManagementRepository(seeded: true),
+        planningRepository: repository,
+      );
+      addTearDown(state.dispose);
+      await state.initialize();
+      await state.interpretPlanningRequest('Giải bài tập toán giúp tôi');
+      expect(state.aiProposal, isNull);
+      expect(state.aiMessage, message ?? contains('chỉ hỗ trợ'));
+      expect(state.isInterpreting, isFalse);
+      await state.confirmAiProposalAndPlan();
+      expect(repository.submittedOverrides, isNull);
+    });
+  }
 
   test('late interpretation after sign-out is discarded', () async {
     SharedPreferences.setMockInitialValues({});

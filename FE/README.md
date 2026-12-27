@@ -1,20 +1,20 @@
 # Flutter mobile — Davel Trace
 
 Live foreground GPS, camera following and device test instructions:
-[`live GPS quickstart`](../specs/014-live-gps/quickstart.md).
+[`live GPS quickstart`](../docs/guides/live-gps.md).
 
 Google sign-in and real SMTP recovery setup:
-[`identity providers quickstart`](../specs/013-identity-providers/quickstart.md).
+[`identity providers quickstart`](../docs/guides/google-signin-email.md).
 
 Ứng dụng Flutter dùng nền giấy ấm, xanh lá và vàng đất theo hướng sổ tay
-du lịch Đà Nẵng. Quy ước giao diện chung nằm trong [DESIGN.md](../DESIGN.md).
+du lịch Đà Nẵng. Quy ước giao diện chung nằm trong [DESIGN.md](../docs/product/DESIGN.md).
 
 Điều hướng: **Chuyến đi** (danh sách → lịch từng ngày → màn lập lịch riêng),
 **Bản đồ**, **Chi tiêu**, **Tài khoản**. Email đăng nhập, bảo mật và **Đăng xuất**
 nằm ở Tài khoản. **Sở thích du lịch** là mặc định cho chuyến mới, tách khỏi danh
 tính đăng nhập. Editor và trang bảo mật cũng dùng chung khung mobile trên desktop.
 Font Be Vietnam Pro được đóng gói trong app; giấy phép ở `assets/fonts/OFL.txt`.
-Kịch bản kiểm tra UI: [`015 UI/UX quickstart`](../specs/015-ui-ux/quickstart.md).
+Kịch bản kiểm tra UI: [`hướng dẫn kiểm tra giao diện`](../docs/guides/ui-check.md).
 
 Luồng demo đã nối:
 

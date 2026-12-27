@@ -75,7 +75,7 @@ class TestMobilityPrior(unittest.TestCase):
         print(f"\n ablation Foursquare n={n}: rule {base/n:.3f} vs "
               f"+prior {comb/n:.3f} (gain {gain_pp:+.1f}pp, bar +5pp)")
         # Regression lock (deterministic): bar +5pp NOT met -> PARTIAL,
-        # no tick (see docs/mobility-prior.md). Change these only with cause.
+        # no tick (see docs/data/mobility-prior.md). Change these only with cause.
         self.assertAlmostEqual(base / n, 0.510, places=3)
         self.assertAlmostEqual(comb / n, 0.520, places=3)
 

@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
 
-/// Davel Trace brand mark matching FE_preview/board-mvp3.html SVG.
+/// Davel Trace brand mark.
 class Mvp3BrandMark extends StatelessWidget {
   const Mvp3BrandMark({super.key, this.size = 36});
   final double size;
@@ -67,7 +67,7 @@ class _BrandMarkPainter extends CustomPainter {
       oldDelegate.highlight != highlight;
 }
 
-/// Top page title bar matching `.page-title` in FE_preview/mvp3/ui.css.
+/// Top page title bar.
 class Mvp3PageTitle extends StatelessWidget {
   const Mvp3PageTitle({
     super.key,

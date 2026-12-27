@@ -227,7 +227,7 @@ class TestTripRequest(unittest.TestCase):
 
 class TestDevicePosition(unittest.TestCase):
     """`current_location`: the replan's first day starts where the device is (one GPS
-    fix, specs/024-gps-origin), the last finished stop or the base being where it starts
+    fix, GPS origin), the last finished stop or the base being where it starts
     when the planner cannot use the fix."""
 
     FIX = {"lat": 16.0744, "lon": 108.245, "accuracy_m": 12}

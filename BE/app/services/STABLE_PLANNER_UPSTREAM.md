@@ -25,4 +25,4 @@
 
 The current `PlanningLifecycleService` remains the only authoritative write path for planning requests, alternatives and immutable versions. The planner is a calculation boundary only.
 
-Product adaptations in the lifecycle: confirmed hard must-visit/avoid constraints are rechecked before persistence; unsupported trips beyond two days fail explicitly; the lifecycle timeout guard is 90 s pending the open deployment latency task. See `specs/012-planning-llm-integration/validation.md` for unfulfilled acceptance criteria.
+Product adaptations in the lifecycle: confirmed hard must-visit/avoid constraints are rechecked before persistence; unsupported trips beyond two days fail explicitly; the lifecycle timeout guard is 90 s pending the open deployment latency task.

@@ -1,4 +1,4 @@
-"""The app's two ways to keep a plan in some zones (specs/022-trip-areas/spec.md).
+"""The app's two ways to keep a plan in some zones.
 
 - An AI interpretation names them (`hard_constraints.areas`); the app's confirm step
   sends the proposal as `constraint_overrides`, so they reach that one plan.

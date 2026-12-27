@@ -1,4 +1,4 @@
-"""Score the blind precision sample (Phase 4 gate, docs/verify-proposal.md 3.3).
+"""Score the blind precision sample (Phase 4 gate, docs/data/verify-proposal.md 3.3).
 
 Reads the files exported by FE/verify_sample.html (one per reviewer) and
 reports, for the auto-verify batch the sample was drawn from:

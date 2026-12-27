@@ -1,10 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Three-layer MVP 3 Design Token System extracted from:
-/// - FE_preview/board.css
-/// - FE_preview/mvp3/ui.css (Tone A = Sand/Light, Tone B = Bay/Dark)
-/// - FE_preview/mvp3/map.css (Forest Tactile map dock & HUD)
-/// - FE_preview/mvp3/symbols.js (POI pin category palette)
+/// Three-layer MVP 3 design tokens (Tone A = Sand/Light, Tone B = Bay/Dark).
 ///
 /// Layer 1: Primitive palette, typography scale, spacing, radii, breakpoints.
 /// Layer 2: Semantic tokens via [Mvp3Tokens] ThemeExtension (light + dark).

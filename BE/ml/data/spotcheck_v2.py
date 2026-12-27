@@ -16,7 +16,7 @@ Usage:
 
 Default mode is --dry-run: it prints the report plus would-pass / queue / fail
 counts and WRITES NOTHING. --apply-flag flips `verified` to true ONLY for
-unverified rows where every deterministic check in docs/verify-criteria.md is
+unverified rows where every deterministic check in docs/data/verify-criteria.md is
 green and no heuristic suspicion flag is raised; those rows get
 `verified_by="auto-verify-v1"` and `verified_at=<today, UTC date>`.
 
@@ -194,7 +194,7 @@ class SnapshotContext:
 
 
 def judge_poi(poi: dict, ctx: SnapshotContext) -> dict:
-    """Apply docs/verify-criteria.md to one POI.
+    """Apply docs/data/verify-criteria.md to one POI.
 
     Returns {poi_id, name, cat, decision, hard, queue, siblings}. `hard` are
     deterministic criteria violations (-> `fail`); `queue` are undecidable or
@@ -500,7 +500,7 @@ def print_applier(summary: dict, *, applied: bool, flipped: int,
     mode = ("APPLY" if applied
             else "DRY-RUN (no files written)")
     print("--- auto-verify applier ---")
-    print(f"mode={mode} criteria=docs/verify-criteria.md")
+    print(f"mode={mode} criteria=docs/data/verify-criteria.md")
     print(f"unverified={d[AUTO_PASS] + d[QUEUE] + d[FAIL]} "
           f"auto_pass={d[AUTO_PASS]} queue={d[QUEUE]} fail={d[FAIL]} "
           f"already_verified={d[ALREADY]} human_rejected={d[HUMAN_REJECTED]}")
