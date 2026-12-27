@@ -30,7 +30,6 @@ FE/                  App Flutter
 data/                Bản đồ nền PMTiles, bộ 7 địa điểm mẫu cho test
 docs/                Tài liệu (mục lục: docs/README.md)
 reports/             Kết quả đo và bằng chứng dữ liệu (mục lục: reports/README.md)
-specs/               Đặc tả từng tính năng
 index.html, server.py  Demo bản đồ tĩnh, không cần backend
 compose.yaml         PostgreSQL cho máy phát triển
 ```

@@ -1,7 +1,7 @@
 # Backend (FastAPI + PostgreSQL)
 
 Google web sign-in and real SMTP identity email are documented in
-[`identity providers quickstart`](../specs/013-identity-providers/quickstart.md).
+[`identity providers quickstart`](../docs/guides/google-signin-email.md).
 
 FastAPI phục vụ planner hiện có và nền tảng quản lý. PostgreSQL 16 là kho dữ
 liệu authoritative; SQLite cũ chỉ còn là nguồn import/compatibility ở
@@ -293,4 +293,4 @@ Không đặt archive trong repo hoặc Docker volume. Manifest không chứa pa
 .\.venv\Scripts\python.exe -m pytest BE\tests -q
 ```
 
-Chi tiết identity: `specs/006-identity-access/quickstart.md`.
+Chi tiết identity: `docs/guides/identity-access.md`.

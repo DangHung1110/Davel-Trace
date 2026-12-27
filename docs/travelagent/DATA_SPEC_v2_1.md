@@ -136,7 +136,7 @@ Ngân sách: so **tổng trung điểm** với ngân sách; **tổng cận trên
 | `quarantine_google.json` | mọi giá trị gốc Google, theo `poi_id` |
 | `archive_fields.json` | trường cũ không còn dùng, theo `poi_id` (để truy vết, không ai đọc lúc chạy) |
 | `matrix.json` (dense-v1, xe máy) | ma trận di chuyển phủ **mọi** POI active |
-| `transfers.json` (transfers-v1) | chặng không đi bằng xe máy (cáp treo, cano, đường mòn) cho những nơi OSRM gắn sai đường; áp lên ma trận lúc nạp (`BE.app.services.transfers`, `specs/025-non-road-legs/spec.md`). Cano và cáp treo có `service`: chuyến đầu và chuyến cuối mỗi chiều, tháng chạy (cano Cù Lao Chàm tháng 3–8); sửa giờ chạy thì chạy lại `migrate_v2` để `hours.access_window` khớp |
+| `transfers.json` (transfers-v1) | chặng không đi bằng xe máy (cáp treo, cano, đường mòn) cho những nơi OSRM gắn sai đường; áp lên ma trận lúc nạp (`BE.app.services.transfers`, `docs/data/non-road-legs.md`). Cano và cáp treo có `service`: chuyến đầu và chuyến cuối mỗi chiều, tháng chạy (cano Cù Lao Chàm tháng 3–8); sửa giờ chạy thì chạy lại `migrate_v2` để `hours.access_window` khớp |
 | `README.md` | đặc tả rút gọn + cách build lại |
 
 ## 5. Luật kiểm tra (pytest `BE/tests/data/`)

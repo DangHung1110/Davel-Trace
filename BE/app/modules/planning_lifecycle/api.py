@@ -57,7 +57,7 @@ class PlanningRequestBody(BaseModel):
 
 class DevicePosition(BaseModel):
     """One GPS fix of the device, taken when the traveller asks for the replan (never a
-    stream). The first day of the replan starts there (specs/024-gps-origin)."""
+    stream). The first day of the replan starts there."""
 
     model_config = ConfigDict(extra="forbid")
 
