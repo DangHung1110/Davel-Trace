@@ -1,4 +1,4 @@
-> Quyết định mới nhất 27/11: giữ A2 main sau A/B, schema 4. Xem [A2_AB_20261127.md](A2_AB_20261127.md). Các pilot near-a2 cũ không dùng train.
+> Quyết định mới nhất 27/11: giữ A2 main sau A/B, schema 4. Xem [A2_AB_20261127.md](notes/A2_AB_20261127.md). Các pilot near-a2 cũ không dùng train.
 
 # Hàm mục tiêu v1 so với legacy (24/11/2026)
 
@@ -144,7 +144,7 @@ python reports/objective_v1/scripts/eval_gold.py <repo> gold_v1.jsonl v1 2
 
 ## Pilot học trọng số 26/11
 
-Đợt tích hợp main mới và pilot schema 3: [MAIN_INTEGRATION_20261127.md](MAIN_INTEGRATION_20261127.md).
+Đợt tích hợp main mới và pilot schema 3: [MAIN_INTEGRATION_20261127.md](notes/MAIN_INTEGRATION_20261127.md).
 Hai pilot 26/11 bên dưới là lịch sử, không trộn vào train trên baseline mới.
 
 Xem `PILOT_WEIGHTS_20261126.md`: T1/T2 đã triển khai; pilot 40 request giữ 17 cặp, chưa có nhãn Claude do quota tuần. Chưa train/chốt trọng số learned thật, chưa thay mặc định v1.

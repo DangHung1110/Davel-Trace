@@ -12,7 +12,7 @@ persisted in <raw>/quota.json; every HTTP call checks first, increments
 after, and cached responses do not spend quota. Exceeding raises
 QuotaExceeded (exit 3), never silently.
 
-KEY: env SERPAPI_KEY only (see docs/serpapi-quota.md). Never hardcoded
+KEY: env SERPAPI_KEY only (see docs/data/serpapi-quota.md). Never hardcoded
 or logged (URLs are logged with api_key redacted). No key -> exit 2.
 """
 
@@ -390,7 +390,7 @@ def main(argv: list[str] | None = None) -> int:
     if not key:
         print("THIEU SERPAPI_KEY: console https://serpapi.com/manage-api-key -> "
               "copy key -> BE/.env them dong SERPAPI_KEY=... (khong commit). "
-              "Xem docs/serpapi-quota.md. DUNG o day, khong chay bulk.")
+              "Xem docs/data/serpapi-quota.md. DUNG o day, khong chay bulk.")
         return 2
     try:
         run(args.raw, key, args.max_queries, refresh=args.refresh)

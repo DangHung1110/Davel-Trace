@@ -1,4 +1,4 @@
-"""Ingest human review verdicts into pois.json (Phase 4, docs/verify-proposal.md 6.6).
+"""Ingest human review verdicts into pois.json (Phase 4, docs/data/verify-proposal.md 6.6).
 
 Reads the JSONL files exported by FE/verify_review.html (BE/tools/
 build_verify_page.py documents the line format) and applies them, dry-run by

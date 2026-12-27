@@ -117,7 +117,7 @@ User muốn giữ một luật gu cứng thì ghi vào `trip["strict_rules"]`: `
 | σ cùng chỗ / khu + điểm trong khu (T11) | 2,0 / 2,0U | điểm thứ hai của một chỗ gần như không bao giờ đáng |
 | σ chợ ban ngày thứ hai (T11) | 1,5U; food tour 0,1U | cộng thêm T3 của nhóm chợ |
 | σ trùng món (T11) | 0,5U | dưới thưởng bữa tối: không bỏ bữa để né trùng; khách tiết kiệm có thể ăn đắt hơn một mức thay vì một món hai lần (chốt 24/11) |
-| Ngân sách CP-SAT (`search_scale`) | × 1,2 (5 → 6 đơn vị) | 25/11 chốt × 1,6 vì ở 5 đơn vị một ngày kém tối ưu 32% (3 quán ăn). Nguyên nhân là mô hình hội tụ chậm (cặp quán A2 và các phép thử khung giờ là ràng buộc thời gian LP không thấy; greedy hint chưa biết v1). Sửa xong (26/11) thì × 1,2 cho lịch tốt hơn × 1,6 cũ trung bình +3,0% trên 222 lời giải của audit, và request chậm nhất của `bench_latency` dưới 8 s (`reports/objective_v1/latency_p95.md`) |
+| Ngân sách CP-SAT (`search_scale`) | × 1,2 (5 → 6 đơn vị) | 25/11 chốt × 1,6 vì ở 5 đơn vị một ngày kém tối ưu 32% (3 quán ăn). Nguyên nhân là mô hình hội tụ chậm (cặp quán A2 và các phép thử khung giờ là ràng buộc thời gian LP không thấy; greedy hint chưa biết v1). Sửa xong (26/11) thì × 1,2 cho lịch tốt hơn × 1,6 cũ trung bình +3,0% trên 222 lời giải của audit, và request chậm nhất của `bench_latency` dưới 8 s (`reports/objective_v1/notes/latency_p95.md`) |
 
 **Ba lịch = ba bộ trọng số.** Khoá `profiles` ghi đè theo profile: experience `repeat_scale` 2,5 (đúng hệ số đa dạng 2,5 của legacy); savings τ 0,045 (mức cạnh cũ của nó), `pace_scale` 2,0, `repeat_scale` 1,5 (điểm miễn phí của savings đều gần U). Phần khác nhau còn lại của profile là các khoá `value` của T1 (dưới đây); ngoài trọng số, tên profile không đổi gì trong J.
 
@@ -280,6 +280,6 @@ Pilot 26/11 là dữ liệu lịch sử với `fixed_cost` cho mưa. Sau tích h
 
 Giữ staircase đúng main: mọi cặp quán trong ngày chịu A, độc lập khoảng cách giờ.
 Thử nghiệm <150 ngày 26–27/11 đã bị bác bỏ: tăng quán/bữa ngoài slot, trùng trải
-nghiệm và thời gian giải quá 10%. Số liệu: `reports/objective_v1/A2_AB_20261127.md`.
+nghiệm và thời gian giải quá 10%. Số liệu: `reports/objective_v1/notes/A2_AB_20261127.md`.
 Giữ sửa thời lượng thật, raw/shown và guard polish. Dataset <150/schema 3 là
 lịch sử; trainer/analyzer chỉ nhận schema 4 và baseline/code hash tương ứng.

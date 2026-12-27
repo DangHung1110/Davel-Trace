@@ -30,7 +30,7 @@ python server.py --port 8080
 
 - Nhánh tích hợp: `dev`. Nhánh ổn định: `main`.
 - Mọi việc làm trên nhánh riêng (`feat/...`, `fix/...`, `chore/...`), xong mở PR vào `dev`.
-- Làm việc theo lane (3 lanes song song, xem `specs/001-travel-agent-mvp/lanes.md`):
+- Làm việc theo lane (3 lanes song song):
   nhận lane branch (`feat/lane-a/b/c`), chỉ sửa file trong vùng lane mình,
   task nhỏ commit thẳng lane, task lớn tách `task/<id>-...` rồi merge vào lane,
   xong 1 phase mở PR lane → `dev`.
@@ -38,17 +38,15 @@ python server.py --port 8080
 - Commit bước nhỏ, message tiếng Anh prefix rõ (`feat:`, `fix:`, `chore:`, `docs:`).
 - Trước khi chạy agent task lớn: tạo checkpoint
   `git commit -am "wip: checkpoint before agent run"` và `git push`.
-- File `data/danang.pmtiles` (~11MB) và `go-pmtiles_*/pmtiles.exe`
+- File `data/danang.pmtiles` (~11MB) và bản sao `FE/web/data/danang.pmtiles`
   đang tracked có chủ đích — KHÔNG xóa, KHÔNG đưa vào `.gitignore`.
+- Tài liệu mới đặt vào `docs/` theo nhóm (xem `docs/README.md`), kết quả đo vào
+  `reports/`; không để file rời ở thư mục gốc.
 
-## 4. Spec-driven workflow
+## 4. Trước khi làm tính năng mới
 
-Dùng Spec Kit (`/speckit.*`) cho mọi feature/fix không tầm thường:
-
-1. `/speckit.specify` — spec WHAT/WHY, không chi tiết HOW
-2. `/speckit.clarify` (nếu còn điểm mờ) → `/speckit.plan` → `/speckit.checklist`
-3. `/speckit.tasks` → `/speckit.analyze` (read-only, sửa ở nguồn nếu báo lỗi)
-4. `/speckit.implement` → `/speckit.converge` (lặp tới khi Converged)
+Với thay đổi không nhỏ, viết ngắn gọn trong mô tả PR: vấn đề, cách làm, tiêu chí đạt
+và cách kiểm tra. Tiêu chí đánh giá mô hình phải chốt trước khi đo, lưu ở `reports/`.
 
 ## 5. Definition of Done
 
@@ -56,6 +54,6 @@ Task chỉ coi là xong khi đủ TẤT CẢ:
 
 - [ ] Code chạy được bằng lệnh mục 2, không lỗi console nghiêm trọng
 - [ ] Không phá vỡ tính năng cũ (mở map, search A/B, vẽ route, play/pause xe)
-- [ ] Không thêm dependency mới nếu chưa được duyệt trong spec/plan
+- [ ] Không thêm dependency mới nếu chưa được duyệt trong PR
 - [ ] Không commit secret/API key (VietMap key để trống hoặc qua `.env`, không hardcode)
-- [ ] Commit + push lên nhánh task, mở PR vào `dev` với mô tả spec/thay đổi/test
+- [ ] Commit + push lên nhánh task, mở PR vào `dev` với mô tả thay đổi/test

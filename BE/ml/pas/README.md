@@ -3,7 +3,7 @@
 On by default with the schema-3 LightGBM v5 model, for `POST /v1/itinerary` and for new
 plans made in the app. Replans never use it. `model.txt` SHA256: `f04fc72bd990b098c8f0b80fae74af17c1e723fff2b6646f995323dc5b333f39`.
 R13 covers the plain API. R14 covers the app budget and missed two frozen criteria; see
-`specs/031-pas-app-plans/spec.md`. Older models remain in Git history.
+`reports/pas_v5/app_plans_criteria.md`. Older models remain in Git history.
 Model files use `.gitattributes -text` for byte-exact checksums.
 
 PaS scores the current daily candidate pool and adds `sum(visit[i] for i in S0) <= delta`,

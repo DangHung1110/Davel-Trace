@@ -400,7 +400,7 @@ def write_report(raw: dict):
     chunks = json.loads((JUDGE / "chunks.json").read_text(encoding="utf-8"))["chunks"]
     lines += ["", f"Các cặp khác lịch: {drift['differing_pairs']}. Blind sheets (2 lượt đổi trái/phải, pair heading là số nguyên, ~8 cặp/chunk): `{JUDGE}`.", "", "Raw: `C:/Users/ADMIN/Documents/code/davel_distill_data/eval/e4_default_checks_20261201/`. Claude chưa chấm blind sheets.", "", "| Chunk | Pairs | Global IDs |", "|---|---:|---|"]
     lines += [f"| {c['name']} | {c['pairs']} | {c['global_start']}–{c['global_end']} |" for c in chunks]
-    report = ROOT / "reports/objective_v1/E4_DEFAULT_CHECKS_20261201.md"
+    report = ROOT / "reports/objective_v1/notes/E4_DEFAULT_CHECKS_20261201.md"
     report.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 

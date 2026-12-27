@@ -95,7 +95,7 @@ def test_a_real_replan_does_not_buy_the_sun_world_ticket_twice(lifecycle, monkey
 
 
 def test_a_real_replan_starts_at_the_device_position(lifecycle, monkeypatch):
-    """The device position reaches the solver and the product gate (specs/024)."""
+    """The device position reaches the solver and the product gate."""
     fixture_service, owner, _other, trip_id, _url = lifecycle
     monkeypatch.setattr(itinerary, "get_settings", lambda: fixture_service.settings)
     monkeypatch.setattr(

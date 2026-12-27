@@ -1,4 +1,4 @@
-"""What reaching a stop costs besides its own price (`access_fees`, specs/025).
+"""What reaching a stop costs besides its own price (`access_fees`).
 
 A summit stop of Bà Nà is priced `included`: the Sun World ticket pays for it and for
 the cable car. Cù Lao Chàm needs the Cửa Đại cano. A plan pays each stop's own price,
