@@ -43,18 +43,20 @@ class AuthController extends ChangeNotifier {
   String? errorMessage;
   bool busy = false;
   Future<String?>? _refreshInFlight;
+  Future<void>? _capabilitiesInFlight;
   int _authEpoch = 0;
 
   bool _isAuthRejection(Object error) =>
       error is ApiException &&
       (error.statusCode == 401 || error.statusCode == 403);
 
-  Future<void> initialize() async {
+  Future<void> _fetchCapabilities({bool retryTransient = false}) async {
     Future<Map<String, dynamic>> loadCapabilities() async {
       try {
         return await repository.capabilities();
       } on ApiException catch (error) {
-        if (error.statusCode == 502 || error.statusCode == 503) {
+        if (retryTransient &&
+            (error.statusCode == 502 || error.statusCode == 503)) {
           // Hosted backend (e.g. Render Free) may return a brief 502 while waking up.
           await Future<void>.delayed(const Duration(seconds: 2));
           return await repository.capabilities();
@@ -76,6 +78,30 @@ class AuthController extends ChangeNotifier {
       googleAvailable = false;
       developmentInboxEnabled = false;
     }
+  }
+
+  /// Re-checks backend auth capabilities (e.g. after a hosted cold start or reconnect).
+  Future<void> refreshCapabilities() {
+    if (_capabilitiesInFlight != null) return _capabilitiesInFlight!;
+    final previousGoogle = googleAvailable;
+    final previousInbox = developmentInboxEnabled;
+    final previousOrigin = googleAuthorizationOrigin;
+    final previousMobileRedirect = googleMobileRedirectUri;
+    final task = () async {
+      await _fetchCapabilities();
+      if (googleAvailable != previousGoogle ||
+          developmentInboxEnabled != previousInbox ||
+          googleAuthorizationOrigin != previousOrigin ||
+          googleMobileRedirectUri != previousMobileRedirect) {
+        notifyListeners();
+      }
+    }();
+    _capabilitiesInFlight = task.whenComplete(() => _capabilitiesInFlight = null);
+    return _capabilitiesInFlight!;
+  }
+
+  Future<void> initialize() async {
+    await _fetchCapabilities(retryTransient: true);
     repository.setRefreshHandler(_refreshAfterUnauthorized);
     String? token;
     try {

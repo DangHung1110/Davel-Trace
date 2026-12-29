@@ -34,6 +34,9 @@ class _SignInScreenState extends State<SignInScreen>
 
   void _openForm() {
     widget.controller.clearMessages();
+    if (!widget.controller.googleAvailable) {
+      unawaited(widget.controller.refreshCapabilities());
+    }
     setState(() => _showForm = true);
     if (MediaQuery.disableAnimationsOf(context)) {
       _sheetController.value = 1.0;
@@ -290,8 +293,14 @@ class _SignInScreenState extends State<SignInScreen>
                   autofillHints: const [AutofillHints.password],
                   textInputAction: TextInputAction.done,
                   onFieldSubmitted: (_) => _login(),
-                  validator: (value) =>
-                      (value ?? '').isEmpty ? 'Nhập mật khẩu của bạn.' : null,
+                  validator: (value) {
+                    final raw = value ?? '';
+                    if (raw.isEmpty) return 'Nhập mật khẩu của bạn.';
+                    if (raw != raw.trim()) {
+                      return 'Mật khẩu đang có khoảng trắng thừa ở đầu hoặc cuối.';
+                    }
+                    return null;
+                  },
                   decoration: InputDecoration(
                     labelText: 'Mật khẩu',
                     prefixIcon: const Icon(Icons.lock_outline_rounded),

@@ -27,6 +27,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
   String? _termsError;
 
   @override
+  void initState() {
+    super.initState();
+    if (!widget.controller.googleAvailable) {
+      widget.controller.refreshCapabilities();
+    }
+  }
+
+  @override
   void dispose() {
     email.dispose();
     password.dispose();

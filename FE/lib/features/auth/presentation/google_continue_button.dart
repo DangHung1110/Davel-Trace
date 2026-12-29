@@ -68,11 +68,23 @@ class GoogleContinueButton extends StatelessWidget {
   Widget build(BuildContext context) {
     if (!controller.googleAvailable) {
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Text(
-          'Google tạm thời chưa khả dụng. Bạn có thể dùng email.',
-          style: Theme.of(context).textTheme.bodySmall,
-          textAlign: TextAlign.center,
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Google tạm thời chưa khả dụng. Bạn có thể dùng email.',
+              style: Theme.of(context).textTheme.bodySmall,
+              textAlign: TextAlign.center,
+            ),
+            TextButton.icon(
+              onPressed: controller.busy
+                  ? null
+                  : () => unawaited(controller.refreshCapabilities()),
+              icon: const Icon(Icons.refresh_rounded, size: 16),
+              label: const Text('Kiểm tra lại Google'),
+            ),
+          ],
         ),
       );
     }

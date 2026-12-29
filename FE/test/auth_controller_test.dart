@@ -14,6 +14,8 @@ class FakeAuthRepository implements AuthRepository {
   String? exportPassword;
   Future<String?> Function()? refreshHandler;
   int refreshCalls = 0;
+  int capabilityCalls = 0;
+  bool failFirstCapability = false;
   Completer<AuthTokens>? refreshCompleter;
   final account = const AccountSummary(
     id: 'account-1',
@@ -45,10 +47,16 @@ class FakeAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<Map<String, dynamic>> capabilities() async => {
-    'google_sign_in': true,
-    'development_inbox': true,
-  };
+  Future<Map<String, dynamic>> capabilities() async {
+    capabilityCalls++;
+    if (failFirstCapability && capabilityCalls == 1) {
+      throw Exception('temporary startup failure');
+    }
+    return {
+      'google_sign_in': true,
+      'development_inbox': true,
+    };
+  }
   @override
   Future<String> register(String email, String password) async {
     registeredEmail = email;
@@ -224,4 +232,23 @@ void main() {
       expect(exported?['payload'], isA<Map<String, dynamic>>());
     },
   );
+
+  test('refreshCapabilities recovers Google sign-in after startup outage', () async {
+    final repository = FakeAuthRepository()..failFirstCapability = true;
+    final controller = AuthController(
+      repository: repository,
+      sessionStore: MemoryAuthSessionStore(),
+      googleSignIn: () async => AuthTokens(
+        account: repository.account,
+        accessToken: 'google-access',
+        refreshToken: 'google-refresh',
+      ),
+    );
+    await controller.initialize();
+    expect(controller.googleAvailable, isFalse);
+
+    await controller.refreshCapabilities();
+    expect(controller.googleAvailable, isTrue);
+    expect(controller.developmentInboxEnabled, isTrue);
+  });
 }
