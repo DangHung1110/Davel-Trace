@@ -613,11 +613,13 @@ class _MainShellState extends State<MainShell> {
                         ),
                       ),
                     ),
-                  if (!state.isDemoManagement && !keyboardOpen)
+                  if (!state.isDemoManagement &&
+                      !keyboardOpen &&
+                      !_canPopActiveTab)
                     Positioned.fill(
                       child: AiAssistantFloatingBubble(
                         state: state,
-                        bottomMargin: isMapRoot ? 248 : 80,
+                        bottomMargin: isMapRoot ? 404 : 80,
                         onTap: _openAiAssistant,
                       ),
                     ),

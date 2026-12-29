@@ -1640,25 +1640,27 @@ class _DepartureConfirmCard extends StatelessWidget {
               children: [
                 if (onExtend != null) ...[
                   Expanded(
+                    flex: 4,
                     child: OutlinedButton(
                       key: const Key('map-extend-stop-button'),
                       style: OutlinedButton.styleFrom(
                         minimumSize: const Size(0, 40),
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
                         shape: const StadiumBorder(),
                       ),
                       onPressed: onExtend,
                       child: Text(
-                        'Ở lại +${prompt.flexWindowMinutes} phút',
+                        '+${prompt.flexWindowMinutes} phút',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12.5),
                       ),
                     ),
                   ),
                   const SizedBox(width: 8),
                 ],
                 Expanded(
-                  flex: 2,
+                  flex: 7,
                   child: FilledButton.icon(
                     key: const Key('map-continue-route-button'),
                     style: FilledButton.styleFrom(
@@ -1671,14 +1673,13 @@ class _DepartureConfirmCard extends StatelessWidget {
                       prompt.isLastStop
                           ? Icons.check_circle_outline_rounded
                           : Icons.arrow_forward_rounded,
-                      size: 17,
+                      size: 16,
                     ),
                     label: Text(
-                      prompt.isLastStop
-                          ? 'Hoàn tất hành trình'
-                          : 'Đã xong · Tiếp tục đi',
+                      prompt.isLastStop ? 'Hoàn tất chuyến' : 'Xong · Đi tiếp',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13),
                     ),
                   ),
                 ),
