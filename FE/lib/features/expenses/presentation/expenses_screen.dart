@@ -44,6 +44,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     if (trip == null) return;
     final saved = await showModalBottomSheet<bool>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       showDragHandle: true,
       useSafeArea: true,

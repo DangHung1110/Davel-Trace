@@ -79,15 +79,16 @@ class _GroupBannerState extends State<GroupBanner> {
   Future<void> edit() async {
     final choice = await showModalBottomSheet<String>(
       context: context,
+      useRootNavigator: true,
       showDragHandle: true,
-      builder: (context) => SafeArea(
+      builder: (sheetContext) => SafeArea(
         child: ListView(
           shrinkWrap: true,
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
           children: [
             Text(
               'Ảnh bìa chuyến đi',
-              style: Theme.of(context).textTheme.titleLarge,
+              style: Theme.of(sheetContext).textTheme.titleLarge,
             ),
             const SizedBox(height: 12),
             Row(
@@ -97,7 +98,7 @@ class _GroupBannerState extends State<GroupBanner> {
                     child: Padding(
                       padding: const EdgeInsets.all(4),
                       child: InkWell(
-                        onTap: () => Navigator.pop(context, entry.key),
+                        onTap: () => Navigator.pop(sheetContext, entry.key),
                         child: Column(
                           children: [
                             ClipRRect(

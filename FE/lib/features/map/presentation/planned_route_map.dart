@@ -120,13 +120,18 @@ class _PlannedRouteMapState extends State<PlannedRouteMap> {
     final skipped = activities.length - stops.length;
     RoutePreviewData? route;
     if (stops.length >= 2 && repository is DraftRouteRepository) {
-      try {
-        route = await (repository as DraftRouteRepository).previewDraftRoute(
-          tripId,
-          places.map((entry) => entry.$1).toList(),
-        );
-      } catch (_) {
-        // Catalog coordinates are enough for an explicitly approximate line.
+      final poiIds = places.map((entry) => entry.$1).toList();
+      final draftRepo = repository as DraftRouteRepository;
+      for (var attempt = 0; attempt < 2; attempt++) {
+        try {
+          route = await draftRepo.previewDraftRoute(tripId, poiIds);
+          if (route.isRealRoute && route.geometry.length >= 2) break;
+        } catch (_) {
+          // Retry once on transient OSRM or network blip before falling back.
+        }
+        if (attempt == 0) {
+          await Future<void>.delayed(const Duration(milliseconds: 1200));
+        }
       }
     }
     return (
@@ -205,6 +210,10 @@ class _PlannedRouteMapState extends State<PlannedRouteMap> {
           showBackButton: true,
           hasFloatingDock: widget.hasFloatingDock,
           onOpenItinerary: widget.onBack,
+          onRetryRoute: () {
+            if (!mounted) return;
+            setState(() => _preview = _loadPreview());
+          },
         );
       }
       return Scaffold(

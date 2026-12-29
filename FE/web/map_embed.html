@@ -178,6 +178,13 @@
       let playbackSpeed = 1.0;
       let playbackTimeline = null;
       let lastArrivedStopIndex = -1;
+      let awaitingConfirmPhaseIndex = -1;
+      let confirmedDwellPhases = new Set();
+      let clockShiftMinutes = 0;
+      let extraDwellPhaseIndex = -1;
+      let extraDwellRemainingMs = 0;
+      let extraDwellTotalMs = 0;
+      let extraDwellStartClock = 0;
       let lastTickEmitAt = 0;
       let lastClockApplyAt = 0;
       let lastEmittedTone = "";
@@ -993,13 +1000,13 @@
             tCursor += dwellEach;
           }
         } else {
-          // Scheduled itinerary simulation: calm scenic speed + proportional pause at every stop
+          // Scheduled itinerary simulation: calm scenic road speed + proportional pause at every stop
           // + continuous day-to-night lighting progression synced to itinerary clock!
           for (let i = 0; i < validStops.length; i++) {
             if (i > 0) {
               const legMeters = Math.max(0, stopDistances[i] - stopDistances[i - 1]);
-              // Slower, easy-to-follow cruising speed: ~3.8s to 10.5s per leg
-              const legMs = Math.round(Math.min(10500, Math.max(3800, legMeters * 3.8)));
+              // Calm, realistic cruising speed along roads: ~7.0s to 18.0s per leg
+              const legMs = Math.round(Math.min(18000, Math.max(7000, legMeters * 6.5)));
               const prevEnd = startMins[i - 1] + dwellMins[i - 1];
               const nextStart = Math.max(prevEnd + 5, startMins[i]);
               phases.push({
@@ -1014,8 +1021,8 @@
               });
               tCursor += legMs;
             }
-            // Scaled dwell pause proportional to scheduled stay (2.0s – 3.8s)
-            const dwellMs = Math.round(Math.min(3800, Math.max(2000, dwellMins[i] * 30)));
+            // Scaled dwell pause proportional to scheduled stay (3.0s – 5.5s)
+            const dwellMs = Math.round(Math.min(5500, Math.max(3000, dwellMins[i] * 48)));
             phases.push({
               type: "dwell",
               stopIndex: i,
@@ -1042,22 +1049,25 @@
 
       function sampleTimeline(timeline, elapsedMs, coordinates, lengths) {
         const clamped = Math.max(0, Math.min(timeline.totalMs, elapsedMs));
-        let phase = timeline.phases[timeline.phases.length - 1];
-        for (const p of timeline.phases) {
-          if (clamped <= p.endMs) {
-            phase = p;
+        let phaseIndex = timeline.phases.length - 1;
+        let phase = timeline.phases[phaseIndex];
+        for (let idx = 0; idx < timeline.phases.length; idx++) {
+          if (clamped <= timeline.phases[idx].endMs) {
+            phaseIndex = idx;
+            phase = timeline.phases[idx];
             break;
           }
         }
         const span = Math.max(1, phase.endMs - phase.startMs);
         const ratio = Math.max(0, Math.min(1, (clamped - phase.startMs) / span));
         const dist = phase.fromDist + (phase.toDist - phase.fromDist) * ratio;
-        const simMinutes = Math.round(
-          phase.clockStart + (phase.clockEnd - phase.clockStart) * ratio,
-        );
+        const simMinutes =
+          Math.round(phase.clockStart + (phase.clockEnd - phase.clockStart) * ratio) +
+          clockShiftMinutes;
         const progress = timeline.totalMeters > 0 ? dist / timeline.totalMeters : 0;
         const pose = pointAtProgress(coordinates, lengths, progress);
         return {
+          phaseIndex,
           phase,
           ratio,
           simMinutes,
@@ -1067,9 +1077,39 @@
         };
       }
 
+      function emitDeparturePrompt(phaseIndex, phase) {
+        awaitingConfirmPhaseIndex = phaseIndex;
+        followRouteCamera = false;
+        const nextStop = routeStops[phase.stopIndex + 1] || null;
+        const departMinutes = phase.clockEnd + clockShiftMinutes;
+        const currentSimTone = toneForMinutes(departMinutes);
+        if (!manualToneLocked && playbackTimeline?.hasSchedule) {
+          applyClockAtmosphere(departMinutes, currentRain);
+        }
+        notifyParent("routeTick", {
+          stopIndex: phase.stopIndex,
+          phase: "awaiting_confirm",
+          simMinutes: departMinutes,
+          tone: currentSimTone,
+          progress: playbackTimeline ? playbackElapsedMs / playbackTimeline.totalMs : 0,
+        });
+        notifyParent("routeStopReadyToDepart", {
+          stopIndex: phase.stopIndex,
+          title: phase.stop?.title || `Điểm ${phase.stopIndex + 1}`,
+          nextTitle: nextStop?.title || "",
+          departMinutes,
+          flexWindowMinutes: 20,
+          isLastStop: phase.stopIndex >= routeStops.length - 1,
+        });
+      }
+
       function playRoute() {
         if (routeCoordinates.length < 2) {
           notifyParent("routeFinished");
+          return;
+        }
+        if (awaitingConfirmPhaseIndex >= 0 && extraDwellPhaseIndex < 0) {
+          // Already waiting for user departure confirmation at current stop.
           return;
         }
         cancelAnimationFrame(animationId);
@@ -1077,9 +1117,12 @@
         if (!playbackTimeline) {
           playbackTimeline = buildPlaybackTimeline(routeStops, routeCoordinates, lengths);
         }
-        if (playbackElapsedMs >= playbackTimeline.totalMs) {
+        if (playbackElapsedMs >= playbackTimeline.totalMs && extraDwellPhaseIndex < 0) {
           playbackElapsedMs = 0;
           lastArrivedStopIndex = -1;
+          awaitingConfirmPhaseIndex = -1;
+          confirmedDwellPhases = new Set();
+          clockShiftMinutes = 0;
           manualToneLocked = false;
         }
         animationLastNow = performance.now();
@@ -1093,7 +1136,11 @@
         if (!manualToneLocked && playbackTimeline.hasSchedule) {
           applyClockAtmosphere(initial.simMinutes, currentRain);
         }
-        if (initial.phase.type === "dwell" && initial.phase.stopIndex !== lastArrivedStopIndex) {
+        if (
+          extraDwellPhaseIndex < 0 &&
+          initial.phase.type === "dwell" &&
+          initial.phase.stopIndex !== lastArrivedStopIndex
+        ) {
           lastArrivedStopIndex = initial.phase.stopIndex;
           notifyParent("routeStopArrived", {
             stopIndex: initial.phase.stopIndex,
@@ -1118,10 +1165,83 @@
         function frame(now) {
           const dt = Math.max(0, now - animationLastNow);
           animationLastNow = now;
-          playbackElapsedMs = Math.min(
+
+          // Handle "+20 minutes extra stay" extension smoothly at the current stop.
+          if (extraDwellPhaseIndex >= 0 && playbackTimeline) {
+            const phase = playbackTimeline.phases[extraDwellPhaseIndex];
+            extraDwellRemainingMs = Math.max(0, extraDwellRemainingMs - dt * playbackSpeed);
+            const ratio = extraDwellTotalMs > 0 ? 1 - extraDwellRemainingMs / extraDwellTotalMs : 1;
+            const simMinutes = Math.round(extraDwellStartClock + 20 * ratio);
+            if (!manualToneLocked && now - lastClockApplyAt > 180) {
+              applyClockAtmosphere(simMinutes, currentRain);
+              lastClockApplyAt = now;
+            }
+            const currentSimTone = toneForMinutes(simMinutes);
+            if (now - lastTickEmitAt > 200 || currentSimTone !== lastEmittedTone) {
+              lastTickEmitAt = now;
+              lastEmittedTone = currentSimTone;
+              notifyParent("routeTick", {
+                stopIndex: phase.stopIndex,
+                phase: "dwell",
+                simMinutes,
+                tone: currentSimTone,
+                progress: playbackElapsedMs / playbackTimeline.totalMs,
+              });
+            }
+            if (extraDwellRemainingMs <= 0) {
+              const finishedIdx = extraDwellPhaseIndex;
+              extraDwellPhaseIndex = -1;
+              clockShiftMinutes += 20;
+              emitDeparturePrompt(finishedIdx, phase);
+              return;
+            }
+            animationId = requestAnimationFrame(frame);
+            return;
+          }
+
+          const nextElapsed = Math.min(
             playbackTimeline.totalMs,
             playbackElapsedMs + dt * playbackSpeed,
           );
+
+          // For scheduled trips, pause at the end of each stop's dwell until user confirms departure.
+          if (playbackTimeline.hasSchedule) {
+            for (let idx = 0; idx < playbackTimeline.phases.length; idx++) {
+              const p = playbackTimeline.phases[idx];
+              if (
+                p.type === "dwell" &&
+                !confirmedDwellPhases.has(idx) &&
+                nextElapsed >= p.endMs
+              ) {
+                playbackElapsedMs = p.endMs;
+                const stopSample = sampleTimeline(
+                  playbackTimeline,
+                  playbackElapsedMs,
+                  routeCoordinates,
+                  lengths,
+                );
+                carMarker.setLngLat(stopSample.point);
+                if (typeof carMarker.setRotation === "function") {
+                  carMarker.setRotation(stopSample.angle);
+                }
+                if (p.stopIndex !== lastArrivedStopIndex) {
+                  lastArrivedStopIndex = p.stopIndex;
+                  notifyParent("routeStopArrived", {
+                    stopIndex: p.stopIndex,
+                    title: p.stop?.title || `Điểm ${p.stopIndex + 1}`,
+                    time: p.stop?.time || "",
+                    durationMinutes: p.durationMinutes || 0,
+                    simMinutes: p.clockStart + clockShiftMinutes,
+                    tone: toneForMinutes(p.clockStart + clockShiftMinutes),
+                  });
+                }
+                emitDeparturePrompt(idx, p);
+                return;
+              }
+            }
+          }
+
+          playbackElapsedMs = nextElapsed;
           const sample = sampleTimeline(playbackTimeline, playbackElapsedMs, routeCoordinates, lengths);
           carMarker.setLngLat(sample.point);
           if (typeof carMarker.setRotation === "function") {
@@ -1179,6 +1299,31 @@
         animationId = requestAnimationFrame(frame);
       }
 
+      function continueRoute() {
+        if (awaitingConfirmPhaseIndex < 0) return;
+        const idx = awaitingConfirmPhaseIndex;
+        confirmedDwellPhases.add(idx);
+        awaitingConfirmPhaseIndex = -1;
+        if (playbackTimeline && playbackElapsedMs >= playbackTimeline.totalMs) {
+          followRouteCamera = false;
+          notifyParent("routeFinished");
+          return;
+        }
+        playRoute();
+      }
+
+      function extendStop() {
+        if (awaitingConfirmPhaseIndex < 0 || !playbackTimeline) return;
+        const phase = playbackTimeline.phases[awaitingConfirmPhaseIndex];
+        if (!phase) return;
+        extraDwellPhaseIndex = awaitingConfirmPhaseIndex;
+        awaitingConfirmPhaseIndex = -1;
+        extraDwellTotalMs = 2400;
+        extraDwellRemainingMs = 2400;
+        extraDwellStartClock = phase.clockEnd + clockShiftMinutes;
+        playRoute();
+      }
+
       function pauseRoute() {
         cancelAnimationFrame(animationId);
         followRouteCamera = false;
@@ -1189,6 +1334,12 @@
         followRouteCamera = false;
         playbackElapsedMs = 0;
         lastArrivedStopIndex = -1;
+        awaitingConfirmPhaseIndex = -1;
+        confirmedDwellPhases = new Set();
+        clockShiftMinutes = 0;
+        extraDwellPhaseIndex = -1;
+        extraDwellRemainingMs = 0;
+        extraDwellTotalMs = 0;
         manualToneLocked = false;
         lastEmittedTone = "";
         if (routeCoordinates.length > 1) {
@@ -1282,6 +1433,12 @@
         playbackTimeline = null;
         playbackElapsedMs = 0;
         lastArrivedStopIndex = -1;
+        awaitingConfirmPhaseIndex = -1;
+        confirmedDwellPhases = new Set();
+        clockShiftMinutes = 0;
+        extraDwellPhaseIndex = -1;
+        extraDwellRemainingMs = 0;
+        extraDwellTotalMs = 0;
         lastEmittedTone = "";
         const quality = route?.quality || "unavailable";
         if (routeCoordinates.length > 1) {
@@ -1323,6 +1480,10 @@
             renderTrip(message.stops || [], message.route || null, Boolean(message.autoPlay));
           } else if (message?.type === "playRoute") {
             playRoute();
+          } else if (message?.type === "continueRoute") {
+            continueRoute();
+          } else if (message?.type === "extendStop") {
+            extendStop();
           } else if (message?.type === "pauseRoute") {
             pauseRoute();
           } else if (message?.type === "resetRoute") {

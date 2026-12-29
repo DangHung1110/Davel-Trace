@@ -1,4 +1,5 @@
 import 'package:davel_trace/app.dart';
+import 'package:davel_trace/features/planning/presentation/plan_metadata.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -123,5 +124,48 @@ void main() {
     expect(expenseLabel, findsOneWidget);
     expect(find.text('50.000 ₫'), findsNWidgets(2));
     expect(repository.expenses.single.amountVnd, 50000);
+  });
+
+  testWidgets('deleting a trip closes dialog cleanly without blank screen', (
+    tester,
+  ) async {
+    final repository = FakeManagementRepository(seeded: true);
+    await tester.pumpWidget(DavelTraceApp(repository: repository));
+    await tester.pumpAndSettle();
+
+    await tapKey(tester, 'open-trip-trip-1');
+    expect(find.text('Cuối tuần Đà Nẵng'), findsOneWidget);
+    expect(find.byKey(const Key('open-plan-with-ai-button')), findsNothing);
+
+    await tester.tap(find.byTooltip('Tùy chọn chuyến đi'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Xóa chuyến đi'));
+    await tester.pumpAndSettle();
+    expect(find.text('Xóa chuyến đi?'), findsOneWidget);
+
+    await tester.tap(find.text('Xác nhận'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Xóa chuyến đi?'), findsNothing);
+    expect(find.text('Chuyến đi của bạn'), findsOneWidget);
+    expect(find.text('Chưa có chuyến đi'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('friendlyPlanWarning hides internal weather and pool-count dev notes', () {
+    expect(
+      friendlyPlanWarning(
+        'khong lay duoc du bao thoi tiet, dung nhiet do gia dinh 30.0C (mua coi nhu 0%)',
+      ),
+      isNull,
+    );
+    expect(
+      friendlyPlanWarning('chi tra 1 phuong an dap ung du yeu cau'),
+      isNull,
+    );
+    expect(
+      friendlyPlanWarning('chi phi la uoc tinh, co the thay doi thuc te'),
+      'Chi phí trong lịch là mức ước tính, có thể thay đổi thực tế.',
+    );
   });
 }

@@ -264,9 +264,9 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
   List<_AiChatEntry> get _entries => AiChatHistory.instance._entriesFor(_tripKey);
 
   static const _quickSuggestions = [
-    'Đi biển Mỹ Khê, ăn mì Quảng và uống cà phê chiều',
-    'Ghé Bảo tàng Chăm, tránh nơi quá đông, lịch nhẹ nhàng',
-    'Khám phá Bán đảo Sơn Trà và ngắm Cầu Rồng buổi tối',
+    'Biển Mỹ Khê, mì Quảng & cà phê chiều',
+    'Bảo tàng Chăm, lịch nhẹ ít đông',
+    'Bán đảo Sơn Trà & Cầu Rồng buổi tối',
   ];
 
   @override

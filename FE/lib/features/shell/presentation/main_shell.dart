@@ -409,6 +409,7 @@ class _MainShellState extends State<MainShell> {
                   tripTitle: state.activeTrip?.title,
                   routePreview: state.routePreview,
                   onOpenItinerary: _openItineraryFromMap,
+                  onRetryRoute: () => unawaited(state.loadRoutePreview()),
                 )
               : const SizedBox.shrink(),
         ),

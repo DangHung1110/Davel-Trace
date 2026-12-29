@@ -25,6 +25,7 @@ class MapScreen extends StatefulWidget {
     this.isDraft = false,
     this.showBackButton = false,
     this.hasFloatingDock = true,
+    this.onRetryRoute,
   });
 
   final List<MapStop> stops;
@@ -37,15 +38,36 @@ class MapScreen extends StatefulWidget {
   final bool isDraft;
   final bool showBackButton;
   final bool hasFloatingDock;
+  final VoidCallback? onRetryRoute;
 
   @override
   State<MapScreen> createState() => _MapScreenState();
+}
+
+class _DeparturePrompt {
+  const _DeparturePrompt({
+    required this.stopIndex,
+    required this.title,
+    required this.nextTitle,
+    required this.departMinutes,
+    required this.flexWindowMinutes,
+    required this.isLastStop,
+  });
+
+  final int stopIndex;
+  final String title;
+  final String nextTitle;
+  final int departMinutes;
+  final int flexWindowMinutes;
+  final bool isLastStop;
 }
 
 class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   int _playRequest = 0;
   int _pauseRequest = 0;
   int _resetRequest = 0;
+  int _continueRequest = 0;
+  int _extendStopRequest = 0;
   int _locateRequest = 0;
   int _reloadMapRequest = 0;
   int _zoomInRequest = 0;
@@ -61,6 +83,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   bool _manualTone = false;
   int? _simMinutes;
   String? _simPhase;
+  _DeparturePrompt? _pendingDeparture;
   double _playbackSpeed = 1.0;
   bool _rain = false;
   MapLocation? _userLocation;
@@ -296,10 +319,37 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   }
 
   void _play() => setState(() {
+    if (_pendingDeparture != null) {
+      _pendingDeparture = null;
+      _continueRequest++;
+      _isPlaying = true;
+      return;
+    }
     _playRequest++;
     _isPlaying = true;
     _manualTone = false;
     _toneOverride = null;
+  });
+
+  void _confirmDeparture() => setState(() {
+    _pendingDeparture = null;
+    _simPhase = 'travel';
+    _isPlaying = true;
+    _continueRequest++;
+  });
+
+  void _extendCurrentStop() => setState(() {
+    final current = _pendingDeparture;
+    _pendingDeparture = null;
+    _simPhase = 'dwell';
+    _isPlaying = true;
+    _extendStopRequest++;
+    if (current != null) {
+      showAppInfo(
+        context,
+        'Ở lại thêm ${current.flexWindowMinutes} phút tại ${current.title}.',
+      );
+    }
   });
 
   void _pause() => setState(() {
@@ -313,6 +363,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     _simMinutes = null;
     _simPhase = null;
     _simTone = null;
+    _pendingDeparture = null;
     _manualTone = false;
     _toneOverride = null;
     _resetRequest++;
@@ -325,6 +376,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         _pauseRequest++;
         _isPlaying = false;
       }
+      _pendingDeparture = null;
       _activeStopIndex =
           (_activeStopIndex + delta + widget.stops.length) %
           widget.stops.length;
@@ -343,6 +395,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       _simMinutes = null;
       _simPhase = null;
       _simTone = null;
+      _pendingDeparture = null;
       if (_activeStopIndex >= widget.stops.length) {
         _activeStopIndex = 0;
       }
@@ -392,6 +445,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
               playRequest: _playRequest,
               pauseRequest: _pauseRequest,
               resetRequest: _resetRequest,
+              continueRequest: _continueRequest,
+              extendStopRequest: _extendStopRequest,
               locateRequest: _locateRequest,
               userLocation: _userLocation,
               routePreview: _displayRoute,
@@ -435,6 +490,47 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                   detail: detail,
                 );
               },
+              onStopReadyToDepart: (
+                stopIndex,
+                title,
+                nextTitle,
+                departMinutes,
+                flexWindowMinutes,
+                isLastStop,
+              ) {
+                if (!mounted) return;
+                final safeIdx = widget.stops.isEmpty
+                    ? 0
+                    : stopIndex.clamp(0, widget.stops.length - 1);
+                final stop = widget.stops.isEmpty ? null : widget.stops[safeIdx];
+                final displayName = title.trim().isNotEmpty
+                    ? title.trim()
+                    : (stop?.title ?? 'Điểm dừng ${safeIdx + 1}');
+                final nextStopName = nextTitle.trim().isNotEmpty
+                    ? nextTitle.trim()
+                    : (safeIdx + 1 < widget.stops.length
+                          ? widget.stops[safeIdx + 1].title
+                          : '');
+                setState(() {
+                  _activeStopIndex = safeIdx;
+                  _simMinutes = departMinutes;
+                  _simPhase = 'awaiting_confirm';
+                  _pendingDeparture = _DeparturePrompt(
+                    stopIndex: safeIdx,
+                    title: displayName,
+                    nextTitle: nextStopName,
+                    departMinutes: departMinutes,
+                    flexWindowMinutes: flexWindowMinutes,
+                    isLastStop: isLastStop,
+                  );
+                });
+                showAppInfo(
+                  context,
+                  isLastStop
+                      ? 'Đã xong thời gian dự kiến tại $displayName.'
+                      : 'Đã hết giờ tại $displayName — nên tiếp tục đi (±$flexWindowMinutes phút).',
+                );
+              },
               onSimulationTick: (stopIndex, phase, simMinutes, tone, _) {
                 if (!mounted) return;
                 final safeIdx = widget.stops.isEmpty
@@ -458,6 +554,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                   setState(() {
                     _isPlaying = false;
                     _simPhase = null;
+                    _pendingDeparture = null;
                   });
                   showAppSuccess(
                     context,
@@ -636,30 +733,54 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 402),
                 child: PointerInterceptor(
-                  child: _Mvp3MapSheet(
-                    maxHeight: constraints.maxHeight * .38,
-                    tripTitle: widget.tripTitle,
-                    activeStop: activeStop,
-                    activeIndex: _activeStopIndex,
-                    stopCount: widget.stops.length,
-                    routePreview: _displayRoute,
-                    isPlaying: _isPlaying,
-                    simClockLabel: _simMinutes == null
-                        ? null
-                        : _formatClock(_simMinutes!),
-                    simPhase: _simPhase,
-                    playbackSpeed: _playbackSpeed,
-                    onCycleSpeed: _cyclePlaybackSpeed,
-                    onPrev: widget.stops.length > 1
-                        ? () => _stepStop(-1)
-                        : null,
-                    onNext: widget.stops.length > 1 ? () => _stepStop(1) : null,
-                    onPlay: (_displayRoute?.geometry.length ?? 0) >= 2
-                        ? _play
-                        : null,
-                    onPause: _isPlaying ? _pause : null,
-                    onOpenPoi: widget.onOpenItinerary,
-                    isDraft: widget.isDraft,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_pendingDeparture case final prompt?) ...[
+                        _DepartureConfirmCard(
+                          prompt: prompt,
+                          earlyWindow: _formatClock(
+                            prompt.departMinutes - prompt.flexWindowMinutes,
+                          ),
+                          lateWindow: _formatClock(
+                            prompt.departMinutes + prompt.flexWindowMinutes,
+                          ),
+                          onContinue: _confirmDeparture,
+                          onExtend: prompt.isLastStop
+                              ? null
+                              : _extendCurrentStop,
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                      _Mvp3MapSheet(
+                        maxHeight: constraints.maxHeight * .38,
+                        tripTitle: widget.tripTitle,
+                        activeStop: activeStop,
+                        activeIndex: _activeStopIndex,
+                        stopCount: widget.stops.length,
+                        routePreview: _displayRoute,
+                        isPlaying: _isPlaying,
+                        simClockLabel: _simMinutes == null
+                            ? null
+                            : _formatClock(_simMinutes!),
+                        simPhase: _simPhase,
+                        playbackSpeed: _playbackSpeed,
+                        onCycleSpeed: _cyclePlaybackSpeed,
+                        onPrev: widget.stops.length > 1
+                            ? () => _stepStop(-1)
+                            : null,
+                        onNext: widget.stops.length > 1
+                            ? () => _stepStop(1)
+                            : null,
+                        onPlay: (_displayRoute?.geometry.length ?? 0) >= 2
+                            ? _play
+                            : null,
+                        onPause: _isPlaying ? _pause : null,
+                        onOpenPoi: widget.onOpenItinerary,
+                        isDraft: widget.isDraft,
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -896,9 +1017,16 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
             label: switch (_displayRoute?.quality) {
               'road_route' =>
                 'Tuyến đường · ${(_displayRoute!.distanceM / 1000).toStringAsFixed(1)} km',
-              'matrix_estimate' || 'interpolated' => 'Đường nối minh họa',
+              'matrix_estimate' || 'interpolated' =>
+                widget.onRetryRoute != null
+                    ? 'Đường nối minh họa · Tải lại'
+                    : 'Đường nối minh họa',
               _ => 'Chưa có tuyến',
             },
+            onTap:
+                _displayRoute?.quality != 'road_route'
+                    ? widget.onRetryRoute
+                    : null,
           ),
         if (_locationMessage != null || _userLocation != null)
           Padding(
@@ -1164,7 +1292,9 @@ class _Mvp3MapSheet extends StatelessWidget {
                                   borderRadius: BorderRadius.circular(12),
                                 ),
                                 child: Text(
-                                  simPhase == 'dwell'
+                                  simPhase == 'awaiting_confirm'
+                                      ? '$simClockLabel · Xác nhận'
+                                      : simPhase == 'dwell'
                                       ? '$simClockLabel · Dừng'
                                       : simClockLabel!,
                                   maxLines: 1,
@@ -1420,14 +1550,179 @@ class _Mvp3MapSheet extends StatelessWidget {
   }
 }
 
-class _MapPill extends StatelessWidget {
-  const _MapPill({required this.icon, required this.label});
-  final IconData icon;
-  final String label;
+class _DepartureConfirmCard extends StatelessWidget {
+  const _DepartureConfirmCard({
+    required this.prompt,
+    required this.earlyWindow,
+    required this.lateWindow,
+    required this.onContinue,
+    this.onExtend,
+  });
+
+  final _DeparturePrompt prompt;
+  final String earlyWindow;
+  final String lateWindow;
+  final VoidCallback onContinue;
+  final VoidCallback? onExtend;
 
   @override
   Widget build(BuildContext context) {
     final t = context.mvp3;
+    return DecoratedBox(
+      key: const Key('map-departure-confirm-card'),
+      decoration: BoxDecoration(
+        color: t.paper.withValues(alpha: 0.98),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: t.accent.withValues(alpha: 0.35), width: 1.2),
+        boxShadow: t.cardShadow,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: t.soft,
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    prompt.isLastStop
+                        ? Icons.flag_rounded
+                        : Icons.directions_rounded,
+                    color: t.accent,
+                    size: 19,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        prompt.isLastStop
+                            ? 'Đã xong điểm cuối: ${prompt.title}'
+                            : 'Hết giờ dự kiến tại ${prompt.title}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: t.ink,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          height: 1.25,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        prompt.isLastStop
+                            ? 'Bạn đã hoàn tất các điểm trong ngày (linh hoạt ±${prompt.flexWindowMinutes} phút: $earlyWindow – $lateWindow).'
+                            : 'Nên di chuyển tới ${prompt.nextTitle.isNotEmpty ? prompt.nextTitle : 'điểm tiếp theo'} · linh hoạt ±${prompt.flexWindowMinutes} phút ($earlyWindow – $lateWindow).',
+                        style: TextStyle(
+                          color: t.muted,
+                          fontSize: 12,
+                          height: 1.35,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                if (onExtend != null) ...[
+                  Expanded(
+                    child: OutlinedButton(
+                      key: const Key('map-extend-stop-button'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 40),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        shape: const StadiumBorder(),
+                      ),
+                      onPressed: onExtend,
+                      child: Text(
+                        'Ở lại +${prompt.flexWindowMinutes} phút',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                Expanded(
+                  flex: 2,
+                  child: FilledButton.icon(
+                    key: const Key('map-continue-route-button'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 40),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      shape: const StadiumBorder(),
+                    ),
+                    onPressed: onContinue,
+                    icon: Icon(
+                      prompt.isLastStop
+                          ? Icons.check_circle_outline_rounded
+                          : Icons.arrow_forward_rounded,
+                      size: 17,
+                    ),
+                    label: Text(
+                      prompt.isLastStop
+                          ? 'Hoàn tất hành trình'
+                          : 'Đã xong · Tiếp tục đi',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MapPill extends StatelessWidget {
+  const _MapPill({required this.icon, required this.label, this.onTap});
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.mvp3;
+    final content = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: t.accent, size: 14),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: t.ink,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                fontFeatures: AppTheme.tabularFigures,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(Mvp3Radii.full),
@@ -1436,29 +1731,10 @@ class _MapPill extends StatelessWidget {
       child: Material(
         color: t.paper.withValues(alpha: 0.96),
         shape: StadiumBorder(side: BorderSide(color: t.line)),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, color: t.accent, size: 14),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: t.ink,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: AppTheme.tabularFigures,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
+        clipBehavior: Clip.antiAlias,
+        child: onTap != null
+            ? InkWell(onTap: onTap, child: content)
+            : content,
       ),
     );
   }

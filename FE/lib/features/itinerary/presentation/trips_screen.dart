@@ -37,6 +37,7 @@ class TripsScreen extends StatefulWidget {
     if (state.activeProfile == null) {
       final profile = await showModalBottomSheet<Map<String, dynamic>>(
         context: context,
+        useRootNavigator: true,
         isScrollControlled: true,
         useSafeArea: true,
         showDragHandle: true,

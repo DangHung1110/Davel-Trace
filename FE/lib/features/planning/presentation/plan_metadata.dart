@@ -319,7 +319,7 @@ String? friendlyPlanWarning(String raw) {
       : trimmed;
   if (text.isEmpty) return null;
   final lower = text.toLowerCase();
-  // Hide purely internal solver/data-pipeline notes from end users.
+  // Hide purely internal solver/data-pipeline/fallback notes from end users.
   if (lower.contains('snapshot') ||
       lower.contains('lane a') ||
       lower.contains('noi long bo dem') ||
@@ -330,6 +330,11 @@ String? friendlyPlanWarning(String raw) {
       lower.contains('khong loc theo khu vuc') ||
       lower.contains('du lieu nay chua chia khu vuc') ||
       lower.contains('plan_polish_fallback') ||
+      lower.contains('khong lay duoc du bao thoi tiet') ||
+      lower.contains('nhiet do gia dinh') ||
+      lower.contains('mua coi nhu 0%') ||
+      lower.contains('chua co du bao thoi tiet') ||
+      RegExp(r'chi tra \d+ phuong an dap ung du yeu cau').hasMatch(lower) ||
       RegExp(r'^template\s+.+:\s*khong co ung vien').hasMatch(lower)) {
     return null;
   }
@@ -405,13 +410,6 @@ String? friendlyPlanWarning(String raw) {
   ).firstMatch(text);
   if (blockedAct != null) {
     return 'Hoạt động "${blockedAct[1]}" chưa phù hợp với hồ sơ sức khỏe hoặc sở thích của bạn.';
-  }
-  final exactMatch = RegExp(
-    r'chi tra (\d+) phuong an dap ung du yeu cau',
-    caseSensitive: false,
-  ).firstMatch(lower);
-  if (exactMatch != null) {
-    return 'Tìm thấy ${exactMatch[1]} phương án đáp ứng đầy đủ yêu cầu của bạn.';
   }
   if (lower.startsWith('phuong an chua dap ung diem bat buoc:')) {
     final rest = text.substring(text.indexOf(':') + 1).trim();

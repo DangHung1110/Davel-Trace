@@ -243,7 +243,7 @@ test('native mobile WebView bridge emits via DavelMapNative and receives via __d
   assert.equal(nativeMessages.at(-1).type, 'mapUserPan');
 });
 
-test('timed route playback pauses at scheduled stops, emits arrival alerts, and shifts lighting from morning to night', () => {
+test('timed route playback pauses at scheduled stops, awaits departure confirmation (+20m flex), and shifts lighting from morning to night', () => {
   const f = fixture();
   f.map.emit('load');
   f.send({
@@ -267,19 +267,46 @@ test('timed route playback pauses at scheduled stops, emits arrival alerts, and 
     },
   });
   f.send({ type: 'playRoute' });
-  // Advance in 500ms steps up to 30 seconds to hit all 3 stops and day->night tones
-  for (let ms = 500; ms <= 30000; ms += 500) {
-    f.advanceTo(ms);
-  }
+  let clockMs = 0;
+  const runUntil = (predicate, maxSteps = 80) => {
+    for (let i = 0; i < maxSteps; i++) {
+      if (predicate()) return true;
+      clockMs += 500;
+      f.advanceTo(clockMs);
+    }
+    return predicate();
+  };
+
+  // Stop 1 arrives and waits for confirmation instead of auto-departing
+  assert.ok(runUntil(() => f.messages.some(m => m.type === 'routeStopReadyToDepart' && m.stopIndex === 0)));
+  const firstPrompt = f.messages.find(m => m.type === 'routeStopReadyToDepart' && m.stopIndex === 0);
+  assert.equal(firstPrompt.title, 'Bãi biển Mỹ Khê');
+  assert.equal(firstPrompt.nextTitle, 'Cầu Rồng');
+  assert.equal(firstPrompt.flexWindowMinutes, 20);
+  assert.equal(firstPrompt.isLastStop, false);
+
+  // User taps "Ở lại +20 phút", clock shifts by +20m and prompts again
+  f.send({ type: 'extendStop' });
+  assert.ok(runUntil(() => f.messages.filter(m => m.type === 'routeStopReadyToDepart' && m.stopIndex === 0).length === 2));
+  const extendedPrompt = f.messages.filter(m => m.type === 'routeStopReadyToDepart' && m.stopIndex === 0)[1];
+  assert.equal(extendedPrompt.departMinutes, firstPrompt.departMinutes + 20);
+
+  // User confirms departure -> drives calmly to Stop 2 -> waits for confirmation
+  f.send({ type: 'continueRoute' });
+  assert.ok(runUntil(() => f.messages.some(m => m.type === 'routeStopReadyToDepart' && m.stopIndex === 1)));
+
+  // Confirm Stop 2 -> drives calmly to Stop 3 (last stop) -> waits for final confirmation
+  f.send({ type: 'continueRoute' });
+  assert.ok(runUntil(() => f.messages.some(m => m.type === 'routeStopReadyToDepart' && m.stopIndex === 2 && m.isLastStop === true)));
+
+  // Confirm Stop 3 -> finishes cleanly
+  f.send({ type: 'continueRoute' });
+  assert.equal(f.messages.at(-1).type, 'routeFinished');
+
   const arrivals = f.messages.filter(m => m.type === 'routeStopArrived');
   assert.equal(arrivals.length, 3);
-  assert.equal(arrivals[0].title, 'Bãi biển Mỹ Khê');
-  assert.equal(arrivals[1].title, 'Cầu Rồng');
-  assert.equal(arrivals[2].title, 'Chợ đêm Sơn Trà');
-
   const tones = new Set(f.messages.filter(m => m.type === 'routeTick').map(m => m.tone));
   assert.ok(tones.has('a') || tones.has('noon'), 'expected daytime tone');
   assert.ok(tones.has('dusk') || tones.has('b'), 'expected dusk/night tone');
-  assert.equal(f.messages.at(-1).type, 'routeFinished');
   assert.deepEqual(f.errors, []);
 });

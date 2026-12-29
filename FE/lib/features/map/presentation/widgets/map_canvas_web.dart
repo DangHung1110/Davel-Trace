@@ -39,8 +39,11 @@ class MapCanvas extends StatefulWidget {
     this.zoomOutRequest = 0,
     this.focusStopRequest = 0,
     this.focusedStop,
+    this.continueRequest = 0,
+    this.extendStopRequest = 0,
     this.onPlaybackFinished,
     this.onStopArrived,
+    this.onStopReadyToDepart,
     this.onSimulationTick,
   });
 
@@ -50,7 +53,9 @@ class MapCanvas extends StatefulWidget {
       pauseRequest,
       resetRequest,
       locateRequest,
-      reloadRequest;
+      reloadRequest,
+      continueRequest,
+      extendStopRequest;
   final MapLocation? userLocation;
   final RoutePreviewData? routePreview;
   final bool followUser;
@@ -64,6 +69,15 @@ class MapCanvas extends StatefulWidget {
     int durationMinutes,
   )?
   onStopArrived;
+  final void Function(
+    int stopIndex,
+    String title,
+    String nextTitle,
+    int departMinutes,
+    int flexWindowMinutes,
+    bool isLastStop,
+  )?
+  onStopReadyToDepart;
   final void Function(
     int stopIndex,
     String phase,
@@ -100,7 +114,7 @@ class _MapCanvasState extends State<MapCanvas> {
       'api': ApiConfig.baseUrl,
       'tone': widget.mapTone,
       'rain': widget.rain ? '1' : '0',
-      'v': '6',
+      'v': '8',
       if (retry > 0) 'retry': '$retry',
     },
   ).toString();
@@ -178,6 +192,15 @@ class _MapCanvasState extends State<MapCanvas> {
               (data['simMinutes'] as num?)?.round() ?? 480,
               (data['durationMinutes'] as num?)?.round() ?? 0,
             );
+          case 'routeStopReadyToDepart':
+            widget.onStopReadyToDepart?.call(
+              (data['stopIndex'] as num?)?.toInt() ?? 0,
+              data['title']?.toString() ?? '',
+              data['nextTitle']?.toString() ?? '',
+              (data['departMinutes'] as num?)?.round() ?? 480,
+              (data['flexWindowMinutes'] as num?)?.round() ?? 20,
+              data['isLastStop'] == true,
+            );
           case 'routeTick':
             widget.onSimulationTick?.call(
               (data['stopIndex'] as num?)?.toInt() ?? 0,
@@ -218,6 +241,12 @@ class _MapCanvasState extends State<MapCanvas> {
     _bridge.updateTrip(widget.stops, widget.routeRevision, widget.routePreview);
     if (widget.playRequest != oldWidget.playRequest) {
       _bridge.command('playRoute');
+    }
+    if (widget.continueRequest != oldWidget.continueRequest) {
+      _bridge.command('continueRoute');
+    }
+    if (widget.extendStopRequest != oldWidget.extendStopRequest) {
+      _bridge.command('extendStop');
     }
     if (widget.pauseRequest != oldWidget.pauseRequest) {
       _bridge.command('pauseRoute');

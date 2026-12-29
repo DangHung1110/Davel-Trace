@@ -40,8 +40,11 @@ class MapCanvas extends StatefulWidget {
     this.zoomOutRequest = 0,
     this.focusStopRequest = 0,
     this.focusedStop,
+    this.continueRequest = 0,
+    this.extendStopRequest = 0,
     this.onPlaybackFinished,
     this.onStopArrived,
+    this.onStopReadyToDepart,
     this.onSimulationTick,
   });
 
@@ -56,6 +59,8 @@ class MapCanvas extends StatefulWidget {
   final bool followUser;
   final VoidCallback? onUserPan;
   final int reloadRequest;
+  final int continueRequest;
+  final int extendStopRequest;
   final ValueChanged<String>? onMapError;
   final VoidCallback? onMapReady;
   final VoidCallback? onPlaybackFinished;
@@ -67,6 +72,15 @@ class MapCanvas extends StatefulWidget {
     int durationMinutes,
   )?
   onStopArrived;
+  final void Function(
+    int stopIndex,
+    String title,
+    String nextTitle,
+    int departMinutes,
+    int flexWindowMinutes,
+    bool isLastStop,
+  )?
+  onStopReadyToDepart;
   final void Function(
     int stopIndex,
     String phase,
@@ -115,7 +129,7 @@ class _MapCanvasState extends State<MapCanvas> {
           'api': ApiConfig.baseUrl,
           'tone': widget.mapTone,
           'rain': widget.rain ? '1' : '0',
-          'v': '7',
+          'v': '8',
           if (retry > 0) 'retry': '$retry',
         },
       );
@@ -172,6 +186,15 @@ class _MapCanvasState extends State<MapCanvas> {
             data['title']?.toString() ?? '',
             (data['simMinutes'] as num?)?.round() ?? 480,
             (data['durationMinutes'] as num?)?.round() ?? 0,
+          );
+        case 'routeStopReadyToDepart':
+          widget.onStopReadyToDepart?.call(
+            (data['stopIndex'] as num?)?.toInt() ?? 0,
+            data['title']?.toString() ?? '',
+            data['nextTitle']?.toString() ?? '',
+            (data['departMinutes'] as num?)?.round() ?? 480,
+            (data['flexWindowMinutes'] as num?)?.round() ?? 20,
+            data['isLastStop'] == true,
           );
         case 'routeTick':
           widget.onSimulationTick?.call(
@@ -296,6 +319,12 @@ class _MapCanvasState extends State<MapCanvas> {
       );
       if (widget.playRequest != oldWidget.playRequest) {
         bridge.command('playRoute');
+      }
+      if (widget.continueRequest != oldWidget.continueRequest) {
+        bridge.command('continueRoute');
+      }
+      if (widget.extendStopRequest != oldWidget.extendStopRequest) {
+        bridge.command('extendStop');
       }
       if (widget.pauseRequest != oldWidget.pauseRequest) {
         bridge.command('pauseRoute');

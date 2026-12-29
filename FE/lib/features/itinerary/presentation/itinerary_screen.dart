@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../shared/widgets/ai_assistant_chat.dart';
@@ -146,6 +148,7 @@ class ItineraryScreen extends StatelessWidget {
   }) async {
     final data = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       showDragHandle: true,
       useSafeArea: true,
@@ -177,6 +180,7 @@ class ItineraryScreen extends StatelessWidget {
       await state.deleteActiveTrip();
       if (context.mounted) {
         showAppSuccess(context, 'Đã chuyển chuyến đi vào thùng rác.');
+        onBack?.call();
       }
     } catch (_) {
       if (context.mounted) _error(context, state.errorMessage);
@@ -331,102 +335,29 @@ class ItineraryScreen extends StatelessWidget {
                           ],
                         ),
                         const SizedBox(height: 14),
-                        LayoutBuilder(
-                          builder: (context, constraints) {
-                            final t = context.mvp3;
-                            final compactRow =
-                                !state.isDemoManagement &&
-                                constraints.maxWidth >= 320 &&
-                                MediaQuery.textScalerOf(context).scale(14) <=
-                                    18;
-                            final btnShape = RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            );
-                            final planButton = FilledButton.icon(
-                              key: const Key('open-planning-button'),
-                              style: FilledButton.styleFrom(
-                                minimumSize: const Size(0, 46),
-                                shape: btnShape,
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton.icon(
+                            key: const Key('open-planning-button'),
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(0, 48),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
                               ),
-                              onPressed: state.isMutating
-                                  ? null
-                                  : () => Navigator.of(context).push(
-                                      MaterialPageRoute<void>(
-                                        builder: (_) => PlanningScreen(
-                                          state: state,
-                                          groupApi: groupApi,
-                                        ),
+                            ),
+                            onPressed: state.isMutating
+                                ? null
+                                : () => Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => PlanningScreen(
+                                        state: state,
+                                        groupApi: groupApi,
                                       ),
                                     ),
-                              icon: const Icon(
-                                Icons.route_rounded,
-                                size: 18,
-                              ),
-                              label: Text(
-                                compactRow
-                                    ? 'Lập lịch'
-                                    : 'Lập lịch cho chuyến đi',
-                              ),
-                            );
-                            if (state.isDemoManagement) return planButton;
-                            final aiButton = OutlinedButton.icon(
-                              key: const Key('open-plan-with-ai-button'),
-                              style: OutlinedButton.styleFrom(
-                                minimumSize: const Size(0, 46),
-                                shape: btnShape,
-                                backgroundColor: t.paper,
-                                foregroundColor: t.accent,
-                                side: BorderSide(color: t.line),
-                              ),
-                              onPressed:
-                                  state.isMutating ||
-                                      state.isPlanning ||
-                                      state.isInterpreting
-                                  ? null
-                                  : () => showAiAssistantChat(
-                                      context,
-                                      state: state,
-                                      isGroup: groupApi != null,
-                                      onOpenPlanning: () {
-                                        if (!context.mounted) return;
-                                        Navigator.of(context).push<void>(
-                                          MaterialPageRoute(
-                                            builder: (_) => PlanningScreen(
-                                              state: state,
-                                              groupApi: groupApi,
-                                            ),
-                                          ),
-                                        );
-                                      },
-                                    ),
-                              icon: Icon(
-                                Icons.chat_bubble_outline_rounded,
-                                size: 18,
-                                color: t.accent,
-                              ),
-                              label: Text(
-                                compactRow ? 'Trợ lý AI' : 'Trò chuyện với AI',
-                                style: TextStyle(color: t.accent),
-                              ),
-                            );
-                            if (compactRow) {
-                              return Row(
-                                children: [
-                                  Expanded(child: planButton),
-                                  const SizedBox(width: 10),
-                                  Expanded(child: aiButton),
-                                ],
-                              );
-                            }
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                planButton,
-                                const SizedBox(height: 8),
-                                aiButton,
-                              ],
-                            );
-                          },
+                                  ),
+                            icon: const Icon(Icons.route_rounded, size: 19),
+                            label: const Text('Lập lịch cho chuyến đi'),
+                          ),
                         ),
                         if (itinerary != null) ...[
                           for (final warning
@@ -804,6 +735,7 @@ class _PlanningPanelState extends State<_PlanningPanel> {
     final tripId = state.activeTrip?.id;
     final hotel = await showModalBottomSheet<PoiItem>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       showDragHandle: true,
       useSafeArea: true,
@@ -836,6 +768,7 @@ class _PlanningPanelState extends State<_PlanningPanel> {
     if (!context.mounted) return;
     await showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       showDragHandle: true,
       useSafeArea: true,
@@ -1824,6 +1757,7 @@ class TripArchiveButton extends StatelessWidget {
     ),
     onPressed: () => showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       showDragHandle: true,
       builder: (sheetContext) => AnimatedBuilder(
         animation: state,
@@ -2563,8 +2497,10 @@ class _ActivityEditorState extends State<ActivityEditor> {
   late final TextEditingController _time;
   late final TextEditingController _duration;
   late final TextEditingController _cost;
-  final _search = TextEditingController();
+  Timer? _searchDebounce;
+  int _searchEpoch = 0;
   String? _poiId;
+  String? _selectedPoiName;
   String _category = 'visit';
   List<PoiItem> _results = [];
   bool _searching = false;
@@ -2599,12 +2535,14 @@ class _ActivityEditorState extends State<ActivityEditor> {
     );
     _cost = TextEditingController(text: '${item?.estimatedCostVnd ?? 0}');
     _poiId = item?.poiId;
+    _selectedPoiName = item?.poiId != null ? item?.title : null;
     final rawCategory = item?.category.trim() ?? '';
     _category = rawCategory.isEmpty ? 'visit' : rawCategory;
   }
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     for (final controller in [
       _title,
       _notes,
@@ -2613,45 +2551,67 @@ class _ActivityEditorState extends State<ActivityEditor> {
       _time,
       _duration,
       _cost,
-      _search,
     ]) {
       controller.dispose();
     }
     super.dispose();
   }
 
-  Future<void> _findPoi() async {
+  void _onTitleChanged(String value) {
+    final trimmed = value.trim();
+    if (_poiId != null && trimmed != (_selectedPoiName ?? '').trim()) {
+      setState(() {
+        _poiId = null;
+        _selectedPoiName = null;
+      });
+    }
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 260), () {
+      if (mounted) unawaited(_findPoi(trimmed));
+    });
+  }
+
+  Future<void> _findPoi([String? rawQuery]) async {
+    final query = (rawQuery ?? _title.text).trim();
+    final epoch = ++_searchEpoch;
     setState(() {
       _searching = true;
       _searchedEmpty = false;
       _searchError = null;
     });
     try {
-      final found = await widget.state.searchPois(_search.text.trim());
-      if (!mounted) return;
+      final found = await widget.state.searchPois(query);
+      if (!mounted || epoch != _searchEpoch) return;
       setState(() {
         _results = found;
-        _searchedEmpty = found.isEmpty;
+        _searchedEmpty = query.isNotEmpty && found.isEmpty;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || epoch != _searchEpoch) return;
       setState(() {
         _results = [];
         _searchError =
             widget.state.errorMessage ?? 'Không thể tìm địa điểm lúc này.';
       });
     } finally {
-      if (mounted) setState(() => _searching = false);
+      if (mounted && epoch == _searchEpoch) {
+        setState(() => _searching = false);
+      }
     }
   }
 
   void _selectPoi(PoiItem poi) {
+    _searchDebounce?.cancel();
+    _searchEpoch++;
     setState(() {
       _poiId = poi.id;
+      _selectedPoiName = poi.name;
       _title.text = poi.name;
+      _title.selection = TextSelection.collapsed(offset: poi.name.length);
       _lat.text = '${poi.latitude}';
       _lon.text = '${poi.longitude}';
       _results = [];
+      _searching = false;
       _searchedEmpty = false;
       _searchError = null;
     });
@@ -2667,6 +2627,7 @@ class _ActivityEditorState extends State<ActivityEditor> {
     if (!mounted) return;
     final selected = await showModalBottomSheet<bool>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (sheetContext) => SafeArea(
@@ -2814,97 +2775,142 @@ class _ActivityEditorState extends State<ActivityEditor> {
             ),
             const SizedBox(height: 6),
             const Text(
-              'Chọn địa điểm có sẵn để hiển thị trên tuyến bản đồ. Hoạt động riêng được lưu vào lịch trình.',
+              'Nhập tên địa điểm để chọn từ gợi ý Đà Nẵng (hiển thị trên bản đồ) hoặc tự ghi hoạt động riêng.',
               style: TextStyle(fontSize: 12),
             ),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    key: const Key('poi-search-field'),
-                    controller: _search,
-                    decoration: const InputDecoration(
-                      labelText: 'Tìm địa điểm',
-                      hintText: 'Cầu Rồng, biển, cà phê…',
-                    ),
-                    onSubmitted: (_) => _findPoi(),
-                  ),
-                ),
-                const SizedBox(width: 7),
-                IconButton.filledTonal(
-                  key: const Key('search-poi-button'),
-                  onPressed: _searching ? null : _findPoi,
-                  icon: _searching
-                      ? const SizedBox.square(
+            TextFormField(
+              key: const Key('activity-title-field'),
+              controller: _title,
+              onChanged: _onTitleChanged,
+              onTap: () {
+                if (_results.isEmpty && _poiId == null && !_searching) {
+                  unawaited(_findPoi(_title.text));
+                }
+              },
+              textInputAction: TextInputAction.search,
+              onFieldSubmitted: (value) => unawaited(_findPoi(value)),
+              decoration: InputDecoration(
+                labelText: 'Tên địa điểm',
+                hintText: 'Gõ Cầu Rồng, biển Mỹ Khê, cà phê…',
+                prefixIcon: const Icon(Icons.place_outlined, size: 20),
+                suffixIcon: _searching
+                    ? const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: SizedBox.square(
                           dimension: 18,
                           child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.search_rounded),
-                ),
-              ],
+                        ),
+                      )
+                    : _title.text.isNotEmpty
+                    ? IconButton(
+                        tooltip: 'Xóa',
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                        onPressed: () {
+                          _searchDebounce?.cancel();
+                          _title.clear();
+                          setState(() {
+                            _poiId = null;
+                            _selectedPoiName = null;
+                            _results = [];
+                            _searchedEmpty = false;
+                            _searchError = null;
+                          });
+                        },
+                      )
+                    : null,
+              ),
+              validator: _required,
             ),
+            if (_poiId != null) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                children: [
+                  InputChip(
+                    avatar: Icon(
+                      Icons.check_circle_rounded,
+                      size: 16,
+                      color: context.mvp3.accent,
+                    ),
+                    label: const Text('Đã gắn điểm trên bản đồ'),
+                    backgroundColor: context.mvp3.soft,
+                    side: BorderSide(
+                      color: context.mvp3.accent.withValues(alpha: 0.25),
+                    ),
+                    deleteIcon: const Icon(Icons.close_rounded, size: 16),
+                    onDeleted: () => setState(() {
+                      _poiId = null;
+                      _selectedPoiName = null;
+                    }),
+                  ),
+                ],
+              ),
+            ],
             if (_searchError != null) ...[
               const SizedBox(height: 8),
               AppInlineAlert(
                 message: _searchError!,
                 onDismiss: () => setState(() => _searchError = null),
               ),
-            ] else if (_searchedEmpty) ...[
+            ] else if (_searchedEmpty && _poiId == null) ...[
               const SizedBox(height: 8),
               const AppInlineAlert(
                 kind: AppAlertKind.info,
                 message:
-                    'Không tìm thấy địa điểm khớp. Bạn vẫn có thể nhập tên hoạt động riêng bên dưới.',
+                    'Không có địa điểm trùng khớp trong danh mục — bạn vẫn có thể lưu làm hoạt động riêng.',
               ),
             ],
             if (_results.isNotEmpty)
-              Container(
-                constraints: const BoxConstraints(maxHeight: 180),
-                margin: const EdgeInsets.only(top: 6),
-                decoration: BoxDecoration(
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Material(
                   color: context.mvp3.paper,
-                  border: Border.all(color: context.mvp3.line),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  itemCount: _results.length,
-                  itemBuilder: (_, index) {
-                    final poi = _results[index];
-                    return ListTile(
-                      dense: true,
-                      title: Text(poi.name),
-                      subtitle: Text(
-                        '${poiTypeLabel(poi.type)} · ${poi.verified ? 'Đã xác minh' : 'Chưa xác minh'}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      trailing: IconButton(
-                        tooltip: 'Giờ mở cửa và giá',
-                        icon: Icon(
-                          poi.verified
-                              ? Icons.verified_outlined
-                              : Icons.info_outline,
-                          size: 19,
-                          color: poi.verified
-                              ? AppColors.primary
-                              : AppColors.warning,
-                        ),
-                        onPressed: () => _showPoiDetails(poi),
-                      ),
-                      onTap: () => _selectPoi(poi),
-                    );
-                  },
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: BorderSide(color: context.mvp3.line),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 200),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: _results.length,
+                      separatorBuilder: (_, _) =>
+                          Divider(height: 1, color: context.mvp3.line),
+                      itemBuilder: (_, index) {
+                        final poi = _results[index];
+                        return ListTile(
+                          dense: true,
+                          leading: Icon(
+                            Icons.location_on_outlined,
+                            size: 20,
+                            color: context.mvp3.accent,
+                          ),
+                          title: Text(
+                            poi.name,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          subtitle: Text(
+                            poiTypeLabel(poi.type),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          trailing: IconButton(
+                            tooltip: 'Giờ mở cửa và giá',
+                            icon: Icon(
+                              Icons.info_outline_rounded,
+                              size: 19,
+                              color: context.mvp3.muted,
+                            ),
+                            onPressed: () => _showPoiDetails(poi),
+                          ),
+                          onTap: () => _selectPoi(poi),
+                        );
+                      },
+                    ),
+                  ),
                 ),
               ),
-            const SizedBox(height: 10),
-            TextFormField(
-              key: const Key('activity-title-field'),
-              controller: _title,
-              decoration: const InputDecoration(labelText: 'Tên địa điểm'),
-              validator: _required,
-            ),
             if (widget.state.isDemoManagement) ...[
               const SizedBox(height: 10),
               Row(
@@ -3071,12 +3077,13 @@ Future<bool> _confirm(
 }) async =>
     await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      useRootNavigator: true,
+      builder: (dialogContext) => AlertDialog(
         title: Text(title),
         content: Text(message),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.pop(dialogContext, false),
             child: const Text('Hủy'),
           ),
           FilledButton(
@@ -3086,7 +3093,7 @@ Future<bool> _confirm(
                     foregroundColor: Colors.white,
                   )
                 : null,
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.pop(dialogContext, true),
             child: const Text('Xác nhận'),
           ),
         ],
