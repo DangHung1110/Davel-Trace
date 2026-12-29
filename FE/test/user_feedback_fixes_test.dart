@@ -1,0 +1,415 @@
+import 'package:davel_trace/app.dart';
+import 'package:davel_trace/app_state.dart';
+import 'package:davel_trace/core/auth/auth_session_store.dart';
+import 'package:davel_trace/core/errors/api_exception.dart';
+import 'package:davel_trace/features/auth/application/auth_controller.dart';
+import 'package:davel_trace/features/auth/data/auth_repository.dart';
+import 'package:davel_trace/features/auth/domain/models.dart';
+import 'package:davel_trace/features/auth/presentation/security_screen.dart';
+import 'package:davel_trace/features/expenses/presentation/expenses_screen.dart';
+import 'package:davel_trace/features/itinerary/presentation/itinerary_screen.dart';
+import 'package:davel_trace/features/management/data/demo_management_repository.dart';
+import 'package:davel_trace/features/map/data/live_weather_service.dart';
+import 'package:davel_trace/features/map/presentation/map_screen.dart';
+import 'package:davel_trace/features/planning/data/planning_repository.dart';
+import 'package:davel_trace/features/planning/domain/models.dart';
+import 'package:davel_trace/shared/widgets/ai_chat_history.dart';
+import 'package:davel_trace/theme/app_theme.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _MemorySessionStore implements AuthSessionStore {
+  String? _token;
+  @override
+  Future<void> clear() async => _token = null;
+  @override
+  Future<String?> readRefreshToken() async => _token;
+  @override
+  Future<void> writeRefreshToken(String token) async => _token = token;
+}
+
+class _StubAuthRepo implements AuthRepository {
+  _StubAuthRepo({required this.account, this.sessionList = const []});
+  final AccountSummary account;
+  final List<IdentitySession> sessionList;
+  String? lastChangedCurrent;
+  String? lastChangedNew;
+
+  @override
+  Future<Map<String, dynamic>> capabilities() async => {'google_sign_in': true};
+  @override
+  Future<void> changePassword(String current, String next) async {
+    lastChangedCurrent = current;
+    lastChangedNew = next;
+  }
+
+  @override
+  Future<void> confirmDeletionCancel(String token) async {}
+  @override
+  Future<Map<String, dynamic>> createExport(String password) async => {};
+  @override
+  Future<void> deleteAccount(String password) async {}
+  @override
+  Future<String> developmentToken(String email, String purpose) async => 'tok';
+  @override
+  Future<AuthTokens> login(String email, String password) async =>
+      AuthTokens(account: account, accessToken: 'a', refreshToken: 'r');
+  @override
+  Future<void> logout() async {}
+  @override
+  Future<AccountSummary> me() async => account;
+  @override
+  Future<AuthTokens> refresh(String refreshToken) async =>
+      AuthTokens(account: account, accessToken: 'a', refreshToken: 'r');
+  @override
+  Future<String> register(String email, String password) async => 'sent';
+  @override
+  Future<void> requestDeletionCancel(String email) async {}
+  @override
+  Future<void> requestRecovery(String email) async {}
+  @override
+  Future<void> resendVerification(String email) async {}
+  @override
+  Future<void> resetPassword(String token, String password) async {}
+  @override
+  Future<void> revokeSession(String id) async {}
+  @override
+  Future<List<IdentitySession>> sessions() async => sessionList;
+  @override
+  void setAccessToken(String? value) {}
+  @override
+  void setRefreshHandler(Future<String?> Function()? handler) {}
+  @override
+  Future<void> verify(String token) async {}
+}
+
+class _FakePlanningRepo implements PlanningRepository {
+  bool throwStaleOnAccept = false;
+
+  @override
+  Future<PlanningResult> requestPlan(Map<String, dynamic> payload) async =>
+      PlanningResult(
+        requestId: 'req-1',
+        items: const [
+          PlanAlternative(
+            id: 'alt-1',
+            profile: 'balanced',
+            activities: [
+              {
+                'poi_id': 'son-tra',
+                'name': 'Bán đảo Sơn Trà',
+                'start': '08:00',
+                'end': '10:00',
+                'cost_vnd': 150000,
+              },
+              {
+                'poi_id': 'mi-quang',
+                'name': 'Mì Quảng Ếch',
+                'start': '11:30',
+                'end': '12:30',
+                'category': 'restaurant',
+                'cost_vnd': 200000,
+              },
+            ],
+            rank: 1,
+            gatePassed: true,
+            dataVersion: 'v2',
+            totalCost: 610000,
+            totalKm: 18.4,
+            totalMinutes: 300,
+          ),
+          PlanAlternative(
+            id: 'alt-2',
+            profile: 'savings',
+            activities: [
+              {
+                'poi_id': 'my-khe',
+                'name': 'Biển Mỹ Khê',
+                'start': '08:00',
+                'end': '10:00',
+              },
+            ],
+            rank: 2,
+            gatePassed: true,
+            dataVersion: 'v2',
+            totalCost: 300000,
+            totalKm: 10.0,
+            totalMinutes: 180,
+          ),
+        ],
+      );
+
+  @override
+  Future<AcceptanceSummary> accept(
+    String alternativeId,
+    String idempotencyKey,
+  ) async {
+    if (throwStaleOnAccept) {
+      throw const ApiException(
+        'ALTERNATIVE_STALE',
+        'Phương án không còn có thể chọn.',
+        statusCode: 409,
+      );
+    }
+    return AcceptanceSummary(
+      id: 'acc-1',
+      selectedAt: DateTime(2026, 12, 29, 21, 0),
+      versionId: 'ver-1',
+    );
+  }
+
+  @override
+  Future<void> logExpense(String tripId, Map<String, dynamic> expense) async {}
+}
+
+void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  tearDown(() {
+    AiChatHistory.instance.clearAll();
+    LiveWeatherService.clearCache();
+  });
+
+  test('defaultMapToneForHour maps real local time cleanly', () {
+    expect(defaultMapToneForHour(7), 'a'); // Sáng
+    expect(defaultMapToneForHour(13), 'noon'); // Trưa
+    expect(defaultMapToneForHour(17), 'dusk'); // Chiều
+    expect(defaultMapToneForHour(21), 'b'); // Tối
+    expect(defaultMapToneForHour(2), 'b'); // Tối khuya
+  });
+
+  test('Deleting active trip purges its isolated AI chat session', () async {
+    final repo = DemoManagementRepository();
+    final state = AppState(repo, planningRepository: _FakePlanningRepo());
+    await state.initialize();
+    final tripId = state.activeTrip!.id;
+
+    AiChatHistory.instance.entriesFor(tripId).add(
+      AiChatEntry(
+        kind: AiBubbleKind.user,
+        text: 'Đi Mỹ Khê và ăn mì Quảng',
+        tripId: tripId,
+      ),
+    );
+    expect(AiChatHistory.instance.hasEntries(tripId), isTrue);
+
+    await state.deleteActiveTrip();
+    expect(AiChatHistory.instance.hasEntries(tripId), isFalse);
+  });
+
+  test(
+    'Accepting a plan supersedes sibling alternatives and stale 409 clears dead plans',
+    () async {
+      final planning = _FakePlanningRepo();
+      final state = AppState(
+        DemoManagementRepository(),
+        planningRepository: planning,
+      );
+      await state.initialize();
+      await state.requestPlan();
+      expect(state.planAlternatives, hasLength(2));
+
+      await state.acceptAlternative(state.planAlternatives.first);
+      expect(state.activeSavedPlan, isNotNull);
+      expect(state.activeSavedPlan!.plan.totalCost, 610000);
+      expect(state.planAlternatives[0].selectable, isTrue);
+      expect(state.planAlternatives[1].selectable, isFalse);
+
+      // Re-request and simulate 409 ALTERNATIVE_STALE on accept.
+      await state.requestPlan();
+      planning.throwStaleOnAccept = true;
+      await state.acceptAlternative(state.planAlternatives.first);
+      expect(state.activeAlternative, isNull);
+      expect(state.currentPlanningRequestId, isNull);
+      expect(state.errorMessage, contains('hết hiệu lực'));
+    },
+  );
+
+  testWidgets(
+    'ExpensesScreen reflects accepted plan total cost immediately when actual spend is 0',
+    (tester) async {
+      final repo = DemoManagementRepository();
+      final state = AppState(repo, planningRepository: _FakePlanningRepo());
+      await state.initialize();
+      // Remove existing demo expenses so actual spend = 0.
+      for (final exp in List.of(state.expenses)) {
+        await state.deleteExpense(exp);
+      }
+      await state.requestPlan();
+      await state.acceptAlternative(state.planAlternatives.first);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(body: ExpensesScreen(state: state)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('theme-toggle-button')), findsNothing);
+      expect(find.byKey(const Key('accepted-plan-expense-card')), findsOneWidget);
+      expect(find.textContaining('610.000'), findsWidgets);
+    },
+  );
+
+  testWidgets(
+    'Only Profile screen has a theme switch; top headers never show moon button',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        DavelTraceApp(repository: DemoManagementRepository()),
+      );
+      await tester.pumpAndSettle();
+
+      // Trips tab: no moon button in AppHeader.
+      expect(find.byKey(const Key('theme-toggle-button')), findsNothing);
+
+      // Switch to Expenses tab: no moon button in AppHeader.
+      await tester.tap(find.text('Chi tiêu'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('theme-toggle-button')), findsNothing);
+
+      // Switch to Profile tab: no moon button in AppHeader, ONLY account-theme-switch.
+      await tester.tap(find.text('Hồ sơ'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('theme-toggle-button')), findsNothing);
+      expect(find.byKey(const Key('account-theme-switch')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'SecurityScreen distinguishes Google-managed accounts vs email password change',
+    (tester) async {
+      final googleRepo = _StubAuthRepo(
+        account: const AccountSummary(
+          id: 'u-gg',
+          email: 'vancuong@gmail.com',
+          status: 'active',
+          roles: ['traveler'],
+          googleLinked: true,
+        ),
+        sessionList: const [
+          IdentitySession(
+            id: 's-1',
+            deviceLabel: 'Google / Davel Mobile',
+            current: true,
+          ),
+        ],
+      );
+      final googleCtrl = AuthController(
+        repository: googleRepo,
+        sessionStore: _MemorySessionStore(),
+      );
+      await googleCtrl.login('vancuong@gmail.com', 'ignored');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: SecurityScreen(
+            key: const ValueKey('google-security'),
+            controller: googleCtrl,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('security-google-password-note')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('security-change-password-button')),
+        findsNothing,
+      );
+
+      final emailRepo = _StubAuthRepo(
+        account: const AccountSummary(
+          id: 'u-em',
+          email: 'hung.demo@davel.vn',
+          status: 'active',
+          roles: ['traveler'],
+          googleLinked: false,
+        ),
+      );
+      final emailCtrl = AuthController(
+        repository: emailRepo,
+        sessionStore: _MemorySessionStore(),
+      );
+      await emailCtrl.login('hung.demo@davel.vn', 'DavelDemo123!');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: SecurityScreen(
+            key: const ValueKey('email-security'),
+            controller: emailCtrl,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('security-change-password-button')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'MapScreen displays live Đà Nẵng weather pill and auto-enables rain when raining',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(
+            body: MapScreen(
+              stops: const [],
+              planRevision: 1,
+              onOpenItinerary: () {},
+              clock: () => DateTime(2026, 12, 29, 21, 15),
+              weatherFetcher: () async => LiveWeatherSnapshot(
+                tempC: 22.4,
+                rainProb: 0.75,
+                isRaining: true,
+                conditionLabel: 'Có mưa',
+                source: 'open-meteo',
+                fetchedAt: DateTime(2026, 12, 29, 21, 15),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('map-live-weather-pill')), findsOneWidget);
+      expect(find.textContaining('22°C'), findsOneWidget);
+      expect(find.textContaining('Có mưa'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'PlanningScreen centers header and shows inline trip summary + edit button in live mode',
+    (tester) async {
+      final state = AppState(
+        DemoManagementRepository(),
+        planningRepository: _FakePlanningRepo(),
+      );
+      await state.initialize();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: PlanningScreen(state: state),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final appBar = tester.widget<AppBar>(find.byType(AppBar));
+      expect(appBar.centerTitle, isTrue);
+      expect(find.text('Lập lịch chuyến đi'), findsOneWidget);
+    },
+  );
+}

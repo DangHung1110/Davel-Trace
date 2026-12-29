@@ -448,7 +448,7 @@ class _MainShellState extends State<MainShell> {
                 sync.conflictCount > 0 ||
                 sync.failedCount > 0)
           OfflineSyncBanner(state: state),
-        if (state.errorMessage != null)
+        if (state.errorMessage != null && !_canPopActiveTab)
           _StaleDataBanner(
             message: state.errorMessage!,
             onRetry: state.refresh,

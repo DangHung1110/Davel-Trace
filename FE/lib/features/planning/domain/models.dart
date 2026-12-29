@@ -49,29 +49,31 @@ class PlanAlternative {
 
   bool get selectable => selectabilityState != 'superseded';
 
-  PlanAlternative copyWith({List<Map<String, dynamic>>? activities}) =>
-      PlanAlternative(
-        id: id,
-        profile: profile,
-        activities: activities ?? this.activities,
-        rank: rank,
-        gatePassed: gatePassed,
-        dataVersion: dataVersion,
-        totalCost: totalCost,
-        totalKm: totalKm,
-        totalMinutes: totalMinutes,
-        shortageReason: shortageReason,
-        accessFees: accessFees,
-        segments: segments,
-        transfers: transfers,
-        warnings: warnings,
-        activityMatches: activityMatches,
-        mustVisitConflicts: mustVisitConflicts,
-        mustVisitOverride: mustVisitOverride,
-        window: window,
-        gpsOrigin: gpsOrigin,
-        selectabilityState: selectabilityState,
-      );
+  PlanAlternative copyWith({
+    List<Map<String, dynamic>>? activities,
+    String? selectabilityState,
+  }) => PlanAlternative(
+    id: id,
+    profile: profile,
+    activities: activities ?? this.activities,
+    rank: rank,
+    gatePassed: gatePassed,
+    dataVersion: dataVersion,
+    totalCost: totalCost,
+    totalKm: totalKm,
+    totalMinutes: totalMinutes,
+    shortageReason: shortageReason,
+    accessFees: accessFees,
+    segments: segments,
+    transfers: transfers,
+    warnings: warnings,
+    activityMatches: activityMatches,
+    mustVisitConflicts: mustVisitConflicts,
+    mustVisitOverride: mustVisitOverride,
+    window: window,
+    gpsOrigin: gpsOrigin,
+    selectabilityState: selectabilityState ?? this.selectabilityState,
+  );
 
   factory PlanAlternative.fromJson(
     Map<String, dynamic> json, {

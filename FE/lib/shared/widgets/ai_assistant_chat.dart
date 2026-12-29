@@ -8,41 +8,10 @@ import '../../features/itinerary/presentation/planning_request_review.dart';
 import '../../features/management/domain/models.dart';
 import '../../features/planning/domain/models.dart';
 import '../../theme/app_theme.dart';
+import 'ai_chat_history.dart';
 import 'app_alerts.dart';
 
-enum _AiBubbleKind { user, assistant, proposal, plansReady, explanation, error }
-
-class _AiChatEntry {
-  const _AiChatEntry({
-    required this.kind,
-    required this.text,
-    this.proposal,
-    this.explanation,
-    this.planCount = 0,
-  });
-
-  final _AiBubbleKind kind;
-  final String text;
-  final AiInterpretationProposal? proposal;
-  final PlanExplanation? explanation;
-  final int planCount;
-}
-
-/// In-memory session chat thread keyed by trip ID so reopening the AI bubble
-/// preserves the user's recent conversation cleanly.
-class AiChatHistory {
-  AiChatHistory._();
-  static final AiChatHistory instance = AiChatHistory._();
-
-  final Map<String, List<_AiChatEntry>> _threads = {};
-
-  List<_AiChatEntry> _entriesFor(String tripKey) =>
-      _threads.putIfAbsent(tripKey, () => <_AiChatEntry>[]);
-
-  void clear(String tripKey) => _threads.remove(tripKey);
-
-  void clearAll() => _threads.clear();
-}
+export 'ai_chat_history.dart';
 
 /// Opens the single unified Messenger-style AI assistant chat sheet used across
 /// every screen in the app (Floating Bubble, Itinerary, Planning, Groups).
@@ -261,7 +230,7 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
 
   String get _tripKey => widget.state.activeTrip?.id ?? '_no_trip_';
 
-  List<_AiChatEntry> get _entries => AiChatHistory.instance._entriesFor(_tripKey);
+  List<AiChatEntry> get _entries => AiChatHistory.instance.entriesFor(_tripKey);
 
   static const _quickSuggestions = [
     'Biển Mỹ Khê, mì Quảng & cà phê chiều',
@@ -278,10 +247,11 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
     if (proposal != null &&
         !_entries.any((e) => identical(e.proposal, proposal))) {
       _entries.add(
-        _AiChatEntry(
-          kind: _AiBubbleKind.proposal,
+        AiChatEntry(
+          kind: AiBubbleKind.proposal,
           text: 'Mình đã tổng hợp yêu cầu của bạn cho chuyến đi:',
           proposal: proposal,
+          tripId: widget.state.activeTrip?.id,
         ),
       );
     }
@@ -324,10 +294,10 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
     }
     if (state.activeTrip == null) {
       setState(() {
-        _entries.add(_AiChatEntry(kind: _AiBubbleKind.user, text: text));
+        _entries.add(AiChatEntry(kind: AiBubbleKind.user, text: text));
         _entries.add(
-          const _AiChatEntry(
-            kind: _AiBubbleKind.assistant,
+          const AiChatEntry(
+            kind: AiBubbleKind.assistant,
             text:
                 'Bạn chưa chọn chuyến đi nào. Hãy tạo hoặc chọn một chuyến đi trước rồi nhắn lại cho mình nhé!',
           ),
@@ -343,7 +313,9 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
     if (preset == null) _inputController.clear();
     setState(() {
       _submitting = true;
-      _entries.add(_AiChatEntry(kind: _AiBubbleKind.user, text: text));
+      _entries.add(
+        AiChatEntry(kind: AiBubbleKind.user, text: text, tripId: tripId),
+      );
     });
     _scrollToBottom();
 
@@ -354,23 +326,29 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
       _submitting = false;
       if (state.aiProposal case final proposal?) {
         _entries.add(
-          _AiChatEntry(
-            kind: _AiBubbleKind.proposal,
+          AiChatEntry(
+            kind: AiBubbleKind.proposal,
             text: proposal.placeResolutions.isNotEmpty
                 ? 'Mình đã hiểu mong muốn của bạn, nhưng có ${proposal.placeResolutions.length} địa điểm cần bạn chọn đúng nơi muốn ghé.'
                 : 'Mình đã hiểu yêu cầu của bạn! Kiểm tra nhanh bên dưới rồi bấm xác nhận để lập 3 phương án nhé:',
             proposal: proposal,
+            tripId: tripId,
           ),
         );
       } else if (state.aiMessage case final msg? when msg.trim().isNotEmpty) {
-        _entries.add(_AiChatEntry(kind: _AiBubbleKind.assistant, text: msg));
+        _entries.add(
+          AiChatEntry(kind: AiBubbleKind.assistant, text: msg, tripId: tripId),
+        );
       } else if (state.errorMessage case final err? when err.trim().isNotEmpty) {
-        _entries.add(_AiChatEntry(kind: _AiBubbleKind.error, text: err));
+        _entries.add(
+          AiChatEntry(kind: AiBubbleKind.error, text: err, tripId: tripId),
+        );
       } else {
         _entries.add(
-          const _AiChatEntry(
-            kind: _AiBubbleKind.error,
+          AiChatEntry(
+            kind: AiBubbleKind.error,
             text: 'Trợ lý AI tạm thời chưa phản hồi. Bạn hãy thử gửi lại nhé.',
+            tripId: tripId,
           ),
         );
       }
@@ -380,39 +358,43 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
 
   Future<void> _explainCurrentPlan() async {
     final state = widget.state;
+    final tripId = state.activeTrip?.id;
     final plan =
         state.activeAlternative ?? state.savedPlanForSelectedDay?.plan;
     if (plan == null || _submitting) return;
     setState(() {
       _submitting = true;
       _entries.add(
-        const _AiChatEntry(
-          kind: _AiBubbleKind.user,
+        AiChatEntry(
+          kind: AiBubbleKind.user,
           text: 'Giải thích lý do sắp xếp lịch trình hiện tại giúp mình.',
+          tripId: tripId,
         ),
       );
     });
     _scrollToBottom();
 
     await state.explainPlan(plan);
-    if (!mounted) return;
+    if (!mounted || state.activeTrip?.id != tripId) return;
     setState(() {
       _submitting = false;
       if (state.planExplanation case final explanation?) {
         _entries.add(
-          _AiChatEntry(
-            kind: _AiBubbleKind.explanation,
+          AiChatEntry(
+            kind: AiBubbleKind.explanation,
             text: explanation.summary.replaceAll('**', ''),
             explanation: explanation,
+            tripId: tripId,
           ),
         );
       } else {
         _entries.add(
-          _AiChatEntry(
-            kind: _AiBubbleKind.error,
+          AiChatEntry(
+            kind: AiBubbleKind.error,
             text:
                 state.errorMessage ??
                 'Chưa thể tải giải thích lịch trình lúc này.',
+            tripId: tripId,
           ),
         );
       }
@@ -422,7 +404,8 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
 
   Future<void> _confirmProposalDirectly(AiInterpretationProposal proposal) async {
     final state = widget.state;
-    if (_submitting || state.isPlanning) return;
+    final tripId = state.activeTrip?.id;
+    if (_submitting || state.isPlanning || tripId == null) return;
     if (proposal.placeResolutions.isNotEmpty) {
       await _openDetailedReview(proposal);
       return;
@@ -433,25 +416,35 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
       corrections: proposal.confirmedOverrides,
       group: widget.isGroup,
     );
-    if (!mounted) return;
+    if (!mounted || state.activeTrip?.id != tripId) return;
     setState(() {
       _submitting = false;
       if (state.errorMessage != null) {
         _entries.add(
-          _AiChatEntry(kind: _AiBubbleKind.error, text: state.errorMessage!),
+          AiChatEntry(
+            kind: AiBubbleKind.error,
+            text: state.errorMessage!,
+            tripId: tripId,
+          ),
         );
       } else if (state.planAlternatives.isNotEmpty) {
         _entries.add(
-          _AiChatEntry(
-            kind: _AiBubbleKind.plansReady,
+          AiChatEntry(
+            kind: AiBubbleKind.plansReady,
             text:
                 'Đã lập xong ${state.planAlternatives.length} phương án lịch trình phù hợp cho chuyến đi của bạn!',
             planCount: state.planAlternatives.length,
+            tripId: tripId,
+            planningRequestId: state.currentPlanningRequestId,
           ),
         );
       } else if (state.aiMessage != null) {
         _entries.add(
-          _AiChatEntry(kind: _AiBubbleKind.assistant, text: state.aiMessage!),
+          AiChatEntry(
+            kind: AiBubbleKind.assistant,
+            text: state.aiMessage!,
+            tripId: tripId,
+          ),
         );
       }
     });
@@ -465,6 +458,8 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
 
   Future<void> _openDetailedReview(AiInterpretationProposal proposal) async {
     final state = widget.state;
+    final tripId = state.activeTrip?.id;
+    if (tripId == null) return;
     final corrections = await Navigator.of(
       context,
       rootNavigator: true,
@@ -481,27 +476,33 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
         ),
       ),
     );
-    if (corrections == null || !mounted) return;
+    if (corrections == null || !mounted || state.activeTrip?.id != tripId) return;
     setState(() => _submitting = true);
     _scrollToBottom();
     await state.confirmAiProposalAndPlan(
       corrections: corrections,
       group: widget.isGroup,
     );
-    if (!mounted) return;
+    if (!mounted || state.activeTrip?.id != tripId) return;
     setState(() {
       _submitting = false;
       if (state.errorMessage != null) {
         _entries.add(
-          _AiChatEntry(kind: _AiBubbleKind.error, text: state.errorMessage!),
+          AiChatEntry(
+            kind: AiBubbleKind.error,
+            text: state.errorMessage!,
+            tripId: tripId,
+          ),
         );
       } else if (state.planAlternatives.isNotEmpty) {
         _entries.add(
-          _AiChatEntry(
-            kind: _AiBubbleKind.plansReady,
+          AiChatEntry(
+            kind: AiBubbleKind.plansReady,
             text:
                 'Đã lập xong ${state.planAlternatives.length} phương án lịch trình theo yêu cầu bạn vừa rà soát!',
             planCount: state.planAlternatives.length,
+            tripId: tripId,
+            planningRequestId: state.currentPlanningRequestId,
           ),
         );
       }
@@ -557,7 +558,12 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: widget.state,
+    builder: (context, _) => _buildSheet(context),
+  );
+
+  Widget _buildSheet(BuildContext context) {
     final t = context.mvp3;
     final state = widget.state;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
@@ -924,9 +930,9 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
     );
   }
 
-  Widget _buildEntry(Mvp3Tokens t, _AiChatEntry entry) {
+  Widget _buildEntry(Mvp3Tokens t, AiChatEntry entry) {
     switch (entry.kind) {
-      case _AiBubbleKind.user:
+      case AiBubbleKind.user:
         return Align(
           alignment: Alignment.centerRight,
           child: ConstrainedBox(
@@ -954,7 +960,7 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
           ),
         );
 
-      case _AiBubbleKind.assistant:
+      case AiBubbleKind.assistant:
         return _assistantBubble(
           t,
           child: Text(
@@ -963,7 +969,7 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
           ),
         );
 
-      case _AiBubbleKind.error:
+      case AiBubbleKind.error:
         return _assistantBubble(
           t,
           background: t.errorSoft,
@@ -988,7 +994,7 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
           ),
         );
 
-      case _AiBubbleKind.proposal:
+      case AiBubbleKind.proposal:
         final proposal = entry.proposal;
         final lines = proposal == null
             ? const <String>[]
@@ -1111,7 +1117,14 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
           ),
         );
 
-      case _AiBubbleKind.plansReady:
+      case AiBubbleKind.plansReady:
+        final isStillCurrent =
+            widget.state.activeTrip != null &&
+            widget.state.activeTrip!.id == entry.tripId &&
+            widget.state.planAlternatives.isNotEmpty &&
+            (entry.planningRequestId == null ||
+                widget.state.currentPlanningRequestId ==
+                    entry.planningRequestId);
         return _assistantBubble(
           t,
           background: t.soft,
@@ -1137,23 +1150,33 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
                 ],
               ),
               const SizedBox(height: 10),
-              FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, 38),
-                  shape: const StadiumBorder(),
+              if (isStillCurrent)
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 38),
+                    shape: const StadiumBorder(),
+                  ),
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    widget.onOpenPlanning?.call();
+                  },
+                  icon: const Icon(Icons.view_agenda_outlined, size: 16),
+                  label: const Text('Xem các phương án lịch trình'),
+                )
+              else
+                Text(
+                  'Phương án này đã cũ hoặc đã được thay thế. Nhắn yêu cầu mới để lập lại nhé.',
+                  style: TextStyle(
+                    color: t.muted,
+                    fontSize: 12,
+                    fontStyle: FontStyle.italic,
+                  ),
                 ),
-                onPressed: () {
-                  Navigator.of(context).pop();
-                  widget.onOpenPlanning?.call();
-                },
-                icon: const Icon(Icons.view_agenda_outlined, size: 16),
-                label: const Text('Xem các phương án lịch trình'),
-              ),
             ],
           ),
         );
 
-      case _AiBubbleKind.explanation:
+      case AiBubbleKind.explanation:
         final explanation = entry.explanation;
         return _assistantBubble(
           t,

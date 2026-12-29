@@ -76,6 +76,11 @@ class FakeAuthRepository implements AuthRepository {
   @override
   Future<void> resetPassword(String token, String password) async {}
   @override
+  Future<void> changePassword(
+    String currentPassword,
+    String newPassword,
+  ) async {}
+  @override
   Future<void> revokeSession(String id) async {}
   @override
   Future<List<IdentitySession>> sessions() async => const [];

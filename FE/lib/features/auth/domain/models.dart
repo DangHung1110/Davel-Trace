@@ -5,6 +5,7 @@ class AccountSummary {
     required this.status,
     required this.roles,
     this.activeSessionCount = 0,
+    this.googleLinked = false,
   });
 
   factory AccountSummary.fromJson(Map<String, dynamic> json) => AccountSummary(
@@ -13,6 +14,7 @@ class AccountSummary {
     status: json['status'] as String,
     roles: (json['roles'] as List<dynamic>? ?? const []).cast<String>(),
     activeSessionCount: json['active_session_count'] as int? ?? 0,
+    googleLinked: json['google_linked'] == true,
   );
 
   final String id;
@@ -20,6 +22,7 @@ class AccountSummary {
   final String status;
   final List<String> roles;
   final int activeSessionCount;
+  final bool googleLinked;
 }
 
 class AuthTokens {

@@ -559,120 +559,267 @@ class PlanningScreen extends StatelessWidget {
   final ApiClient? groupApi;
   final bool startWithPrompt;
 
+  Future<void> _editTripDetails(BuildContext context, Trip trip) async {
+    final data = await Navigator.of(context).push<Map<String, dynamic>>(
+      MaterialPageRoute(builder: (_) => TripEditor(trip: trip)),
+    );
+    if (data == null || !context.mounted) return;
+    try {
+      await state.updateActiveTrip(data);
+      if (context.mounted) {
+        showAppSuccess(context, 'Đã cập nhật thông tin chuyến đi.');
+      }
+    } on ApiException catch (error) {
+      if (error.code == 'DATE_REDUCTION_CONFIRMATION_REQUIRED' &&
+          context.mounted) {
+        final confirmed = await _confirm(
+          context,
+          'Xóa các ngày bị rút ngắn?',
+          'Các hoạt động trong những ngày bị loại khỏi chuyến đi sẽ bị xóa.',
+        );
+        if (!confirmed) {
+          state.clearError();
+          return;
+        }
+        try {
+          await state.updateActiveTrip(data, confirmRemovedDays: true);
+          if (context.mounted) {
+            showAppSuccess(context, 'Đã cập nhật thời gian chuyến đi.');
+          }
+        } catch (_) {
+          if (context.mounted) _error(context, state.errorMessage);
+        }
+        return;
+      }
+      if (context.mounted) _error(context, state.errorMessage);
+    } catch (_) {
+      if (context.mounted) _error(context, state.errorMessage);
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text(
-        groupApi == null ? 'Lập lịch chuyến đi' : 'Lập lịch cho nhóm',
+  Widget build(BuildContext context) {
+    final t = context.mvp3;
+    return Scaffold(
+      appBar: AppBar(
+        centerTitle: true,
+        title: Text(
+          groupApi == null ? 'Lập lịch chuyến đi' : 'Lập lịch cho nhóm',
+        ),
       ),
-    ),
-    body: AnimatedBuilder(
-      animation: state,
-      builder: (context, _) => ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-        children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+      body: AnimatedBuilder(
+        animation: state,
+        builder: (context, _) {
+          final trip = state.activeTrip;
+          if (trip == null && !state.isDemoManagement) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: SurfaceCard(
+                  padding: const EdgeInsets.all(22),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconBadge(
+                        icon: Icons.luggage_outlined,
+                        background: t.soft,
+                        foreground: t.accent,
+                        size: 52,
+                        iconSize: 24,
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Chuyến đi không còn khả dụng',
+                        style: Theme.of(context).textTheme.titleMedium,
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Chuyến đi này đã bị xóa hoặc bỏ chọn. Hãy quay lại chọn chuyến đi khác.',
+                        style: Theme.of(context).textTheme.bodySmall,
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 16),
+                      FilledButton.icon(
+                        onPressed: () => Navigator.of(context).maybePop(),
+                        icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                        label: const Text('Quay lại danh sách chuyến đi'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 28),
             children: [
-              PlanningSteps(
-                step:
-                    state.isPlanning ||
-                        state.isInterpreting ||
-                        state.aiProposal != null
-                    ? 2
-                    : state.planAlternatives.isNotEmpty
-                    ? 3
-                    : 1,
-              ),
-              if (state.isPlanning || state.isInterpreting) ...[
-                Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    state.isInterpreting
-                        ? 'Đang đọc mong muốn của bạn'
-                        : 'Đang xếp lịch trình',
-                    style: Theme.of(context).textTheme.headlineSmall,
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  PlanningSteps(
+                    step:
+                        state.isPlanning ||
+                            state.isInterpreting ||
+                            state.aiProposal != null
+                        ? 2
+                        : state.planAlternatives.isNotEmpty
+                        ? 3
+                        : 1,
                   ),
-                ),
-                const SizedBox(height: 12),
-                LinearProgressIndicator(
-                  color: context.mvp3.accent,
-                  backgroundColor: context.mvp3.soft,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                const SizedBox(height: 18),
-              ] else if (!state.isDemoManagement &&
-                  state.planAlternatives.isEmpty &&
-                  state.aiProposal == null) ...[
-                Text(
-                  'Bạn muốn đi đâu ở Đà Nẵng?',
-                  style: Theme.of(context).textTheme.headlineMedium,
-                ),
-                const SizedBox(height: 8),
-              ],
-              Text(
-                state.activeTrip?.title ?? 'Chuyến đi',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                groupApi == null
-                    ? 'Lịch trình chỉ thay đổi khi bạn xác nhận một phương án.'
-                    : 'Cả nhóm sẽ nhận được phương án để xem và bình chọn. Bạn chốt lịch khi đã sẵn sàng.',
-              ),
-              if (groupApi != null)
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: TextButton.icon(
-                    onPressed: state.isPlanning
-                        ? null
-                        : () => Navigator.of(context).maybePop(),
-                    icon: const Icon(Icons.arrow_back),
-                    label: const Text('Quay lại Lịch nhóm'),
+                  if (state.isPlanning || state.isInterpreting) ...[
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        state.isInterpreting
+                            ? 'Đang đọc mong muốn của bạn'
+                            : 'Đang xếp lịch trình',
+                        style: Theme.of(context).textTheme.headlineSmall,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    LinearProgressIndicator(
+                      color: t.accent,
+                      backgroundColor: t.soft,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    const SizedBox(height: 18),
+                  ] else if (!state.isDemoManagement &&
+                      state.planAlternatives.isEmpty &&
+                      state.aiProposal == null) ...[
+                    Text(
+                      'Bạn muốn đi đâu ở Đà Nẵng?',
+                      style: Theme.of(context).textTheme.headlineMedium,
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  Text(
+                    trip?.title ?? 'Chuyến đi',
+                    style: Theme.of(context).textTheme.titleLarge,
                   ),
-                ),
-              const SizedBox(height: 12),
-              if (groupApi == null)
-                SurfaceCard(
-                  padding: EdgeInsets.zero,
-                  child: GroupedActionRow(
-                    key: const Key('planning-preferences-button'),
-                    icon: Icons.tune_rounded,
-                    iconBackground: AppColors.sand,
-                    iconColor: AppColors.primary,
-                    title: 'Sở thích du lịch',
-                    onTap: state.isPlanning
-                        ? null
-                        : () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => Scaffold(
-                                appBar: AppBar(
-                                  title: const Text('Sở thích du lịch'),
+                  const SizedBox(height: 4),
+                  Text(
+                    groupApi == null
+                        ? 'Lịch trình chỉ thay đổi khi bạn xác nhận một phương án.'
+                        : 'Cả nhóm sẽ nhận được phương án để xem và bình chọn. Bạn chốt lịch khi đã sẵn sàng.',
+                  ),
+                  if (groupApi != null)
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton.icon(
+                        onPressed: state.isPlanning
+                            ? null
+                            : () => Navigator.of(context).maybePop(),
+                        icon: const Icon(Icons.arrow_back),
+                        label: const Text('Quay lại Lịch nhóm'),
+                      ),
+                    ),
+                  if (trip != null && !state.isDemoManagement) ...[
+                    const SizedBox(height: 10),
+                    SurfaceCard(
+                      key: const Key('planning-trip-summary-card'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 9,
+                      ),
+                      child: Row(
+                        children: [
+                          IconBadge(
+                            icon: Icons.calendar_month_rounded,
+                            background: t.soft,
+                            foreground: t.accent,
+                            size: 34,
+                            iconSize: 18,
+                            radius: 10,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${trip.startDate == trip.endDate ? _shortDate(trip.startDate) : '${_shortDate(trip.startDate)} – ${_shortDate(trip.endDate)}'} · ${trip.dayStart.substring(0, 5)}–${trip.dayEnd.substring(0, 5)}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.titleSmall
+                                      ?.copyWith(fontSize: 13.5),
                                 ),
-                                body: AnimatedBuilder(
-                                  animation: state,
-                                  builder: (_, _) => ProfileScreen(
-                                    state: state,
-                                    showHeader: false,
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${moneyVnd(trip.budgetVnd)} · ${trip.travelers} người',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTheme.numeric(
+                                    Theme.of(context).textTheme.bodySmall
+                                        ?.copyWith(color: t.muted),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          TextButton.icon(
+                            key: const Key('planning-edit-trip-button'),
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                            ),
+                            onPressed: state.isPlanning || state.isMutating
+                                ? null
+                                : () => _editTripDetails(context, trip),
+                            icon: const Icon(Icons.edit_outlined, size: 15),
+                            label: const Text('Sửa'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  if (groupApi == null)
+                    SurfaceCard(
+                      padding: EdgeInsets.zero,
+                      child: GroupedActionRow(
+                        key: const Key('planning-preferences-button'),
+                        icon: Icons.tune_rounded,
+                        iconBackground: AppColors.sand,
+                        iconColor: AppColors.primary,
+                        title: 'Sở thích du lịch',
+                        onTap: state.isPlanning
+                            ? null
+                            : () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => Scaffold(
+                                    appBar: AppBar(
+                                      title: const Text('Sở thích du lịch'),
+                                    ),
+                                    body: AnimatedBuilder(
+                                      animation: state,
+                                      builder: (_, _) => ProfileScreen(
+                                        state: state,
+                                        showHeader: false,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                          ),
+                      ),
+                    ),
+                  const SizedBox(height: 8),
+                  _PlanningPanel(
+                    state: state,
+                    groupApi: groupApi,
+                    startWithPrompt: startWithPrompt,
                   ),
-                ),
-              const SizedBox(height: 8),
-              _PlanningPanel(
-                state: state,
-                groupApi: groupApi,
-                startWithPrompt: startWithPrompt,
+                ],
               ),
             ],
-          ),
-        ],
+          );
+        },
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _PlanningPanel extends StatefulWidget {

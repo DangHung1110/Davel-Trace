@@ -510,6 +510,9 @@ class _MapCanvasState extends State<MapCanvas> {
               key: ValueKey(widget.reloadRequest),
               urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
               userAgentPackageName: 'com.daveltrace.davel_trace',
+              tileProvider: NetworkTileProvider(
+                cachingProvider: const DisabledMapCachingProvider(),
+              ),
               maxNativeZoom: 19,
             ),
             if (displayRoute.length >= 2)

@@ -213,5 +213,10 @@ class GoogleFlow:
             self.identity._audit(session, "google_login", "success", correlation_id,
                                  account.account_id, record.session_id)
             return self.identity._session_payload(
-                account, IdentityRepository(session).roles(account.account_id), record, access, refresh,
+                account,
+                IdentityRepository(session).roles(account.account_id),
+                record,
+                access,
+                refresh,
+                google_linked=True,
             )

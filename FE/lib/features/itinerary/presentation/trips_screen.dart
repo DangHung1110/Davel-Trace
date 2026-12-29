@@ -157,7 +157,7 @@ class _TripsScreenState extends State<TripsScreen> {
       color: t.paper,
       child: Column(
         children: [
-          const AppHeader(section: 'Davel Trace', showThemeToggle: true),
+          const AppHeader(section: 'Davel Trace'),
           Expanded(
             child: RefreshIndicator(
               onRefresh: state.refresh,

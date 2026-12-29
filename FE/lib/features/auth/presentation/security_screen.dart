@@ -20,16 +20,42 @@ class SecurityScreen extends StatefulWidget {
 class _SecurityScreenState extends State<SecurityScreen> {
   late Future<List<IdentitySession>> sessions;
   final Set<String> _revoking = {};
+  bool _currentSessionIsGoogle = false;
+
+  bool get _isGoogleManagedAccount =>
+      widget.controller.account?.googleLinked == true ||
+      _currentSessionIsGoogle;
 
   @override
   void initState() {
     super.initState();
-    sessions = widget.controller.repository.sessions();
+    sessions = _loadSessions();
+  }
+
+  @override
+  void didUpdateWidget(covariant SecurityScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      _currentSessionIsGoogle = false;
+      sessions = _loadSessions();
+    }
+  }
+
+  Future<List<IdentitySession>> _loadSessions() async {
+    final list = await widget.controller.repository.sessions();
+    final isGoogle = list.any(
+      (s) => s.current && s.deviceLabel.toLowerCase().startsWith('google'),
+    );
+    if (mounted && isGoogle != _currentSessionIsGoogle) {
+      setState(() => _currentSessionIsGoogle = isGoogle);
+    }
+    return list;
   }
 
   Future<void> _revokeSession(IdentitySession item) async {
     final confirmed = await showDialog<bool>(
       context: context,
+      useRootNavigator: true,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Đăng xuất thiết bị này?'),
         content: Text(
@@ -58,7 +84,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
       if (mounted) {
         setState(() {
           _revoking.remove(item.id);
-          sessions = widget.controller.repository.sessions();
+          sessions = _loadSessions();
         });
         showAppSuccess(context, 'Đã đăng xuất thiết bị khỏi tài khoản.');
       }
@@ -109,10 +135,8 @@ class _SecurityScreenState extends State<SecurityScreen> {
                         const Text('Không tải được thiết bị đăng nhập.'),
                         const SizedBox(height: 6),
                         TextButton(
-                          onPressed: () => setState(
-                            () => sessions = widget.controller.repository
-                                .sessions(),
-                          ),
+                          onPressed: () =>
+                              setState(() => sessions = _loadSessions()),
                           child: const Text('Thử lại'),
                         ),
                       ],
@@ -163,6 +187,36 @@ class _SecurityScreenState extends State<SecurityScreen> {
                   ],
                 );
               },
+            ),
+            const SizedBox(height: 22),
+            const SectionHeader(title: 'Đăng nhập và mật khẩu'),
+            const SizedBox(height: 10),
+            GroupedSettingsCard(
+              children: [
+                if (_isGoogleManagedAccount)
+                  GroupedActionRow(
+                    key: const Key('security-google-password-note'),
+                    icon: Icons.verified_user_outlined,
+                    iconBackground: t.soft,
+                    iconColor: t.accent,
+                    title: 'Đăng nhập bằng Google',
+                    subtitle:
+                        'Mật khẩu được quản lý trực tiếp bởi tài khoản Google của bạn. Không cần mật khẩu riêng cho Davel Trace.',
+                    showChevron: false,
+                  )
+                else
+                  GroupedActionRow(
+                    key: const Key('security-change-password-button'),
+                    icon: Icons.lock_reset_rounded,
+                    iconBackground: t.soft,
+                    iconColor: t.accent,
+                    title: 'Đổi mật khẩu',
+                    subtitle: 'Cập nhật mật khẩu đăng nhập Davel Trace',
+                    onTap: widget.controller.busy
+                        ? null
+                        : () => _openChangePassword(context),
+                  ),
+              ],
             ),
             const SizedBox(height: 22),
             const SectionHeader(title: 'Dữ liệu cá nhân'),
@@ -236,6 +290,153 @@ class _SecurityScreenState extends State<SecurityScreen> {
     }
   }
 
+  Future<void> _openChangePassword(BuildContext context) async {
+    var current = '';
+    var next = '';
+    var confirm = '';
+    var obscureCurrent = true;
+    var obscureNext = true;
+    String? validationError;
+    final submitted = await showDialog<(String, String)>(
+      context: context,
+      useRootNavigator: true,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          void submit() {
+            if (current.isEmpty) {
+              setDialogState(
+                () => validationError = 'Vui lòng nhập mật khẩu hiện tại.',
+              );
+              return;
+            }
+            if (next.length < 10 ||
+                !RegExp(r'[A-Za-z]').hasMatch(next) ||
+                !RegExp(r'\d').hasMatch(next)) {
+              setDialogState(
+                () => validationError =
+                    'Mật khẩu mới cần ít nhất 10 ký tự gồm cả chữ và số.',
+              );
+              return;
+            }
+            if (next != confirm) {
+              setDialogState(
+                () => validationError = 'Mật khẩu xác nhận chưa khớp.',
+              );
+              return;
+            }
+            if (next == current) {
+              setDialogState(
+                () => validationError = 'Mật khẩu mới phải khác mật khẩu cũ.',
+              );
+              return;
+            }
+            Navigator.pop(dialogContext, (current, next));
+          }
+
+          return AlertDialog(
+            scrollable: true,
+            title: const Text('Đổi mật khẩu'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  key: const Key('change-password-current'),
+                  autofocus: true,
+                  obscureText: obscureCurrent,
+                  onChanged: (v) {
+                    current = v;
+                    if (validationError != null) {
+                      setDialogState(() => validationError = null);
+                    }
+                  },
+                  decoration: InputDecoration(
+                    labelText: 'Mật khẩu hiện tại',
+                    suffixIcon: IconButton(
+                      tooltip: obscureCurrent ? 'Hiện mật khẩu' : 'Ẩn mật khẩu',
+                      onPressed: () => setDialogState(
+                        () => obscureCurrent = !obscureCurrent,
+                      ),
+                      icon: Icon(
+                        obscureCurrent
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                        size: 20,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  key: const Key('change-password-new'),
+                  obscureText: obscureNext,
+                  onChanged: (v) {
+                    next = v;
+                    if (validationError != null) {
+                      setDialogState(() => validationError = null);
+                    }
+                  },
+                  decoration: InputDecoration(
+                    labelText: 'Mật khẩu mới (10+ ký tự, chữ và số)',
+                    suffixIcon: IconButton(
+                      tooltip: obscureNext ? 'Hiện mật khẩu' : 'Ẩn mật khẩu',
+                      onPressed: () =>
+                          setDialogState(() => obscureNext = !obscureNext),
+                      icon: Icon(
+                        obscureNext
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                        size: 20,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  key: const Key('change-password-confirm'),
+                  obscureText: obscureNext,
+                  onChanged: (v) {
+                    confirm = v;
+                    if (validationError != null) {
+                      setDialogState(() => validationError = null);
+                    }
+                  },
+                  onSubmitted: (_) => submit(),
+                  decoration: InputDecoration(
+                    labelText: 'Nhập lại mật khẩu mới',
+                    errorText: validationError,
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Hủy'),
+              ),
+              FilledButton(
+                key: const Key('change-password-submit'),
+                onPressed: submit,
+                child: const Text('Cập nhật mật khẩu'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (submitted == null || !context.mounted) return;
+    final ok = await widget.controller.changePassword(
+      submitted.$1,
+      submitted.$2,
+    );
+    if (!context.mounted) return;
+    if (ok) {
+      showAppSuccess(context, 'Đã cập nhật mật khẩu thành công.');
+    } else if (widget.controller.errorMessage != null) {
+      showAppError(context, widget.controller.errorMessage!);
+    }
+  }
+
   Future<String?> _confirmWithPassword(
     BuildContext context, {
     required String title,
@@ -248,8 +449,9 @@ class _SecurityScreenState extends State<SecurityScreen> {
     String? validationError;
     return showDialog<String>(
       context: context,
+      useRootNavigator: true,
       builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) {
+        builder: (ctx, setDialogState) {
           void submit() {
             if (password.trim().isEmpty) {
               setDialogState(
@@ -257,7 +459,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
               );
               return;
             }
-            Navigator.pop(context, password);
+            Navigator.pop(dialogContext, password);
           }
 
           return AlertDialog(
@@ -300,20 +502,20 @@ class _SecurityScreenState extends State<SecurityScreen> {
                 const SizedBox(height: 8),
                 Text(
                   'Nếu bạn dùng Google và chưa có mật khẩu Davel Trace, chọn Quên mật khẩu ở màn hình đăng nhập để đặt mật khẩu.',
-                  style: Theme.of(context).textTheme.bodySmall,
+                  style: Theme.of(ctx).textTheme.bodySmall,
                 ),
               ],
             ),
             actions: [
               TextButton(
-                onPressed: () => Navigator.pop(context),
+                onPressed: () => Navigator.pop(dialogContext),
                 child: const Text('Hủy'),
               ),
               FilledButton(
                 style: destructive
                     ? FilledButton.styleFrom(
-                        backgroundColor: Theme.of(context).colorScheme.error,
-                        foregroundColor: Theme.of(context).colorScheme.onError,
+                        backgroundColor: Theme.of(ctx).colorScheme.error,
+                        foregroundColor: Theme.of(ctx).colorScheme.onError,
                       )
                     : null,
                 onPressed: submit,

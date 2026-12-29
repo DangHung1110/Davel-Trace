@@ -8,6 +8,7 @@ import '../../../shared/widgets/app_alerts.dart';
 import '../../../theme/app_theme.dart';
 import '../../management/domain/models.dart';
 import '../data/geolocator_location_provider.dart';
+import '../data/live_weather_service.dart';
 import '../domain/location_state.dart';
 import 'map_stop.dart';
 import 'widgets/map_canvas.dart';
@@ -26,6 +27,8 @@ class MapScreen extends StatefulWidget {
     this.showBackButton = false,
     this.hasFloatingDock = true,
     this.onRetryRoute,
+    this.clock,
+    this.weatherFetcher,
   });
 
   final List<MapStop> stops;
@@ -39,6 +42,8 @@ class MapScreen extends StatefulWidget {
   final bool showBackButton;
   final bool hasFloatingDock;
   final VoidCallback? onRetryRoute;
+  final DateTime Function()? clock;
+  final Future<LiveWeatherSnapshot?> Function()? weatherFetcher;
 
   @override
   State<MapScreen> createState() => _MapScreenState();
@@ -86,6 +91,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   _DeparturePrompt? _pendingDeparture;
   double _playbackSpeed = 1.0;
   bool _rain = false;
+  bool _manualRain = false;
+  LiveWeatherSnapshot? _liveWeather;
   MapLocation? _userLocation;
   String? _locationMessage;
   bool _trackingRequested = false;
@@ -146,6 +153,27 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         WidgetsBinding.instance.lifecycleState == null ||
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
     WidgetsBinding.instance.addObserver(this);
+    unawaited(_loadLiveWeather());
+  }
+
+  Future<void> _loadLiveWeather() async {
+    final fetcher = widget.weatherFetcher;
+    final isRealApp = WidgetsBinding.instance is WidgetsFlutterBinding;
+    if (fetcher == null && !isRealApp) return;
+    try {
+      final snap = await (fetcher != null
+          ? fetcher()
+          : LiveWeatherService.fetchDanang());
+      if (!mounted || snap == null) return;
+      setState(() {
+        _liveWeather = snap;
+        if (!_manualRain && snap.isRaining) {
+          _rain = true;
+        }
+      });
+    } catch (_) {
+      // Silently skip live weather when offline or unavailable.
+    }
   }
 
   void _cancelPositions() {
@@ -425,9 +453,10 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final t = context.mvp3;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final effectiveTone =
-        _toneOverride ?? _simTone ?? (isDark ? 'b' : 'a');
+    final realTimeTone = defaultMapToneForHour(
+      (widget.clock ?? DateTime.now)().hour,
+    );
+    final effectiveTone = _toneOverride ?? _simTone ?? realTimeTone;
     final isDesktop = Mvp3Breakpoints.isDesktop(
       MediaQuery.sizeOf(context).width,
     );
@@ -598,7 +627,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                     _mvp3LightingSegment(t, effectiveTone),
                     if (widget.stops.length > 1 ||
                         _locationMessage != null ||
-                        _userLocation != null) ...[
+                        _userLocation != null ||
+                        _liveWeather != null) ...[
                       const SizedBox(height: 8),
                       Padding(
                         padding: EdgeInsets.only(right: isDesktop ? 0 : 54),
@@ -888,7 +918,10 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                       clipBehavior: Clip.antiAlias,
                       child: InkWell(
                         key: const Key('map-rain-toggle'),
-                        onTap: () => setState(() => _rain = !_rain),
+                        onTap: () => setState(() {
+                          _manualRain = true;
+                          _rain = !_rain;
+                        }),
                         child: SizedBox(
                           width: 36,
                           height: 36,
@@ -1003,9 +1036,22 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   }
 
   Widget _mapStatusPills(Mvp3Tokens t) => PointerInterceptor(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    child: Wrap(
+      spacing: 6,
+      runSpacing: 6,
       children: [
+        if (_liveWeather case final weather?)
+          _MapPill(
+            key: const Key('map-live-weather-pill'),
+            icon: weather.isRaining
+                ? Icons.umbrella_rounded
+                : Icons.thermostat_rounded,
+            label: weather.compactLabel,
+            onTap: () => setState(() {
+              _manualRain = true;
+              _rain = !_rain;
+            }),
+          ),
         if (widget.stops.length > 1)
           _MapPill(
             icon: switch (_displayRoute?.quality) {
@@ -1029,16 +1075,13 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                     : null,
           ),
         if (_locationMessage != null || _userLocation != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Semantics(
-              liveRegion: true,
-              child: _MapPill(
-                icon: _userLocation == null
-                    ? Icons.location_disabled_outlined
-                    : Icons.gps_fixed,
-                label: _locationMessage ?? _gpsLabel,
-              ),
+          Semantics(
+            liveRegion: true,
+            child: _MapPill(
+              icon: _userLocation == null
+                  ? Icons.location_disabled_outlined
+                  : Icons.gps_fixed,
+              label: _locationMessage ?? _gpsLabel,
             ),
           ),
       ],
@@ -1693,7 +1736,12 @@ class _DepartureConfirmCard extends StatelessWidget {
 }
 
 class _MapPill extends StatelessWidget {
-  const _MapPill({required this.icon, required this.label, this.onTap});
+  const _MapPill({
+    super.key,
+    required this.icon,
+    required this.label,
+    this.onTap,
+  });
   final IconData icon;
   final String label;
   final VoidCallback? onTap;

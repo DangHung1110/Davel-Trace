@@ -303,6 +303,19 @@ class AuthController extends ChangeNotifier {
     }
   });
 
+  Future<bool> changePassword(
+    String currentPassword,
+    String newPassword,
+  ) async {
+    var ok = false;
+    await _run(() async {
+      await repository.changePassword(currentPassword, newPassword);
+      ok = true;
+      message = 'Đã cập nhật mật khẩu thành công.';
+    });
+    return ok;
+  }
+
   Future<Map<String, dynamic>?> createExport(String password) async {
     Map<String, dynamic>? result;
     await _run(() async => result = await repository.createExport(password));

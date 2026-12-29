@@ -34,6 +34,7 @@ from BE.app.db.session import session_scope
 from BE.app.modules.identity.delivery import send_identity_email
 from BE.app.modules.identity.domain import Principal, account_public, session_public
 from BE.app.modules.identity.infrastructure import IdentityRepository
+from BE.app.modules.identity.provider_models import GoogleIdentityModel
 from BE.app.modules.identity.security import (
     hash_password,
     new_secret,
@@ -340,9 +341,15 @@ class IdentityService:
         session.flush()
         return record, access, refresh
 
-    def _session_payload(self, account, roles, record, access, refresh) -> dict:
+    def _has_google_identity(self, session, account_id: UUID) -> bool:
+        return session.scalar(select(GoogleIdentityModel.subject).where(
+            GoogleIdentityModel.account_id == account_id
+        )) is not None
+
+    def _session_payload(self, account, roles, record, access, refresh,
+                         *, google_linked: bool = False) -> dict:
         return {
-            "account": account_public(account, roles),
+            "account": account_public(account, roles, google_linked=google_linked),
             "access_token": access,
             "refresh_token": refresh,
             "token_type": "bearer",
@@ -386,7 +393,10 @@ class IdentityService:
             roles = repo.roles(account.account_id)
             self._audit(session, "login", "success", correlation_id,
                         account.account_id, record.session_id)
-            payload = self._session_payload(account, roles, record, access, refresh)
+            payload = self._session_payload(
+                account, roles, record, access, refresh,
+                google_linked=self._has_google_identity(session, account.account_id),
+            )
             if cache_key:
                 with _login_idempotency_lock:
                     expired = [k for k, (exp, _, _) in _login_idempotency.items() if exp <= now]
@@ -424,7 +434,10 @@ class IdentityService:
             )
             self._audit(session, "refresh", "success", correlation_id,
                         account.account_id, record.session_id)
-            return self._session_payload(account, repo.roles(account.account_id), record, access, refresh)
+            return self._session_payload(
+                account, repo.roles(account.account_id), record, access, refresh,
+                google_linked=self._has_google_identity(session, account.account_id),
+            )
 
     def principal(self, access_token: str, correlation_id: str) -> Principal:
         with session_scope(self.settings.database_url) as session:
@@ -449,7 +462,54 @@ class IdentityService:
                 IdentitySessionModel.revoked_at.is_(None),
                 IdentitySessionModel.refresh_expires_at > now_utc(),
             )) or 0
-            return account_public(account, repo.roles(account.account_id), count)
+            return account_public(
+                account,
+                repo.roles(account.account_id),
+                count,
+                google_linked=self._has_google_identity(session, account.account_id),
+            )
+
+    def change_password(
+        self, principal: Principal, current_password: str, new_password: str
+    ) -> None:
+        try:
+            validate_password(new_password)
+        except ValueError as exc:
+            raise IdentityError("VALIDATION_ERROR", str(exc), 422) from exc
+        with session_scope(self.settings.database_url) as session:
+            repo = IdentityRepository(session)
+            account = repo.account(principal.account_id, lock=True)
+            if not account or account.status != "active":
+                raise IdentityError("AUTHENTICATION_REQUIRED", "Bạn cần đăng nhập lại.", 401)
+            if self._has_google_identity(session, account.account_id):
+                raise IdentityError(
+                    "GOOGLE_ACCOUNT_PASSWORD_MANAGED",
+                    "Tài khoản đăng nhập bằng Google quản lý mật khẩu trực tiếp qua Google.",
+                    409,
+                )
+            if not verify_password(current_password, account.password_hash):
+                self._audit(session, "password_change", "denied",
+                            principal.correlation_id, principal.account_id,
+                            principal.session_id)
+                session.commit()
+                raise IdentityError("INVALID_CREDENTIALS", "Mật khẩu hiện tại không đúng.", 401)
+            if verify_password(new_password, account.password_hash):
+                raise IdentityError("VALIDATION_ERROR", "Mật khẩu mới phải khác mật khẩu hiện tại.", 422)
+            now = now_utc()
+            session.add(PasswordHistoryModel(account_id=account.account_id,
+                                             password_hash=account.password_hash))
+            account.password_hash = hash_password(new_password)
+            account.updated_at = now
+            account.version += 1
+            session.execute(update(IdentitySessionModel).where(
+                IdentitySessionModel.account_id == account.account_id,
+                IdentitySessionModel.session_id != principal.session_id,
+                IdentitySessionModel.revoked_at.is_(None),
+            ).values(revoked_at=now, revoke_reason="password_change"))
+            self._lifecycle(session, account, "password_changed", principal.correlation_id)
+            self._audit(session, "password_change", "success",
+                        principal.correlation_id, principal.account_id,
+                        principal.session_id)
 
     def sessions(self, principal: Principal) -> list[dict]:
         with session_scope(self.settings.database_url) as session:

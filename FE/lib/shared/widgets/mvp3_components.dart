@@ -1051,6 +1051,7 @@ class Mvp3BudgetCard extends StatelessWidget {
     required this.remainingText,
     required this.ratio,
     this.unit = 'đ',
+    this.footnote,
   });
 
   final String caption;
@@ -1058,6 +1059,7 @@ class Mvp3BudgetCard extends StatelessWidget {
   final String remainingText;
   final double ratio;
   final String unit;
+  final String? footnote;
 
   @override
   Widget build(BuildContext context) {
@@ -1146,6 +1148,18 @@ class Mvp3BudgetCard extends StatelessWidget {
               ),
             ],
           ),
+          if (footnote != null && footnote!.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              footnote!,
+              style: TextStyle(
+                color: (overBudget ? t.error : t.accent).withValues(alpha: 0.82),
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                height: 1.35,
+              ),
+            ),
+          ],
         ],
       ),
     );

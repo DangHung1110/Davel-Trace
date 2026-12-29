@@ -60,6 +60,11 @@ class ExportBody(BaseModel):
     confirmation: str = Field(min_length=1, max_length=64)
 
 
+class ChangePasswordBody(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=10, max_length=128)
+
+
 def service() -> IdentityService:
     return IdentityService(get_settings())
 
@@ -186,6 +191,11 @@ def download_export(export_id: UUID, current: Principal = Depends(principal)):
         record["payload"],
         headers={"Content-Disposition": f'attachment; filename="davel-trace-{export_id}.json"'},
     )
+
+
+@router.post("/v1/account/password", status_code=204)
+def change_password(body: ChangePasswordBody, current: Principal = Depends(principal)):
+    service().change_password(current, body.current_password, body.new_password)
 
 
 @router.post("/v1/account/deletion", status_code=204)

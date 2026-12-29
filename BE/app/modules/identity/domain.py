@@ -20,7 +20,13 @@ class Principal:
         return self
 
 
-def account_public(account, roles: list[str], session_count: int = 0) -> dict:
+def account_public(
+    account,
+    roles: list[str],
+    session_count: int = 0,
+    *,
+    google_linked: bool = False,
+) -> dict:
     return {
         "account_id": str(account.account_id),
         "email": account.email_normalized,
@@ -28,6 +34,7 @@ def account_public(account, roles: list[str], session_count: int = 0) -> dict:
         "verified_at": account.verified_at.isoformat() if account.verified_at else None,
         "roles": roles,
         "active_session_count": session_count,
+        "google_linked": google_linked,
         "created_at": account.created_at.isoformat(),
     }
 

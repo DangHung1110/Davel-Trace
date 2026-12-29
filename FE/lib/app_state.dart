@@ -13,6 +13,7 @@ import 'features/planning/data/planning_repository.dart';
 import 'features/planning/domain/models.dart';
 import 'features/planning/domain/plan_days.dart';
 import 'local_preferences.dart';
+import 'shared/widgets/ai_chat_history.dart';
 
 class AppState extends ChangeNotifier {
   AppState(
@@ -255,10 +256,14 @@ class AppState extends ChangeNotifier {
   Future<void> refresh() => initialize();
 
   void clearForSignOut() {
+    AiChatHistory.instance.clearAll();
     profiles = [];
     activeProfile = null;
     archivedTrips = [];
     deletedTrips = [];
+    _planningKeys.clear();
+    _acceptanceKeys.clear();
+    _activationKeys.clear();
     _clearTripData();
     errorMessage = null;
     isLoading = true;
@@ -318,6 +323,7 @@ class AppState extends ChangeNotifier {
   Future<void> deleteActiveProfile() => _mutate(() async {
     final profile = activeProfile!;
     await repository.deleteProfile(profile);
+    AiChatHistory.instance.clearAll();
     profiles = profiles.where((item) => item.id != profile.id).toList();
     activeProfile = profiles.firstOrNull;
     _clearTripData();
@@ -414,6 +420,11 @@ class AppState extends ChangeNotifier {
   Future<void> deleteActiveTrip() => _mutate(() async {
     final trip = activeTrip!;
     await repository.deleteTrip(trip);
+    AiChatHistory.instance.clear(trip.id);
+    AiChatHistory.instance.clear('_no_trip_');
+    _planningKeys.clear();
+    _acceptanceKeys.clear();
+    _activationKeys.clear();
     if (repository is LiveManagementRepository) {
       (repository as LiveManagementRepository).activeTripId = null;
     }
@@ -421,13 +432,10 @@ class AppState extends ChangeNotifier {
     deletedTrips = repository is LiveManagementRepository
         ? await repository.listTrips(activeProfile!.id, state: 'deleted')
         : [trip, ...deletedTrips];
-    if (repository is LiveManagementRepository) {
-      _clearTripData(keepTrips: true);
-    } else {
+    _clearTripData(keepTrips: true);
+    if (repository is! LiveManagementRepository) {
       final next = trips.firstOrNull;
-      if (next == null) {
-        _clearTripData(keepTrips: true);
-      } else {
+      if (next != null) {
         await _loadTripDetail(next.id);
       }
     }
@@ -490,6 +498,18 @@ class AppState extends ChangeNotifier {
               item.startAt.day == date.day,
         )
         .toList();
+  }
+
+  SavedItineraryPlan? get activeSavedPlan {
+    final saved = _savedItineraryPlan;
+    final trip = activeTrip;
+    if (saved == null ||
+        trip == null ||
+        saved.tripId != trip.id ||
+        saved.plan.activities.isEmpty) {
+      return null;
+    }
+    return saved;
   }
 
   SavedItineraryPlan? get savedPlanForSelectedDay {
@@ -1045,6 +1065,12 @@ class AppState extends ChangeNotifier {
         activeAlternative = alternative;
         acceptance = result;
         planExplanation = null;
+        planAlternatives = [
+          for (final item in planAlternatives)
+            item.id == alternative.id
+                ? item
+                : item.copyWith(selectabilityState: 'superseded'),
+        ];
         try {
           if (tripId != null) await _loadTripDetail(tripId);
         } catch (error) {
@@ -1052,6 +1078,17 @@ class AppState extends ChangeNotifier {
               'Đã lưu lịch trình, nhưng chưa tải lại được. Hãy làm mới chuyến đi.';
         }
         if (isDemoManagement) await loadItineraryHistory();
+        if (_savedItineraryPlan == null && tripId != null) {
+          _savedItineraryPlan = SavedItineraryPlan(
+            versionId: result.versionId ?? alternative.id,
+            tripId: tripId,
+            plan: alternative,
+            date: selectedTripDate ?? activeTrip?.startDate,
+          );
+          await _loadMapPlaces(
+            alternative.activities.map((item) => item['poi_id']).whereType<String>(),
+          );
+        }
         final planDate = _matchingTripDate(
           _savedPlanAnchorDate(_savedItineraryPlan),
         );
@@ -1061,13 +1098,34 @@ class AppState extends ChangeNotifier {
         activeAlternative = alternative;
         acceptance = null;
         planExplanation = null;
+        if (tripId != null) {
+          _savedItineraryPlan = SavedItineraryPlan(
+            versionId: alternative.id,
+            tripId: tripId,
+            plan: alternative,
+            date: selectedTripDate ?? activeTrip?.startDate,
+          );
+        }
         plannerMessage =
             'Lịch mẫu chỉ xem trên thiết bị, chưa lưu vào tài khoản.';
       }
     } catch (error) {
       if (_disposed || revision != _planningRevision) return;
-      errorMessage = _message(error);
-      plannerMessage = 'Chưa thể lưu lịch trình lúc này. Vui lòng thử lại.';
+      if (error is ApiException &&
+          (error.code == 'ALTERNATIVE_STALE' ||
+              error.code == 'GROUP_INPUTS_CHANGED' ||
+              error.code == 'GROUP_EXPENSES_CHANGED')) {
+        _acceptanceKeys.remove(alternative.id);
+        planAlternatives = isDemoManagement ? PlanAlternative.seeded() : [];
+        activeAlternative = null;
+        currentPlanningRequestId = null;
+        errorMessage =
+            'Phương án cũ đã hết hiệu lực. Bạn hãy lập lại lịch mới.';
+        plannerMessage = 'Vui lòng tạo phương án mới cho chuyến đi.';
+      } else {
+        errorMessage = _message(error);
+        plannerMessage = 'Chưa thể lưu lịch trình lúc này. Vui lòng thử lại.';
+      }
     } finally {
       if (!_disposed && revision == _planningRevision) {
         isPlanning = false;
@@ -1093,8 +1151,12 @@ class AppState extends ChangeNotifier {
     itineraryVersions = versions;
     final version = versions.where((item) => item.active).firstOrNull;
     final reader = planningRepository;
-    if (version == null || reader is! ItineraryPlanReader) {
+    if (version == null) {
       _savedItineraryPlan = null;
+      return;
+    }
+    if (reader is! ItineraryPlanReader) {
+      if (_savedItineraryPlan?.tripId != tripId) _savedItineraryPlan = null;
       return;
     }
     if (_savedItineraryPlan?.versionId == version.id) return;

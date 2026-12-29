@@ -566,6 +566,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: PlanningScreen(state: state)));
     final area = find.byKey(const Key('planning-area-hoi_an'));
     await tester.ensureVisible(area);
+    await tester.pumpAndSettle();
     await tester.tap(area);
     await tester.pumpAndSettle();
     expect(state.activeTrip!.areas, ['hoi_an']);

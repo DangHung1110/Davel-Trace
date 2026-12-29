@@ -89,6 +89,18 @@ class HttpAuthRepository implements AuthRepository {
       );
 
   @override
+  Future<void> changePassword(
+    String currentPassword,
+    String newPassword,
+  ) async => _client.post(
+    '/v1/account/password',
+    body: {
+      'current_password': currentPassword,
+      'new_password': newPassword,
+    },
+  );
+
+  @override
   Future<String> developmentToken(String email, String purpose) async {
     final json = await _client.get(
       '/v1/dev/identity/outbox',

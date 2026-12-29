@@ -8,6 +8,7 @@ import '../../../shared/widgets/mvp3_components.dart';
 import '../../../shared/widgets/surface_card.dart';
 import '../../../theme/app_theme.dart';
 import '../../management/domain/models.dart';
+import '../../planning/domain/models.dart';
 
 DateTime _vnDate(DateTime dt) =>
     dt.toUtc().add(const Duration(hours: 7));
@@ -39,7 +40,12 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   String _date = 'all';
   String? _lastTripId;
 
-  Future<void> _edit({ExpenseItem? expense}) async {
+  Future<void> _edit({
+    ExpenseItem? expense,
+    String? initialLabel,
+    int? initialAmount,
+    String? initialCategory,
+  }) async {
     final trip = widget.state.activeTrip;
     if (trip == null) return;
     final saved = await showModalBottomSheet<bool>(
@@ -50,6 +56,9 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       useSafeArea: true,
       builder: (_) => ExpenseEditor(
         expense: expense,
+        initialLabel: initialLabel,
+        initialAmount: initialAmount,
+        initialCategory: initialCategory,
         initialDate: widget.state.selectedTripDate,
         firstDate: trip.startDate,
         lastDate: trip.endDate,
@@ -69,12 +78,13 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   Future<void> _delete(ExpenseItem expense) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      useRootNavigator: true,
+      builder: (dialogContext) => AlertDialog(
         title: const Text('Xóa khoản chi?'),
         content: Text('${expense.label} · ${moneyVnd(expense.amountVnd)}'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.pop(dialogContext, false),
             child: const Text('Hủy'),
           ),
           FilledButton(
@@ -82,7 +92,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
               backgroundColor: AppColors.error,
               foregroundColor: Colors.white,
             ),
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.pop(dialogContext, true),
             child: const Text('Xóa khoản chi'),
           ),
         ],
@@ -158,6 +168,11 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       _date = 'all';
     }
     final summary = state.expenseSummary;
+    final savedPlan = state.activeSavedPlan?.plan;
+    final plannedTotal = savedPlan?.totalCost ?? 0;
+    final showPlannedHero = summary.spentVnd == 0 && plannedTotal > 0;
+    final displayedSpend = showPlannedHero ? plannedTotal : summary.spentVnd;
+    final displayedRemaining = summary.budgetVnd - displayedSpend;
     final canMutate =
         trip != null &&
         (state.isDemoManagement || trip.status == 'available');
@@ -171,8 +186,15 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     }).toList();
     final t = context.mvp3;
     final progress = summary.budgetVnd == 0
-        ? (summary.spentVnd > 0 ? 1.0 : 0.0)
-        : (summary.spentVnd / summary.budgetVnd);
+        ? (displayedSpend > 0 ? 1.0 : 0.0)
+        : (displayedSpend / summary.budgetVnd);
+    final plannedBreakdown = savedPlan != null && plannedTotal > 0
+        ? _plannedCategoryBreakdown(
+            savedPlan,
+            state.mapPlaces,
+            travelers: trip?.travelers ?? 1,
+          )
+        : const <String, int>{};
     final text = Theme.of(context).textTheme;
     return Material(
       color: t.paper,
@@ -180,7 +202,6 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
         children: [
           AppHeader(
             compact: true,
-            showThemeToggle: true,
             section: widget.onOpenGroupExpenses == null
                 ? 'Chi tiêu'
                 : 'Chi tiêu cá nhân',
@@ -248,19 +269,90 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                         const SizedBox(height: 12),
                       ],
                       Mvp3BudgetCard(
-                        caption: 'Đã chi · ${trip.title}',
-                        spentText: moneyVnd(summary.spentVnd),
+                        key: const Key('expenses-budget-card'),
+                        caption: showPlannedHero
+                            ? 'Dự kiến theo lịch đã chốt · ${trip.title}'
+                            : 'Đã chi · ${trip.title}',
+                        spentText: moneyVnd(displayedSpend),
                         unit: '',
                         remainingText: summary.budgetVnd <= 0
                             ? 'Chưa đặt hạn mức'
-                            : summary.remainingVnd >= 0
-                            ? 'Còn ${moneyVnd(summary.remainingVnd)}'
-                            : 'Vượt ${moneyVnd(summary.remainingVnd.abs())}',
+                            : displayedRemaining >= 0
+                            ? 'Còn ${moneyVnd(displayedRemaining)}'
+                            : 'Vượt ${moneyVnd(displayedRemaining.abs())}',
                         ratio: progress,
+                        footnote: showPlannedHero
+                            ? 'Tự động cập nhật từ lịch đã chốt · Thực tế đã ghi: 0 đ'
+                            : (plannedTotal > 0
+                                  ? 'Dự kiến theo lịch đã chốt: ${moneyVnd(plannedTotal)}'
+                                  : null),
                       ),
+                      if (savedPlan != null && plannedTotal > 0) ...[
+                        const SizedBox(height: 12),
+                        SurfaceCard(
+                          key: const Key('accepted-plan-expense-card'),
+                          color: t.ground,
+                          radius: 14,
+                          padding: const EdgeInsets.all(14),
+                          child: Row(
+                            children: [
+                              IconBadge(
+                                icon: Icons.event_available_rounded,
+                                background: t.soft,
+                                foreground: t.accent,
+                                size: 40,
+                                iconSize: 20,
+                                radius: 12,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Tổng dự kiến lịch đã chốt',
+                                      style: text.titleSmall?.copyWith(
+                                        fontSize: 14,
+                                        color: t.ink,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '${moneyVnd(plannedTotal)} · ${savedPlan.activities.length} điểm tham quan',
+                                      style: AppTheme.numeric(
+                                        text.bodySmall?.copyWith(
+                                          color: t.accent,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (canMutate) ...[
+                                const SizedBox(width: 8),
+                                TextButton(
+                                  key: const Key('record-planned-expense-button'),
+                                  onPressed: state.isMutating
+                                      ? null
+                                      : () => _edit(
+                                          initialLabel:
+                                              'Chi phí lịch ${trip.title}',
+                                          initialAmount: plannedTotal,
+                                          initialCategory: 'other',
+                                        ),
+                                  child: const Text('Ghi thực tế'),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 10),
                       Mvp3SectionHeading(
-                        title: 'Theo danh mục',
+                        title: showPlannedHero
+                            ? 'Dự kiến theo danh mục'
+                            : 'Theo danh mục',
                         trailingText: summary.budgetVnd > 0
                             ? '${moneyVnd(summary.budgetVnd)} dự chi'
                             : 'Chưa đặt dự chi',
@@ -272,7 +364,12 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                           horizontal: 14,
                           vertical: 8,
                         ),
-                        child: _Mvp3CategoryBreakdown(expenses: state.expenses),
+                        child: _Mvp3CategoryBreakdown(
+                          expenses: state.expenses,
+                          plannedTotals: showPlannedHero
+                              ? plannedBreakdown
+                              : null,
+                        ),
                       ),
                       if (summary.alert != 'none') ...[
                         const SizedBox(height: 12),
@@ -701,6 +798,9 @@ class ExpenseEditor extends StatefulWidget {
   const ExpenseEditor({
     super.key,
     this.expense,
+    this.initialLabel,
+    this.initialAmount,
+    this.initialCategory,
     this.initialDate,
     this.firstDate,
     this.lastDate,
@@ -708,6 +808,9 @@ class ExpenseEditor extends StatefulWidget {
     this.errorMessage,
   });
   final ExpenseItem? expense;
+  final String? initialLabel;
+  final int? initialAmount;
+  final String? initialCategory;
   final DateTime? initialDate;
   final DateTime? firstDate;
   final DateTime? lastDate;
@@ -752,10 +855,16 @@ class _ExpenseEditorState extends State<ExpenseEditor> {
   @override
   void initState() {
     super.initState();
-    _label = TextEditingController(text: widget.expense?.label ?? '');
-    _amount = TextEditingController(text: '${widget.expense?.amountVnd ?? ''}');
+    _label = TextEditingController(
+      text: widget.expense?.label ?? widget.initialLabel ?? '',
+    );
+    _amount = TextEditingController(
+      text: widget.expense != null
+          ? '${widget.expense!.amountVnd}'
+          : (widget.initialAmount != null ? '${widget.initialAmount}' : ''),
+    );
     _notes = TextEditingController(text: widget.expense?.notes ?? '');
-    _category = widget.expense?.category ?? 'food';
+    _category = widget.expense?.category ?? widget.initialCategory ?? 'food';
     final rawDate = widget.expense != null
         ? _vnDate(widget.expense!.spentAt)
         : (widget.initialDate ?? DateTime.now());
@@ -1000,9 +1109,76 @@ String _categoryLabel(String category) => switch (category) {
   _ => 'Khác',
 };
 
+Map<String, int> _plannedCategoryBreakdown(
+  PlanAlternative plan,
+  Map<String, PoiItem?> places, {
+  int travelers = 1,
+}) {
+  final totals = <String, int>{
+    'food': 0,
+    'accommodation': 0,
+    'transport': 0,
+    'ticket': 0,
+    'shopping': 0,
+    'other': 0,
+  };
+  final party = travelers < 1 ? 1 : travelers;
+  for (final fee in plan.accessFees) {
+    final amount = (fee['vnd'] as num?)?.round() ?? 0;
+    if (amount <= 0) continue;
+    final kind = fee['kind']?.toString().toLowerCase() ?? '';
+    final key = kind == 'transfer' || kind == 'boat' || kind == 'cable_car'
+        ? 'transport'
+        : 'ticket';
+    totals[key] = (totals[key] ?? 0) + amount;
+  }
+  for (final activity in plan.activities) {
+    final poiId = activity['poi_id']?.toString();
+    final place = poiId == null ? null : places[poiId];
+    final type = (activity['category'] ?? activity['type'] ?? place?.type ?? '')
+        .toString()
+        .toLowerCase();
+    final rawFee =
+        (activity['cost_vnd'] as num?)?.round() ??
+        (activity['cost'] as num?)?.round() ??
+        (place?.fee != null ? place!.fee! * party : 0);
+    if (rawFee <= 0) continue;
+    final key = switch (type) {
+      'restaurant' || 'food' || 'eatery' || 'food_court' || 'cafe' || 'coffee' =>
+        'food',
+      'hotel' || 'lodging' || 'resort' || 'hostel' || 'homestay' =>
+        'accommodation',
+      'transport' || 'station' || 'pier' || 'bus_station' => 'transport',
+      'market' || 'day_market' || 'night_market' || 'shopping' || 'mall' =>
+        'shopping',
+      _ => 'ticket',
+    };
+    totals[key] = (totals[key] ?? 0) + rawFee;
+  }
+  final allocated = totals.values.fold<int>(0, (sum, v) => sum + v);
+  final delta = plan.totalCost - allocated;
+  if (delta > 0) {
+    final hasFood = plan.activities.any((a) {
+      final poiId = a['poi_id']?.toString();
+      final t = (a['category'] ?? a['type'] ?? places[poiId]?.type ?? '')
+          .toString()
+          .toLowerCase();
+      return t.contains('food') ||
+          t.contains('restaurant') ||
+          t.contains('cafe') ||
+          t.contains('coffee') ||
+          t.contains('eatery');
+    });
+    final targetKey = hasFood ? 'food' : 'ticket';
+    totals[targetKey] = (totals[targetKey] ?? 0) + delta;
+  }
+  return totals;
+}
+
 class _Mvp3CategoryBreakdown extends StatelessWidget {
-  const _Mvp3CategoryBreakdown({required this.expenses});
+  const _Mvp3CategoryBreakdown({required this.expenses, this.plannedTotals});
   final List<ExpenseItem> expenses;
+  final Map<String, int>? plannedTotals;
 
   @override
   Widget build(BuildContext context) {
@@ -1016,10 +1192,19 @@ class _Mvp3CategoryBreakdown extends StatelessWidget {
       'other': 0,
     };
     var grandTotal = 0;
-    for (final e in expenses) {
-      grandTotal += e.amountVnd;
-      final key = totals.containsKey(e.category) ? e.category : 'other';
-      totals[key] = (totals[key] ?? 0) + e.amountVnd;
+    if (plannedTotals != null && expenses.isEmpty) {
+      for (final entry in plannedTotals!.entries) {
+        if (totals.containsKey(entry.key)) {
+          totals[entry.key] = entry.value;
+          grandTotal += entry.value;
+        }
+      }
+    } else {
+      for (final e in expenses) {
+        grandTotal += e.amountVnd;
+        final key = totals.containsKey(e.category) ? e.category : 'other';
+        totals[key] = (totals[key] ?? 0) + e.amountVnd;
+      }
     }
     final items = [
       ('food', 'Ăn uống', Mvp3Primitives.catFood),
