@@ -8,7 +8,6 @@ import '../../../shared/widgets/mvp3_components.dart';
 import '../../../shared/widgets/surface_card.dart';
 import '../../../theme/app_theme.dart';
 import '../../management/domain/models.dart';
-import '../../planning/domain/models.dart';
 
 DateTime _vnDate(DateTime dt) =>
     dt.toUtc().add(const Duration(hours: 7));
@@ -39,6 +38,35 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   String _category = 'all';
   String _date = 'all';
   String? _lastTripId;
+
+  Future<void> _openDemoTransfer({String? initialCategory}) async {
+    final trip = widget.state.activeTrip;
+    if (trip == null) return;
+    final remaining = widget.state.expenseSummary.remainingVnd;
+    final transferred = await showModalBottomSheet<bool>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (_) => _DemoTransferSheet(
+        tripTitle: trip.title,
+        remainingBudgetVnd: remaining,
+        initialCategory: initialCategory ?? 'food',
+        initialDate: widget.state.selectedTripDate ?? trip.startDate,
+        firstDate: trip.startDate,
+        lastDate: trip.endDate,
+        onTransfer: (data) => widget.state.saveExpense(data: data),
+        errorMessage: () => widget.state.errorMessage,
+      ),
+    );
+    if (transferred == true && mounted) {
+      showAppSuccess(
+        context,
+        'Chuyển khoản demo thành công — đã tự động cập nhật vào chi tiêu.',
+      );
+    }
+  }
 
   Future<void> _edit({
     ExpenseItem? expense,
@@ -170,9 +198,6 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     final summary = state.expenseSummary;
     final savedPlan = state.activeSavedPlan?.plan;
     final plannedTotal = savedPlan?.totalCost ?? 0;
-    final showPlannedHero = summary.spentVnd == 0 && plannedTotal > 0;
-    final displayedSpend = showPlannedHero ? plannedTotal : summary.spentVnd;
-    final displayedRemaining = summary.budgetVnd - displayedSpend;
     final canMutate =
         trip != null &&
         (state.isDemoManagement || trip.status == 'available');
@@ -186,15 +211,8 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     }).toList();
     final t = context.mvp3;
     final progress = summary.budgetVnd == 0
-        ? (displayedSpend > 0 ? 1.0 : 0.0)
-        : (displayedSpend / summary.budgetVnd);
-    final plannedBreakdown = savedPlan != null && plannedTotal > 0
-        ? _plannedCategoryBreakdown(
-            savedPlan,
-            state.mapPlaces,
-            travelers: trip?.travelers ?? 1,
-          )
-        : const <String, int>{};
+        ? (summary.spentVnd > 0 ? 1.0 : 0.0)
+        : (summary.spentVnd / summary.budgetVnd);
     final text = Theme.of(context).textTheme;
     return Material(
       color: t.paper,
@@ -270,22 +288,18 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                       ],
                       Mvp3BudgetCard(
                         key: const Key('expenses-budget-card'),
-                        caption: showPlannedHero
-                            ? 'Dự kiến theo lịch đã chốt · ${trip.title}'
-                            : 'Đã chi · ${trip.title}',
-                        spentText: moneyVnd(displayedSpend),
+                        caption: 'Đã chi thực tế · ${trip.title}',
+                        spentText: moneyVnd(summary.spentVnd),
                         unit: '',
                         remainingText: summary.budgetVnd <= 0
                             ? 'Chưa đặt hạn mức'
-                            : displayedRemaining >= 0
-                            ? 'Còn ${moneyVnd(displayedRemaining)}'
-                            : 'Vượt ${moneyVnd(displayedRemaining.abs())}',
+                            : summary.remainingVnd >= 0
+                            ? 'Còn ${moneyVnd(summary.remainingVnd)}'
+                            : 'Vượt ${moneyVnd(summary.remainingVnd.abs())}',
                         ratio: progress,
-                        footnote: showPlannedHero
-                            ? 'Tự động cập nhật từ lịch đã chốt · Thực tế đã ghi: 0 đ'
-                            : (plannedTotal > 0
-                                  ? 'Dự kiến theo lịch đã chốt: ${moneyVnd(plannedTotal)}'
-                                  : null),
+                        footnote: plannedTotal > 0
+                            ? 'Dự kiến theo lịch đã chốt: ${moneyVnd(plannedTotal)}'
+                            : null,
                       ),
                       if (savedPlan != null && plannedTotal > 0) ...[
                         const SizedBox(height: 12),
@@ -310,7 +324,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      'Tổng dự kiến lịch đã chốt',
+                                      'Dự kiến theo lịch đã chốt',
                                       style: text.titleSmall?.copyWith(
                                         fontSize: 14,
                                         color: t.ink,
@@ -331,17 +345,19 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                               ),
                               if (canMutate) ...[
                                 const SizedBox(width: 8),
-                                TextButton(
-                                  key: const Key('record-planned-expense-button'),
+                                FilledButton.tonal(
+                                  key: const Key('quick-transfer-from-plan-button'),
+                                  style: FilledButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 8,
+                                    ),
+                                  ),
                                   onPressed: state.isMutating
                                       ? null
-                                      : () => _edit(
-                                          initialLabel:
-                                              'Chi phí lịch ${trip.title}',
-                                          initialAmount: plannedTotal,
-                                          initialCategory: 'other',
-                                        ),
-                                  child: const Text('Ghi thực tế'),
+                                      : () => _openDemoTransfer(),
+                                  child: const Text('Thanh toán'),
                                 ),
                               ],
                             ],
@@ -350,9 +366,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                       ],
                       const SizedBox(height: 10),
                       Mvp3SectionHeading(
-                        title: showPlannedHero
-                            ? 'Dự kiến theo danh mục'
-                            : 'Theo danh mục',
+                        title: 'Tiền đã chi theo danh mục',
                         trailingText: summary.budgetVnd > 0
                             ? '${moneyVnd(summary.budgetVnd)} dự chi'
                             : 'Chưa đặt dự chi',
@@ -364,12 +378,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                           horizontal: 14,
                           vertical: 8,
                         ),
-                        child: _Mvp3CategoryBreakdown(
-                          expenses: state.expenses,
-                          plannedTotals: showPlannedHero
-                              ? plannedBreakdown
-                              : null,
-                        ),
+                        child: _Mvp3CategoryBreakdown(expenses: state.expenses),
                       ),
                       if (summary.alert != 'none') ...[
                         const SizedBox(height: 12),
@@ -572,26 +581,50 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                             );
                           }),
                       const SizedBox(height: 16),
-                      Center(
-                        child: FilledButton.icon(
-                          key: const Key('add-expense-button'),
-                          style: FilledButton.styleFrom(
-                            minimumSize: const Size(0, 46),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 22,
-                              vertical: 12,
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: [
+                          FilledButton.icon(
+                            key: const Key('demo-transfer-button'),
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(0, 46),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 18,
+                                vertical: 12,
+                              ),
+                              shape: const StadiumBorder(),
                             ),
-                            shape: const StadiumBorder(),
+                            onPressed: !canMutate || state.isMutating
+                                ? null
+                                : () => _openDemoTransfer(),
+                            icon: const Icon(
+                              Icons.account_balance_wallet_rounded,
+                              size: 19,
+                            ),
+                            label: const Text('Chuyển khoản nhanh'),
                           ),
-                          onPressed: !canMutate || state.isMutating
-                              ? null
-                              : () => _edit(),
-                          icon: const Icon(
-                            Icons.receipt_long_rounded,
-                            size: 19,
+                          OutlinedButton.icon(
+                            key: const Key('add-expense-button'),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(0, 46),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 18,
+                                vertical: 12,
+                              ),
+                              shape: const StadiumBorder(),
+                            ),
+                            onPressed: !canMutate || state.isMutating
+                                ? null
+                                : () => _edit(),
+                            icon: const Icon(
+                              Icons.receipt_long_rounded,
+                              size: 18,
+                            ),
+                            label: const Text('Ghi khoản chi'),
                           ),
-                          label: const Text('Thêm khoản chi'),
-                        ),
+                        ],
                       ),
                       const SizedBox(height: 84),
                     ],
@@ -1109,76 +1142,358 @@ String _categoryLabel(String category) => switch (category) {
   _ => 'Khác',
 };
 
-Map<String, int> _plannedCategoryBreakdown(
-  PlanAlternative plan,
-  Map<String, PoiItem?> places, {
-  int travelers = 1,
-}) {
-  final totals = <String, int>{
-    'food': 0,
-    'accommodation': 0,
-    'transport': 0,
-    'ticket': 0,
-    'shopping': 0,
-    'other': 0,
+class _DemoTransferSheet extends StatefulWidget {
+  const _DemoTransferSheet({
+    required this.tripTitle,
+    required this.remainingBudgetVnd,
+    required this.initialCategory,
+    required this.initialDate,
+    required this.firstDate,
+    required this.lastDate,
+    required this.onTransfer,
+    required this.errorMessage,
+  });
+
+  final String tripTitle;
+  final int remainingBudgetVnd;
+  final String initialCategory;
+  final DateTime initialDate;
+  final DateTime firstDate;
+  final DateTime lastDate;
+  final Future<void> Function(Map<String, dynamic> data) onTransfer;
+  final String? Function() errorMessage;
+
+  @override
+  State<_DemoTransferSheet> createState() => _DemoTransferSheetState();
+}
+
+class _DemoTransferSheetState extends State<_DemoTransferSheet> {
+  final _formKey = GlobalKey<FormState>();
+  final _recipientController = TextEditingController();
+  final _amountController = TextEditingController();
+  late String _category = widget.initialCategory;
+  bool _processing = false;
+  bool _completed = false;
+  String? _error;
+  late final String _txCode =
+      'DT${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
+
+  static const _mainCategories = [
+    ('food', 'Ăn uống', Icons.restaurant_rounded),
+    ('accommodation', 'Lưu trú', Icons.hotel_rounded),
+    ('transport', 'Di chuyển', Icons.directions_car_rounded),
+    ('ticket', 'Vé tham quan', Icons.local_activity_rounded),
+  ];
+
+  static const _quickAmounts = [50000, 100000, 200000, 500000];
+
+  String _defaultLabelForCategory(String cat) => switch (cat) {
+    'food' => 'Thanh toán ăn uống',
+    'accommodation' => 'Thanh toán lưu trú',
+    'transport' => 'Thanh toán di chuyển',
+    'ticket' => 'Mua vé tham quan',
+    _ => 'Thanh toán chuyến đi',
   };
-  final party = travelers < 1 ? 1 : travelers;
-  for (final fee in plan.accessFees) {
-    final amount = (fee['vnd'] as num?)?.round() ?? 0;
-    if (amount <= 0) continue;
-    final kind = fee['kind']?.toString().toLowerCase() ?? '';
-    final key = kind == 'transfer' || kind == 'boat' || kind == 'cable_car'
-        ? 'transport'
-        : 'ticket';
-    totals[key] = (totals[key] ?? 0) + amount;
+
+  @override
+  void dispose() {
+    _recipientController.dispose();
+    _amountController.dispose();
+    super.dispose();
   }
-  for (final activity in plan.activities) {
-    final poiId = activity['poi_id']?.toString();
-    final place = poiId == null ? null : places[poiId];
-    final type = (activity['category'] ?? activity['type'] ?? place?.type ?? '')
-        .toString()
-        .toLowerCase();
-    final rawFee =
-        (activity['cost_vnd'] as num?)?.round() ??
-        (activity['cost'] as num?)?.round() ??
-        (place?.fee != null ? place!.fee! * party : 0);
-    if (rawFee <= 0) continue;
-    final key = switch (type) {
-      'restaurant' || 'food' || 'eatery' || 'food_court' || 'cafe' || 'coffee' =>
-        'food',
-      'hotel' || 'lodging' || 'resort' || 'hostel' || 'homestay' =>
-        'accommodation',
-      'transport' || 'station' || 'pier' || 'bus_station' => 'transport',
-      'market' || 'day_market' || 'night_market' || 'shopping' || 'mall' =>
-        'shopping',
-      _ => 'ticket',
-    };
-    totals[key] = (totals[key] ?? 0) + rawFee;
+
+  DateTime _clampedDate() {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final minDay = DateTime(
+      widget.firstDate.year,
+      widget.firstDate.month,
+      widget.firstDate.day,
+    );
+    final maxDay = DateTime(
+      widget.lastDate.year,
+      widget.lastDate.month,
+      widget.lastDate.day,
+    );
+    if (today.isBefore(minDay)) return minDay;
+    if (today.isAfter(maxDay)) return maxDay;
+    return today;
   }
-  final allocated = totals.values.fold<int>(0, (sum, v) => sum + v);
-  final delta = plan.totalCost - allocated;
-  if (delta > 0) {
-    final hasFood = plan.activities.any((a) {
-      final poiId = a['poi_id']?.toString();
-      final t = (a['category'] ?? a['type'] ?? places[poiId]?.type ?? '')
-          .toString()
-          .toLowerCase();
-      return t.contains('food') ||
-          t.contains('restaurant') ||
-          t.contains('cafe') ||
-          t.contains('coffee') ||
-          t.contains('eatery');
+
+  Future<void> _confirmTransfer() async {
+    if (_processing || !_formKey.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _processing = true;
+      _error = null;
     });
-    final targetKey = hasFood ? 'food' : 'ticket';
-    totals[targetKey] = (totals[targetKey] ?? 0) + delta;
+    final amount = int.parse(_amountController.text.trim());
+    final label = _recipientController.text.trim().isNotEmpty
+        ? _recipientController.text.trim()
+        : _defaultLabelForCategory(_category);
+    final d = _clampedDate();
+    String pad(int n) => n.toString().padLeft(2, '0');
+    final payload = <String, dynamic>{
+      'label': label,
+      'amount_vnd': amount,
+      'category': _category,
+      'spent_at':
+          '${d.year.toString().padLeft(4, '0')}-${pad(d.month)}-${pad(d.day)}T12:00:00+07:00',
+      'notes': 'Chuyển khoản nhanh (Demo) · Mã GD $_txCode',
+    };
+    try {
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      await widget.onTransfer(payload);
+      if (!mounted) return;
+      setState(() {
+        _processing = false;
+        _completed = true;
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      if (mounted) Navigator.pop(context, true);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _processing = false;
+        _error =
+            widget.errorMessage() ??
+            'Không thể hoàn tất chuyển khoản demo. Vui lòng thử lại.';
+      });
+    }
   }
-  return totals;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.mvp3;
+    final text = Theme.of(context).textTheme;
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 4, 20, bottomInset + 22),
+      child: SingleChildScrollView(
+        child: _completed
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(height: 16),
+                  Container(
+                    width: 64,
+                    height: 64,
+                    decoration: BoxDecoration(
+                      color: t.soft,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      Icons.check_circle_rounded,
+                      color: t.accent,
+                      size: 38,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    'Chuyển khoản thành công!',
+                    style: text.titleLarge?.copyWith(color: t.ink),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Đã tự động ghi nhận vào mục ${_categoryLabel(_category)} · Mã GD $_txCode',
+                    textAlign: TextAlign.center,
+                    style: text.bodyMedium?.copyWith(color: t.muted),
+                  ),
+                  const SizedBox(height: 20),
+                ],
+              )
+            : Form(
+                key: _formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Chuyển khoản nhanh',
+                            style: text.titleLarge,
+                          ),
+                        ),
+                        StatusPill(
+                          label: 'Demo · Tự ghi chi tiêu',
+                          background: t.soft,
+                          foreground: t.accent,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Mô phỏng thanh toán cho chuyến "${widget.tripTitle}". Khi xác nhận, số tiền sẽ tự động cộng vào danh mục bạn chọn.',
+                      style: text.bodySmall?.copyWith(color: t.muted),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      'Chọn danh mục chi tiêu',
+                      style: text.labelLarge?.copyWith(color: t.ink),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final (key, label, icon) in _mainCategories)
+                          ChoiceChip(
+                            key: Key('demo-transfer-cat-$key'),
+                            avatar: Icon(
+                              icon,
+                              size: 16,
+                              color: _category == key ? t.accent : t.muted,
+                            ),
+                            label: Text(label),
+                            selected: _category == key,
+                            onSelected: _processing
+                                ? null
+                                : (_) => setState(() => _category = key),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    TextFormField(
+                      key: const Key('demo-transfer-amount'),
+                      controller: _amountController,
+                      enabled: !_processing,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: const InputDecoration(
+                        labelText: 'Số tiền chuyển (VND)',
+                        hintText: 'Ví dụ: 150000',
+                        suffixText: 'đ',
+                      ),
+                      validator: (v) {
+                        final n = int.tryParse(v?.trim() ?? '');
+                        if (n == null || n <= 0) {
+                          return 'Nhập số tiền lớn hơn 0';
+                        }
+                        if (n > 100000000) return 'Số tiền quá lớn';
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final preset in _quickAmounts)
+                          ActionChip(
+                            label: Text(moneyVnd(preset)),
+                            onPressed: _processing
+                                ? null
+                                : () => setState(
+                                    () => _amountController.text = '$preset',
+                                  ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      key: const Key('demo-transfer-recipient'),
+                      controller: _recipientController,
+                      enabled: !_processing,
+                      maxLength: 160,
+                      decoration: InputDecoration(
+                        labelText: 'Nội dung / Tên quán (tùy chọn)',
+                        hintText: _defaultLabelForCategory(_category),
+                        counterText: '',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    SurfaceCard(
+                      color: t.ground,
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        children: [
+                          _TransferMetaRow(
+                            label: 'Nguồn tiền',
+                            value: 'Ví du lịch Davel (Demo)',
+                          ),
+                          const SizedBox(height: 4),
+                          _TransferMetaRow(
+                            label: 'Ngân sách còn lại',
+                            value: moneyVnd(widget.remainingBudgetVnd),
+                          ),
+                          const SizedBox(height: 4),
+                          _TransferMetaRow(
+                            label: 'Mã tham chiếu',
+                            value: _txCode,
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (_error != null) ...[
+                      const SizedBox(height: 10),
+                      AppInlineAlert(
+                        message: _error!,
+                        onDismiss: () => setState(() => _error = null),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    FilledButton.icon(
+                      key: const Key('demo-transfer-confirm'),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 48),
+                        shape: const StadiumBorder(),
+                      ),
+                      onPressed: _processing ? null : _confirmTransfer,
+                      icon: _processing
+                          ? SizedBox(
+                              width: 17,
+                              height: 17,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.2,
+                                color: t.onAccent,
+                              ),
+                            )
+                          : const Icon(Icons.check_circle_outline_rounded),
+                      label: Text(
+                        _processing
+                            ? 'Đang xử lý chuyển khoản…'
+                            : 'Xác nhận chuyển khoản',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+class _TransferMetaRow extends StatelessWidget {
+  const _TransferMetaRow({required this.label, required this.value});
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.mvp3;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(label, style: TextStyle(color: t.muted, fontSize: 12.5)),
+        Text(
+          value,
+          style: TextStyle(
+            color: t.ink,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+            fontFeatures: AppTheme.tabularFigures,
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class _Mvp3CategoryBreakdown extends StatelessWidget {
-  const _Mvp3CategoryBreakdown({required this.expenses, this.plannedTotals});
+  const _Mvp3CategoryBreakdown({required this.expenses});
   final List<ExpenseItem> expenses;
-  final Map<String, int>? plannedTotals;
 
   @override
   Widget build(BuildContext context) {
@@ -1192,19 +1507,10 @@ class _Mvp3CategoryBreakdown extends StatelessWidget {
       'other': 0,
     };
     var grandTotal = 0;
-    if (plannedTotals != null && expenses.isEmpty) {
-      for (final entry in plannedTotals!.entries) {
-        if (totals.containsKey(entry.key)) {
-          totals[entry.key] = entry.value;
-          grandTotal += entry.value;
-        }
-      }
-    } else {
-      for (final e in expenses) {
-        grandTotal += e.amountVnd;
-        final key = totals.containsKey(e.category) ? e.category : 'other';
-        totals[key] = (totals[key] ?? 0) + e.amountVnd;
-      }
+    for (final e in expenses) {
+      grandTotal += e.amountVnd;
+      final key = totals.containsKey(e.category) ? e.category : 'other';
+      totals[key] = (totals[key] ?? 0) + e.amountVnd;
     }
     final items = [
       ('food', 'Ăn uống', Mvp3Primitives.catFood),

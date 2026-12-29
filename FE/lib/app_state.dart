@@ -20,6 +20,7 @@ class AppState extends ChangeNotifier {
     this.repository, {
     LocalPreferences? preferences,
     PlanningRepository? planningRepository,
+    this.autoArchiveOverdueTrips = false,
   }) : preferences = preferences ?? const LocalPreferences(),
        planningRepository =
            planningRepository ?? HttpPlanningRepository(ApiClient());
@@ -27,6 +28,7 @@ class AppState extends ChangeNotifier {
   final ManagementRepository repository;
   final LocalPreferences preferences;
   final PlanningRepository planningRepository;
+  final bool autoArchiveOverdueTrips;
 
   bool get isDemoManagement => repository is! LiveManagementRepository;
 
@@ -119,6 +121,23 @@ class AppState extends ChangeNotifier {
     final profile = activeProfile;
     if (profile == null || _disposed) return;
     trips = await repository.listTrips(profile.id);
+    if (autoArchiveOverdueTrips && repository is LiveManagementRepository) {
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final overdue = trips
+          .where((item) => item.endDate.isBefore(today))
+          .toList();
+      if (overdue.isNotEmpty) {
+        for (final trip in overdue) {
+          try {
+            await repository.archiveTrip(trip);
+          } catch (_) {
+            // Keep loading safely if an individual auto-archive fails offline.
+          }
+        }
+        trips = await repository.listTrips(profile.id);
+      }
+    }
     if (repository is LiveManagementRepository) {
       final lifecycle = await Future.wait([
         repository.listTrips(profile.id, state: 'archived'),
@@ -399,23 +418,101 @@ class AppState extends ChangeNotifier {
     _clearTripData(keepTrips: true);
   });
 
-  Future<void> archiveActiveTrip() => _mutate(() async {
-    final trip = activeTrip!;
+  Future<void> archiveTrip(Trip trip) => _mutate(() async {
     final archived = await repository.archiveTrip(trip);
-    if (repository is LiveManagementRepository) {
+    final wasActive = activeTrip?.id == trip.id;
+    if (wasActive && repository is LiveManagementRepository) {
       (repository as LiveManagementRepository).activeTripId = null;
     }
     trips = trips.where((item) => item.id != trip.id).toList();
-    archivedTrips = [archived, ...archivedTrips];
-    _clearTripData(keepTrips: true);
+    archivedTrips = [
+      archived,
+      ...archivedTrips.where((item) => item.id != trip.id),
+    ];
+    if (wasActive) {
+      _clearTripData(keepTrips: true);
+    }
   });
 
-  Future<void> restoreTrip(Trip trip) => _mutate(() async {
+  Future<void> archiveActiveTrip() => archiveTrip(activeTrip!);
+
+  Future<Trip> restoreTrip(Trip trip) => _mutate(() async {
     final restored = await repository.restoreTrip(trip);
     archivedTrips = archivedTrips.where((item) => item.id != trip.id).toList();
     deletedTrips = deletedTrips.where((item) => item.id != trip.id).toList();
-    trips = [restored, ...trips];
+    trips = [restored, ...trips.where((item) => item.id != restored.id)];
+    return restored;
   });
+
+  Future<void> purgeTrip(Trip trip) => _mutate(() async {
+    if (repository is TripPurgeRepository) {
+      await (repository as TripPurgeRepository).purgeTrip(trip);
+    } else {
+      await repository.deleteTrip(trip);
+    }
+    AiChatHistory.instance.clear(trip.id);
+    archivedTrips = archivedTrips.where((item) => item.id != trip.id).toList();
+    deletedTrips = deletedTrips.where((item) => item.id != trip.id).toList();
+    trips = trips.where((item) => item.id != trip.id).toList();
+    if (activeTrip?.id == trip.id) {
+      _clearTripData(keepTrips: true);
+    }
+  });
+
+  Future<
+    ({
+      Trip trip,
+      ItineraryData itinerary,
+      ExpenseSummaryData summary,
+      List<ExpenseItem> expenses,
+      SavedItineraryPlan? savedPlan,
+    })
+  >
+  loadArchivedTripPreview(Trip trip, {bool isDeleted = false}) async {
+    final detail = repository is TripPurgeRepository
+        ? await (repository as TripPurgeRepository).getArchivedTrip(
+            trip.id,
+            includeDeleted: isDeleted,
+          )
+        : await repository.getTrip(trip.id);
+    var previewExpenses = const <ExpenseItem>[];
+    var previewSummary = detail.$3;
+    try {
+      final exp = await repository.listExpenses(trip.id);
+      previewExpenses = exp.$1;
+      previewSummary = exp.$2;
+    } catch (_) {
+      previewSummary = ExpenseSummaryData(
+        budgetVnd: detail.$1.budgetVnd,
+        spentVnd: 0,
+        remainingVnd: detail.$1.budgetVnd,
+        byCategory: const {},
+        alert: 'none',
+      );
+    }
+    SavedItineraryPlan? savedPlan;
+    if (!isDemoManagement &&
+        planningRepository is ItineraryLifecycleRepository) {
+      try {
+        final versions = await (planningRepository
+                as ItineraryLifecycleRepository)
+            .history(trip.id);
+        final activeVersion =
+            versions.where((v) => v.active).firstOrNull ?? versions.firstOrNull;
+        if (activeVersion != null && planningRepository is ItineraryPlanReader) {
+          savedPlan = await (planningRepository as ItineraryPlanReader)
+              .readVersion(activeVersion.id);
+        }
+      } catch (_) {}
+    }
+    return (
+      trip: detail.$1,
+      itinerary: detail.$2,
+      summary: previewSummary,
+      expenses: previewExpenses,
+      savedPlan: savedPlan,
+    );
+  }
 
   Future<void> deleteActiveTrip() => _mutate(() async {
     final trip = activeTrip!;

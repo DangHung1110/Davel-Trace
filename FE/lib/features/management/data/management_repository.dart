@@ -60,8 +60,16 @@ abstract interface class DraftRouteRepository {
   );
 }
 
+abstract interface class TripPurgeRepository {
+  Future<void> purgeTrip(Trip trip);
+  Future<(Trip, ItineraryData, ExpenseSummaryData)> getArchivedTrip(
+    String id, {
+    bool includeDeleted = false,
+  });
+}
+
 class HttpManagementRepository
-    implements LiveManagementRepository, DraftRouteRepository {
+    implements LiveManagementRepository, DraftRouteRepository, TripPurgeRepository {
   HttpManagementRepository(this._api);
 
   final ApiClient _api;
@@ -229,8 +237,33 @@ class HttpManagementRepository
   );
 
   @override
-  Future<(Trip, ItineraryData, ExpenseSummaryData)> getTrip(String id) async {
-    final json = await _api.get('/v1/trips/$id') as Map<String, dynamic>;
+  Future<void> purgeTrip(Trip trip) async {
+    await _api.post(
+      '/v1/trips/${trip.id}/purge',
+      body: {'expected_version': trip.version},
+    );
+  }
+
+  @override
+  Future<(Trip, ItineraryData, ExpenseSummaryData)> getArchivedTrip(
+    String id, {
+    bool includeDeleted = false,
+  }) => _fetchTrip(id, includeDeleted: includeDeleted);
+
+  @override
+  Future<(Trip, ItineraryData, ExpenseSummaryData)> getTrip(String id) =>
+      _fetchTrip(id);
+
+  Future<(Trip, ItineraryData, ExpenseSummaryData)> _fetchTrip(
+    String id, {
+    bool includeDeleted = false,
+  }) async {
+    final json =
+        await _api.get(
+              '/v1/trips/$id',
+              query: includeDeleted ? const {'include_deleted': 'true'} : const {},
+            )
+            as Map<String, dynamic>;
     final days = (json['days'] as List? ?? const []);
     final activities = <Map<String, dynamic>>[];
     final warnings = <String>[];

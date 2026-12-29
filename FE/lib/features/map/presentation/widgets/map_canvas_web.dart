@@ -175,6 +175,12 @@ class _MapCanvasState extends State<MapCanvas> {
             _loadTimeout?.cancel();
             _bridge.markReady();
             _bridge.setPlaybackSpeed(widget.playbackSpeed);
+            if (widget.focusStopRequest > 0) {
+              final stop = widget.focusedStop;
+              if (stop != null && stop.hasLocation) {
+                _bridge.focusStop(stop.latitude, stop.longitude);
+              }
+            }
             widget.onMapReady?.call();
           case 'mapError':
             _loadTimeout?.cancel();

@@ -20,6 +20,8 @@ class TripsScreen extends StatefulWidget {
     this.groupTripIds = const {},
     this.groupApi,
     this.onOpenManualMap,
+    this.onFocusStopOnMap,
+    this.onRefreshGroups,
     this.detailRequest = 0,
     this.collectionRequest = 0,
   });
@@ -29,6 +31,8 @@ class TripsScreen extends StatefulWidget {
   final Set<String> groupTripIds;
   final ApiClient? groupApi;
   final VoidCallback? onOpenManualMap;
+  final void Function(int stopIndex, {bool manualRoute})? onFocusStopOnMap;
+  final VoidCallback? onRefreshGroups;
   final int detailRequest;
   final int collectionRequest;
 
@@ -145,6 +149,7 @@ class _TripsScreenState extends State<TripsScreen> {
               : null,
           onOpenMap: widget.onOpenMap,
           onOpenManualMap: widget.onOpenManualMap,
+          onFocusStopOnMap: widget.onFocusStopOnMap,
           onBack: () => setState(() => _detail = false),
         ),
       );
@@ -394,7 +399,14 @@ class _TripsScreenState extends State<TripsScreen> {
                       vertical: 8,
                     ),
                     sliver: SliverToBoxAdapter(
-                      child: TripArchiveButton(state: state),
+                      child: TripArchiveButton(
+                        state: state,
+                        groupTripIds: widget.groupTripIds,
+                        onRestored: () {
+                          widget.onRefreshGroups?.call();
+                          if (mounted) setState(() => _detail = true);
+                        },
+                      ),
                     ),
                   ),
                 const SliverToBoxAdapter(child: SizedBox(height: 88)),

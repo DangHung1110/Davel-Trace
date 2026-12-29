@@ -84,6 +84,7 @@ void main() {
 
     expect(find.text('Cuối tuần Đà Nẵng'), findsOneWidget);
     await tapKey(tester, 'open-trip-trip-1');
+    await tapKey(tester, 'itinerary-manual-tab');
     await tapKey(tester, 'add-activity-button');
     await tester.enterText(
       find.byKey(const Key('activity-title-field')),

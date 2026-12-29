@@ -42,6 +42,9 @@ class _MainShellState extends State<MainShell> {
   int _tripCollectionRequest = 0;
   late final Set<int> _visited = {0, widget.initialTab};
   bool _showManualRoute = false;
+  bool _aiBubbleDismissed = false;
+  int? _focusedMapStopIndex;
+  int _focusedMapStopTrigger = 0;
   Set<String> _groupTripIds = const {};
   String? _requestedRouteKey;
 
@@ -131,15 +134,87 @@ class _MainShellState extends State<MainShell> {
     });
   }
 
+  void _openTripsCollection() {
+    _tabNavKeys[0].currentState?.popUntil((route) => route.isFirst);
+    _tripCollectionRequest++;
+    _select(0);
+  }
+
   void _openItineraryFromMap() {
+    if (widget.state.activeTrip == null) {
+      _openTripsCollection();
+      return;
+    }
     _tabNavKeys[0].currentState?.popUntil((route) => route.isFirst);
     _tripDetailRequest++;
     _select(0);
   }
 
+  void _openMapAtStop(int stopIndex, {bool manualRoute = false}) {
+    _tabNavKeys[1].currentState?.popUntil((route) => route.isFirst);
+    setState(() {
+      _selectedIndex = 1;
+      _visited.add(1);
+      _showManualRoute = manualRoute;
+      _focusedMapStopIndex = stopIndex;
+      _focusedMapStopTrigger++;
+      _requestedRouteKey = null;
+    });
+  }
+
+  Future<void> _handleCompletedTripArchive() async {
+    final trip = widget.state.activeTrip;
+    if (!mounted || trip == null || widget.state.isDemoManagement) return;
+    final archiveNow = await showDialog<bool>(
+      context: context,
+      useRootNavigator: true,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Hoàn thành chuyến đi'),
+        content: Text(
+          'Bạn đã hoàn thành lịch trình "${trip.title}". Chuyển chuyến đi này vào Kho lưu trữ để xem lại sau?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Để sau'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Lưu vào kho'),
+          ),
+        ],
+      ),
+    );
+    if (archiveNow != true || !mounted) return;
+    try {
+      await widget.state.archiveTrip(trip);
+      if (!mounted) return;
+      showAppSuccess(
+        context,
+        'Đã chuyển "${trip.title}" vào Kho lưu trữ.',
+      );
+      _openTripsCollection();
+    } catch (_) {
+      if (mounted) {
+        showAppError(
+          context,
+          widget.state.errorMessage ?? 'Không thể lưu trữ chuyến đi.',
+        );
+      }
+    }
+  }
+
   Future<void> _openQuickPlanning() async {
     final state = widget.state;
     if (state.activeTrip == null) {
+      if (state.trips.isNotEmpty) {
+        _openTripsCollection();
+        showAppInfo(
+          context,
+          'Chọn một chuyến đi trong danh sách để lập lịch.',
+        );
+        return;
+      }
       try {
         final created = await TripsScreen.createTrip(context, state);
         if (!mounted || created == null) return;
@@ -380,6 +455,8 @@ class _MainShellState extends State<MainShell> {
             groupApi: widget.api,
             onOpenMap: () => _select(1),
             onOpenManualMap: () => _select(1, manualRoute: true),
+            onFocusStopOnMap: _openMapAtStop,
+            onRefreshGroups: () => unawaited(_loadGroupTripIds()),
             detailRequest: _tripDetailRequest,
             collectionRequest: _tripCollectionRequest,
           ),
@@ -399,7 +476,11 @@ class _MainShellState extends State<MainShell> {
                   title: state.activeTrip!.title,
                   isActive: _selectedIndex == 1 && _tabDepth[1] == 0,
                   hasFloatingDock: true,
+                  focusStopIndex: _focusedMapStopIndex,
+                  focusStopTrigger: _focusedMapStopTrigger,
                   onBack: _openItineraryFromMap,
+                  onOpenTrips: _openTripsCollection,
+                  onTripCompleted: () => unawaited(_handleCompletedTripArchive()),
                 )
               : _visited.contains(1)
               ? MapScreen(
@@ -408,7 +489,11 @@ class _MainShellState extends State<MainShell> {
                   planRevision: state.itinerary?.version ?? 0,
                   tripTitle: state.activeTrip?.title,
                   routePreview: state.routePreview,
+                  focusStopIndex: _focusedMapStopIndex,
+                  focusStopTrigger: _focusedMapStopTrigger,
                   onOpenItinerary: _openItineraryFromMap,
+                  onOpenTrips: _openTripsCollection,
+                  onTripCompleted: () => unawaited(_handleCompletedTripArchive()),
                   onRetryRoute: () => unawaited(state.loadRoutePreview()),
                 )
               : const SizedBox.shrink(),
@@ -547,12 +632,16 @@ class _MainShellState extends State<MainShell> {
                         ],
                       ),
                     ),
-                    if (!state.isDemoManagement)
+                    if (!state.isDemoManagement &&
+                        _selectedIndex == 0 &&
+                        !_aiBubbleDismissed)
                       Positioned.fill(
                         child: AiAssistantFloatingBubble(
                           state: state,
                           bottomMargin: 24,
                           onTap: _openAiAssistant,
+                          onDismiss: () =>
+                              setState(() => _aiBubbleDismissed = true),
                         ),
                       ),
                   ],
@@ -614,13 +703,17 @@ class _MainShellState extends State<MainShell> {
                       ),
                     ),
                   if (!state.isDemoManagement &&
+                      _selectedIndex == 0 &&
+                      !_aiBubbleDismissed &&
                       !keyboardOpen &&
                       !_canPopActiveTab)
                     Positioned.fill(
                       child: AiAssistantFloatingBubble(
                         state: state,
-                        bottomMargin: isMapRoot ? 404 : 80,
+                        bottomMargin: 80,
                         onTap: _openAiAssistant,
+                        onDismiss: () =>
+                            setState(() => _aiBubbleDismissed = true),
                       ),
                     ),
                 ],

@@ -17,11 +17,15 @@ class PlannedRouteMap extends StatefulWidget {
     required this.repository,
     required this.title,
     required this.onBack,
+    this.onOpenTrips,
     this.resolvePlace,
     this.isDraft = false,
     this.isActive = true,
     this.hasFloatingDock = false,
     this.initialDay,
+    this.focusStopIndex,
+    this.focusStopTrigger = 0,
+    this.onTripCompleted,
   });
 
   final PlanAlternative plan;
@@ -29,11 +33,15 @@ class PlannedRouteMap extends StatefulWidget {
   final ManagementRepository repository;
   final String title;
   final VoidCallback onBack;
+  final VoidCallback? onOpenTrips;
   final Future<PoiItem?> Function(String)? resolvePlace;
   final bool isDraft;
   final bool isActive;
   final bool hasFloatingDock;
   final int? initialDay;
+  final int? focusStopIndex;
+  final int focusStopTrigger;
+  final VoidCallback? onTripCompleted;
 
   @override
   State<PlannedRouteMap> createState() => _PlannedRouteMapState();
@@ -210,6 +218,10 @@ class _PlannedRouteMapState extends State<PlannedRouteMap> {
           showBackButton: true,
           hasFloatingDock: widget.hasFloatingDock,
           onOpenItinerary: widget.onBack,
+          onOpenTrips: widget.onOpenTrips,
+          focusStopIndex: widget.focusStopIndex,
+          focusStopTrigger: widget.focusStopTrigger,
+          onTripCompleted: widget.onTripCompleted,
           onRetryRoute: () {
             if (!mounted) return;
             setState(() => _preview = _loadPreview());

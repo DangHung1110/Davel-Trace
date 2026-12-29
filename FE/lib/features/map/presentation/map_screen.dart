@@ -19,6 +19,7 @@ class MapScreen extends StatefulWidget {
     required this.stops,
     required this.planRevision,
     required this.onOpenItinerary,
+    this.onOpenTrips,
     this.tripTitle,
     this.routePreview,
     this.locationProvider = const GeolocatorMapLocationProvider(),
@@ -26,6 +27,9 @@ class MapScreen extends StatefulWidget {
     this.isDraft = false,
     this.showBackButton = false,
     this.hasFloatingDock = true,
+    this.focusStopIndex,
+    this.focusStopTrigger = 0,
+    this.onTripCompleted,
     this.onRetryRoute,
     this.clock,
     this.weatherFetcher,
@@ -34,6 +38,7 @@ class MapScreen extends StatefulWidget {
   final List<MapStop> stops;
   final int planRevision;
   final VoidCallback onOpenItinerary;
+  final VoidCallback? onOpenTrips;
   final String? tripTitle;
   final RoutePreviewData? routePreview;
   final MapLocationProvider locationProvider;
@@ -41,6 +46,9 @@ class MapScreen extends StatefulWidget {
   final bool isDraft;
   final bool showBackButton;
   final bool hasFloatingDock;
+  final int? focusStopIndex;
+  final int focusStopTrigger;
+  final VoidCallback? onTripCompleted;
   final VoidCallback? onRetryRoute;
   final DateTime Function()? clock;
   final Future<LiveWeatherSnapshot?> Function()? weatherFetcher;
@@ -82,6 +90,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   bool _outsideMapCoverage = false;
   bool _isPlaying = false;
   bool _tilt3d = true;
+  bool _hudExpanded = false;
   int _activeStopIndex = 0;
   String? _toneOverride;
   String? _simTone;
@@ -152,6 +161,13 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     _appResumed =
         WidgetsBinding.instance.lifecycleState == null ||
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    if (widget.focusStopIndex != null && widget.stops.isNotEmpty) {
+      _activeStopIndex = widget.focusStopIndex!.clamp(
+        0,
+        widget.stops.length - 1,
+      );
+      _focusStopRequest = 1;
+    }
     WidgetsBinding.instance.addObserver(this);
     unawaited(_loadLiveWeather());
   }
@@ -428,6 +444,21 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         _activeStopIndex = 0;
       }
     }
+    if (widget.focusStopIndex != null &&
+        widget.stops.isNotEmpty &&
+        (oldWidget.focusStopTrigger != widget.focusStopTrigger ||
+            (oldWidget.stops.isEmpty && widget.stops.isNotEmpty))) {
+      _activeStopIndex = widget.focusStopIndex!.clamp(
+        0,
+        widget.stops.length - 1,
+      );
+      _pendingDeparture = null;
+      if (_isPlaying) {
+        _pauseRequest++;
+        _isPlaying = false;
+      }
+      _focusStopRequest++;
+    }
     if (oldWidget.isActive != widget.isActive && !widget.isActive && _isPlaying) {
       _isPlaying = false;
       _pauseRequest++;
@@ -589,6 +620,9 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                     context,
                     'Đã hoàn thành mô phỏng chuyến đi trong ngày!',
                   );
+                  if (!widget.isDraft) {
+                    widget.onTripCompleted?.call();
+                  }
                 }
               },
               onMapError: (message) {
@@ -608,7 +642,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
               },
             ),
           ),
-          // Top Search Pill + Unified Time-of-Day Segmented Control (MVP 3 Tone A/B)
+          // Top Compact Bar + Smooth Collapsible HUD Drawer (☰)
           Positioned(
             top: 14,
             left: 14,
@@ -623,16 +657,45 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _mvp3SearchBar(t),
-                    const SizedBox(height: 8),
-                    _mvp3LightingSegment(t, effectiveTone),
-                    if (widget.stops.length > 1 ||
-                        _locationMessage != null ||
-                        _userLocation != null ||
-                        _liveWeather != null) ...[
+                    AnimatedSize(
+                      duration: const Duration(milliseconds: 240),
+                      curve: Curves.easeOutCubic,
+                      alignment: Alignment.topCenter,
+                      child: AnimatedOpacity(
+                        duration: const Duration(milliseconds: 200),
+                        opacity: _hudExpanded ? 1 : 0,
+                        child: _hudExpanded
+                            ? Padding(
+                                padding: const EdgeInsets.only(top: 8),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    _mvp3LightingSegment(t, effectiveTone),
+                                    const SizedBox(height: 8),
+                                    _mapStatusPills(t),
+                                  ],
+                                ),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                    ),
+                    if (!_hudExpanded &&
+                        (_locationMessage != null ||
+                            _userLocation != null)) ...[
                       const SizedBox(height: 8),
                       Padding(
                         padding: EdgeInsets.only(right: isDesktop ? 0 : 54),
-                        child: _mapStatusPills(t),
+                        child: PointerInterceptor(
+                          child: Semantics(
+                            liveRegion: true,
+                            child: _MapPill(
+                              icon: _userLocation == null
+                                  ? Icons.location_disabled_outlined
+                                  : Icons.gps_fixed,
+                              label: _locationMessage ?? _gpsLabel,
+                            ),
+                          ),
+                        ),
                       ),
                     ],
                     if (_mapError != null || _outsideMapCoverage) ...[
@@ -647,10 +710,12 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
               ),
             ),
           ),
-          // Right-side Map Controls (Zoom + View/GPS) — each capsule independently intercepted
-          Positioned(
+          // Right-side Map Controls (Zoom + View/GPS) — glides smoothly when HUD toggles
+          AnimatedPositioned(
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
             right: 14,
-            top: isDesktop ? 14 : 132,
+            top: isDesktop ? 14 : (_hudExpanded ? 184 : 74),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -750,7 +815,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
               ],
             ),
           ),
-          // Bottom Playback Pill + Active Place Card (MVP 3 Tone A/B)
+          // Bottom Playback Pill + Active Place Card (non-stacking departure swap)
           Positioned(
             left: 14,
             right: isDesktop ? null : 14,
@@ -763,54 +828,70 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 402),
                 child: PointerInterceptor(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (_pendingDeparture case final prompt?) ...[
-                        _DepartureConfirmCard(
-                          prompt: prompt,
-                          earlyWindow: _formatClock(
-                            prompt.departMinutes - prompt.flexWindowMinutes,
-                          ),
-                          lateWindow: _formatClock(
-                            prompt.departMinutes + prompt.flexWindowMinutes,
-                          ),
-                          onContinue: _confirmDeparture,
-                          onExtend: prompt.isLastStop
-                              ? null
-                              : _extendCurrentStop,
-                        ),
-                        const SizedBox(height: 8),
-                      ],
-                      _Mvp3MapSheet(
-                        maxHeight: constraints.maxHeight * .38,
-                        tripTitle: widget.tripTitle,
-                        activeStop: activeStop,
-                        activeIndex: _activeStopIndex,
-                        stopCount: widget.stops.length,
-                        routePreview: _displayRoute,
-                        isPlaying: _isPlaying,
-                        simClockLabel: _simMinutes == null
-                            ? null
-                            : _formatClock(_simMinutes!),
-                        simPhase: _simPhase,
-                        playbackSpeed: _playbackSpeed,
-                        onCycleSpeed: _cyclePlaybackSpeed,
-                        onPrev: widget.stops.length > 1
-                            ? () => _stepStop(-1)
-                            : null,
-                        onNext: widget.stops.length > 1
-                            ? () => _stepStop(1)
-                            : null,
-                        onPlay: (_displayRoute?.geometry.length ?? 0) >= 2
-                            ? _play
-                            : null,
-                        onPause: _isPlaying ? _pause : null,
-                        onOpenPoi: widget.onOpenItinerary,
-                        isDraft: widget.isDraft,
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 240),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    transitionBuilder: (child, animation) => FadeTransition(
+                      opacity: animation,
+                      child: SizeTransition(
+                        sizeFactor: animation,
+                        axisAlignment: 1,
+                        child: child,
                       ),
-                    ],
+                    ),
+                    child: _pendingDeparture != null
+                        ? KeyedSubtree(
+                            key: ValueKey(
+                              'departure-${_pendingDeparture!.stopIndex}',
+                            ),
+                            child: _DepartureConfirmCard(
+                              prompt: _pendingDeparture!,
+                              earlyWindow: _formatClock(
+                                _pendingDeparture!.departMinutes -
+                                    _pendingDeparture!.flexWindowMinutes,
+                              ),
+                              lateWindow: _formatClock(
+                                _pendingDeparture!.departMinutes +
+                                    _pendingDeparture!.flexWindowMinutes,
+                              ),
+                              onContinue: _confirmDeparture,
+                              onExtend: _pendingDeparture!.isLastStop
+                                  ? null
+                                  : _extendCurrentStop,
+                            ),
+                          )
+                        : KeyedSubtree(
+                            key: const ValueKey('active-map-sheet'),
+                            child: _Mvp3MapSheet(
+                              maxHeight: constraints.maxHeight * .38,
+                              tripTitle: widget.tripTitle,
+                              activeStop: activeStop,
+                              activeIndex: _activeStopIndex,
+                              stopCount: widget.stops.length,
+                              routePreview: _displayRoute,
+                              isPlaying: _isPlaying,
+                              simClockLabel: _simMinutes == null
+                                  ? null
+                                  : _formatClock(_simMinutes!),
+                              simPhase: _simPhase,
+                              playbackSpeed: _playbackSpeed,
+                              onCycleSpeed: _cyclePlaybackSpeed,
+                              onPrev: widget.stops.length > 1
+                                  ? () => _stepStop(-1)
+                                  : null,
+                              onNext: widget.stops.length > 1
+                                  ? () => _stepStop(1)
+                                  : null,
+                              onPlay: (_displayRoute?.geometry.length ?? 0) >= 2
+                                  ? _play
+                                  : null,
+                              onPause: _isPlaying ? _pause : null,
+                              onOpenPoi: widget.onOpenItinerary,
+                              onOpenTrips: widget.onOpenTrips,
+                              isDraft: widget.isDraft,
+                            ),
+                          ),
                   ),
                 ),
               ),
@@ -911,24 +992,66 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                   ],
                   const SizedBox(width: 6),
                   Tooltip(
-                    message: _rain ? 'Tắt mô phỏng mưa' : 'Mô phỏng trời mưa',
+                    message: _hudExpanded
+                        ? 'Thu gọn bảng điều khiển bản đồ'
+                        : 'Mở thời tiết, sáng tối & tuyến đường',
                     child: Material(
-                      color: _rain ? t.ocean : t.soft,
+                      color: _hudExpanded ? t.accent : t.soft,
                       shape: const CircleBorder(),
                       clipBehavior: Clip.antiAlias,
                       child: InkWell(
-                        key: const Key('map-rain-toggle'),
-                        onTap: () => setState(() {
-                          _manualRain = true;
-                          _rain = !_rain;
-                        }),
+                        key: const Key('map-hud-toggle'),
+                        onTap: () =>
+                            setState(() => _hudExpanded = !_hudExpanded),
                         child: SizedBox(
                           width: 36,
                           height: 36,
-                          child: Icon(
-                            Icons.water_drop_rounded,
-                            size: 17,
-                            color: _rain ? t.onAccent : t.accent,
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 200),
+                                transitionBuilder: (child, anim) =>
+                                    RotationTransition(
+                                      turns: Tween<double>(
+                                        begin: 0.75,
+                                        end: 1.0,
+                                      ).animate(anim),
+                                      child: FadeTransition(
+                                        opacity: anim,
+                                        child: child,
+                                      ),
+                                    ),
+                                child: Icon(
+                                  _hudExpanded
+                                      ? Icons.close_rounded
+                                      : Icons.menu_rounded,
+                                  key: ValueKey(_hudExpanded),
+                                  size: 18,
+                                  color: _hudExpanded ? t.onAccent : t.accent,
+                                ),
+                              ),
+                              if (!_hudExpanded &&
+                                  (_rain ||
+                                      _liveWeather != null ||
+                                      widget.stops.length > 1))
+                                Positioned(
+                                  top: 7,
+                                  right: 7,
+                                  child: Container(
+                                    width: 7,
+                                    height: 7,
+                                    decoration: BoxDecoration(
+                                      color: _rain ? t.ocean : t.accent,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: t.paper,
+                                        width: 1.2,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
                       ),
@@ -1052,6 +1175,15 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
               _rain = !_rain;
             }),
           ),
+        _MapPill(
+          key: const Key('map-rain-toggle'),
+          icon: _rain ? Icons.water_drop_rounded : Icons.water_drop_outlined,
+          label: _rain ? 'Hiệu ứng mưa: Bật' : 'Mô phỏng mưa',
+          onTap: () => setState(() {
+            _manualRain = true;
+            _rain = !_rain;
+          }),
+        ),
         if (widget.stops.length > 1)
           _MapPill(
             icon: switch (_displayRoute?.quality) {
@@ -1208,6 +1340,7 @@ class _Mvp3MapSheet extends StatelessWidget {
     required this.onPause,
     required this.onOpenPoi,
     required this.isDraft,
+    this.onOpenTrips,
     this.simClockLabel,
     this.simPhase,
     this.playbackSpeed = 1.0,
@@ -1226,6 +1359,7 @@ class _Mvp3MapSheet extends StatelessWidget {
   final VoidCallback? onPlay;
   final VoidCallback? onPause;
   final VoidCallback onOpenPoi;
+  final VoidCallback? onOpenTrips;
   final bool isDraft;
   final String? simClockLabel;
   final String? simPhase;
@@ -1483,21 +1617,57 @@ class _Mvp3MapSheet extends StatelessWidget {
                                 style: TextStyle(color: t.muted, fontSize: 13),
                               ),
                               const SizedBox(height: 10),
-                              SizedBox(
-                                width: double.infinity,
-                                child: OutlinedButton.icon(
-                                  key: const Key('empty-map-open-itinerary'),
-                                  onPressed: onOpenPoi,
-                                  icon: const Icon(
-                                    Icons.add_location_alt_outlined,
-                                    size: 16,
-                                  ),
-                                  label: Text(
-                                    isDraft
-                                        ? 'Quay lại phương án'
-                                        : 'Về lịch trình',
-                                  ),
-                                ),
+                              Row(
+                                children: [
+                                  if (!isDraft && onOpenTrips != null) ...[
+                                    Expanded(
+                                      child: FilledButton.icon(
+                                        key: const Key('empty-map-open-trips'),
+                                        onPressed: onOpenTrips,
+                                        icon: const Icon(
+                                          Icons.view_list_rounded,
+                                          size: 16,
+                                        ),
+                                        label: const Text(
+                                          'Lịch trình của tôi',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: OutlinedButton(
+                                        key: const Key(
+                                          'empty-map-open-itinerary',
+                                        ),
+                                        onPressed: onOpenPoi,
+                                        child: const Text(
+                                          'Mở chuyến này',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ),
+                                  ] else
+                                    Expanded(
+                                      child: OutlinedButton.icon(
+                                        key: const Key(
+                                          'empty-map-open-itinerary',
+                                        ),
+                                        onPressed: onOpenPoi,
+                                        icon: const Icon(
+                                          Icons.calendar_today_rounded,
+                                          size: 16,
+                                        ),
+                                        label: Text(
+                                          isDraft
+                                              ? 'Quay lại phương án'
+                                              : 'Xem lịch trình của tôi',
+                                        ),
+                                      ),
+                                    ),
+                                ],
                               ),
                             ],
                           ),

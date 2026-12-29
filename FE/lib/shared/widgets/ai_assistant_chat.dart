@@ -44,11 +44,13 @@ class AiAssistantFloatingBubble extends StatefulWidget {
     super.key,
     required this.state,
     required this.onTap,
+    this.onDismiss,
     this.bottomMargin = 86,
   });
 
   final AppState state;
   final VoidCallback onTap;
+  final VoidCallback? onDismiss;
   final double bottomMargin;
 
   @override
@@ -64,6 +66,13 @@ class _AiAssistantFloatingBubbleState extends State<AiAssistantFloatingBubble> {
   double? _topOffset;
   Offset? _dragPosition;
 
+  bool _isInDismissZone(Offset pos, double maxW, double maxH) {
+    if (widget.onDismiss == null) return false;
+    final bubbleCenter = Offset(pos.dx + _size / 2, pos.dy + _size / 2);
+    final dismissCenter = Offset(maxW / 2, maxH - widget.bottomMargin - 28);
+    return (bubbleCenter - dismissCenter).distance < 62;
+  }
+
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
@@ -78,8 +87,11 @@ class _AiAssistantFloatingBubbleState extends State<AiAssistantFloatingBubble> {
             ? _dragPosition!.dx.clamp(_edgePadding, maxW - _size - _edgePadding)
             : (_snappedRight ? maxW - _size - _edgePadding : _edgePadding);
         final currentTop = _dragPosition != null
-            ? _dragPosition!.dy.clamp(minTop, maxTop)
+            ? _dragPosition!.dy.clamp(minTop, maxTop + 20)
             : top;
+        final hoveringDismiss =
+            _dragPosition != null &&
+            _isInDismissZone(_dragPosition!, maxW, maxH);
 
         final t = context.mvp3;
         final busy = widget.state.isInterpreting || widget.state.isExplaining;
@@ -98,13 +110,18 @@ class _AiAssistantFloatingBubbleState extends State<AiAssistantFloatingBubble> {
                     _edgePadding,
                     maxW - _size - _edgePadding,
                   ),
-                  (prev.dy + details.delta.dy).clamp(minTop, maxTop),
+                  (prev.dy + details.delta.dy).clamp(minTop, maxTop + 20),
                 );
               });
             },
             onPanEnd: (_) {
               final pos = _dragPosition;
               if (pos == null) return;
+              if (_isInDismissZone(pos, maxW, maxH)) {
+                setState(() => _dragPosition = null);
+                widget.onDismiss?.call();
+                return;
+              }
               setState(() {
                 _snappedRight = (pos.dx + _size / 2) >= maxW / 2;
                 _topOffset = pos.dy.clamp(minTop, maxTop);
@@ -112,69 +129,76 @@ class _AiAssistantFloatingBubbleState extends State<AiAssistantFloatingBubble> {
               });
             },
             child: Tooltip(
-              message: 'Hỏi trợ lý du lịch',
+              message: 'Hỏi trợ lý du lịch (kéo xuống dưới để ẩn)',
               child: Semantics(
                 button: true,
                 label: 'Mở trợ lý AI Davel',
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: t.paper, width: 2.2),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.22),
-                        blurRadius: 14,
-                        offset: const Offset(0, 6),
+                child: AnimatedScale(
+                  scale: hoveringDismiss ? 0.85 : 1.0,
+                  duration: const Duration(milliseconds: 140),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: hoveringDismiss ? t.error : t.paper,
+                        width: 2.2,
                       ),
-                    ],
-                  ),
-                  child: Material(
-                    key: const Key('ai-floating-bubble'),
-                    color: t.accent,
-                    shape: const CircleBorder(),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      onTap: widget.onTap,
-                      child: SizedBox(
-                        width: _size,
-                        height: _size,
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            if (busy)
-                              SizedBox(
-                                width: 22,
-                                height: 22,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2.4,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.22),
+                          blurRadius: 14,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    child: Material(
+                      key: const Key('ai-floating-bubble'),
+                      color: hoveringDismiss ? t.error : t.accent,
+                      shape: const CircleBorder(),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: widget.onTap,
+                        child: SizedBox(
+                          width: _size,
+                          height: _size,
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              if (busy)
+                                SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.4,
+                                    color: t.onAccent,
+                                  ),
+                                )
+                              else
+                                Icon(
+                                  Icons.forum_rounded,
                                   color: t.onAccent,
+                                  size: 23,
                                 ),
-                              )
-                            else
-                              Icon(
-                                Icons.forum_rounded,
-                                color: t.onAccent,
-                                size: 23,
-                              ),
-                            Positioned(
-                              right: 10,
-                              top: 10,
-                              child: Container(
-                                width: 9.5,
-                                height: 9.5,
-                                decoration: BoxDecoration(
-                                  color: hasProposal
-                                      ? const Color(0xFFFFC145)
-                                      : const Color(0xFF4CE0A8),
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: t.accent,
-                                    width: 1.8,
+                              Positioned(
+                                right: 10,
+                                top: 10,
+                                child: Container(
+                                  width: 9.5,
+                                  height: 9.5,
+                                  decoration: BoxDecoration(
+                                    color: hasProposal
+                                        ? const Color(0xFFFFC145)
+                                        : const Color(0xFF4CE0A8),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: t.accent,
+                                      width: 1.8,
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -187,6 +211,55 @@ class _AiAssistantFloatingBubbleState extends State<AiAssistantFloatingBubble> {
 
         return Stack(
           children: [
+            if (widget.onDismiss != null && _dragPosition != null)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: widget.bottomMargin + 2,
+                child: IgnorePointer(
+                  child: Center(
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 160),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: hoveringDismiss
+                            ? t.error
+                            : Colors.black.withValues(alpha: 0.72),
+                        borderRadius: BorderRadius.circular(999),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x33000000),
+                            blurRadius: 12,
+                            offset: Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.close_rounded,
+                            color: Colors.white,
+                            size: hoveringDismiss ? 20 : 18,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            hoveringDismiss ? 'Thả để ẩn trợ lý' : 'Kéo vào đây để ẩn',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             if (_dragPosition != null)
               Positioned(left: left, top: currentTop, child: bubble)
             else
@@ -233,9 +306,9 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
   List<AiChatEntry> get _entries => AiChatHistory.instance.entriesFor(_tripKey);
 
   static const _quickSuggestions = [
-    'Biển Mỹ Khê, mì Quảng & cà phê chiều',
-    'Bảo tàng Chăm, lịch nhẹ ít đông',
-    'Bán đảo Sơn Trà & Cầu Rồng buổi tối',
+    'Bãi biển Mỹ Khê, mì Quảng & cà phê chiều',
+    'Bảo tàng Điêu khắc Chăm Đà Nẵng, lịch nhẹ ít đông',
+    'Chùa Linh Ứng Sơn Trà & Cầu Rồng buổi tối',
   ];
 
   @override

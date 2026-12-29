@@ -229,7 +229,7 @@ void main() {
   );
 
   testWidgets(
-    'ExpensesScreen reflects accepted plan total cost immediately when actual spend is 0',
+    'ExpensesScreen tracks actual spend per category (no fake 100% ticket) and supports demo bank transfer',
     (tester) async {
       final repo = DemoManagementRepository();
       final state = AppState(repo, planningRepository: _FakePlanningRepo());
@@ -252,6 +252,35 @@ void main() {
       expect(find.byKey(const Key('theme-toggle-button')), findsNothing);
       expect(find.byKey(const Key('accepted-plan-expense-card')), findsOneWidget);
       expect(find.textContaining('610.000'), findsWidgets);
+      expect(find.text('Tiền đã chi theo danh mục'), findsOneWidget);
+      expect(find.text('100%'), findsNothing);
+
+      // Perform a demo bank transfer into Ăn uống and confirm real spend updates.
+      final transferBtn = find.byKey(const Key('demo-transfer-button'));
+      await tester.scrollUntilVisible(
+        transferBtn,
+        240,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(transferBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('demo-transfer-cat-food')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('demo-transfer-amount')),
+        '150000',
+      );
+      final confirmBtn = find.byKey(const Key('demo-transfer-confirm'));
+      await tester.ensureVisible(confirmBtn);
+      await tester.tap(confirmBtn);
+      await tester.pump(const Duration(milliseconds: 450));
+      expect(find.textContaining('Chuyển khoản thành công'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 800));
+      await tester.pumpAndSettle();
+
+      expect(state.expenseSummary.spentVnd, 150000);
+      expect(state.expenseSummary.byCategory['food'], 150000);
     },
   );
 
@@ -359,7 +388,7 @@ void main() {
   );
 
   testWidgets(
-    'MapScreen displays live Đà Nẵng weather pill and auto-enables rain when raining',
+    'MapScreen collapses HUD behind menu toggle and expands live weather pill smoothly',
     (tester) async {
       await tester.pumpWidget(
         MaterialApp(
@@ -384,9 +413,111 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      // Collapsed by default so the 3D map stays clean and open.
+      expect(find.byKey(const Key('map-hud-toggle')), findsOneWidget);
+      expect(find.byKey(const Key('map-live-weather-pill')), findsNothing);
+
+      // Tapping ☰ expands weather, rain, and time-of-day controls cleanly.
+      await tester.tap(find.byKey(const Key('map-hud-toggle')));
+      await tester.pumpAndSettle();
       expect(find.byKey(const Key('map-live-weather-pill')), findsOneWidget);
       expect(find.textContaining('22°C'), findsOneWidget);
       expect(find.textContaining('Có mưa'), findsOneWidget);
+
+      // Tapping ✕ collapses them again.
+      await tester.tap(find.byKey(const Key('map-hud-toggle')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('map-live-weather-pill')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'ItineraryScreen separates manual tab and navigates to exact stop on pin tap',
+    (tester) async {
+      final state = AppState(
+        DemoManagementRepository(),
+        planningRepository: _FakePlanningRepo(),
+      );
+      await state.initialize();
+      await state.requestPlan();
+      await state.acceptAlternative(state.planAlternatives.first);
+
+      int? focusedIndex;
+      bool? focusedManual;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(
+            body: ItineraryScreen(
+              state: state,
+              onOpenMap: () {},
+              onFocusStopOnMap: (index, {bool manualRoute = false}) {
+                focusedIndex = index;
+                focusedManual = manualRoute;
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('itinerary-planned-tab')), findsOneWidget);
+      expect(find.byKey(const Key('itinerary-manual-tab')), findsOneWidget);
+      expect(find.byKey(const Key('add-activity-button')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('locate-planned-stop-0')));
+      await tester.pumpAndSettle();
+      expect(focusedIndex, 0);
+      expect(focusedManual, isFalse);
+
+      await tester.tap(find.byKey(const Key('itinerary-manual-tab')));
+      await tester.pumpAndSettle();
+      final addBtn = find.byKey(const Key('add-activity-button'));
+      await tester.scrollUntilVisible(
+        addBtn,
+        240,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(addBtn, findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'TripArchiveButton shows archived trip detail and supports permanent delete',
+    (tester) async {
+      final repo = DemoManagementRepository();
+      final state = AppState(repo, planningRepository: _FakePlanningRepo());
+      await state.initialize();
+      final trip = state.activeTrip!;
+      await state.archiveActiveTrip();
+      expect(state.archivedTrips, hasLength(1));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(body: Center(child: TripArchiveButton(state: state))),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open-trip-archive-button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Kho lưu trữ chuyến đi'), findsOneWidget);
+
+      // View archived details read-only.
+      await tester.tap(find.byKey(Key('view-archived-${trip.id}')));
+      await tester.pumpAndSettle();
+      expect(find.text('Thông tin chung'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      // Permanently purge the archived trip.
+      await tester.tap(find.byKey(Key('purge-trip-${trip.id}')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Xác nhận'));
+      await tester.pumpAndSettle();
+
+      expect(state.archivedTrips, isEmpty);
     },
   );
 
