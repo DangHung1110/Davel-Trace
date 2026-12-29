@@ -143,59 +143,70 @@ class _AiAssistantFloatingBubbleState extends State<AiAssistantFloatingBubble> {
               });
             },
             child: Tooltip(
-              message: 'Trợ lý AI du lịch',
+              message: 'Hỏi trợ lý du lịch',
               child: Semantics(
                 button: true,
                 label: 'Mở trợ lý AI Davel',
-                child: Material(
-                  key: const Key('ai-floating-bubble'),
-                  color: t.accent,
-                  shape: const CircleBorder(),
-                  elevation: 6,
-                  shadowColor: Colors.black38,
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: widget.onTap,
-                    child: SizedBox(
-                      width: _size,
-                      height: _size,
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          if (busy)
-                            SizedBox(
-                              width: 22,
-                              height: 22,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2.4,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: t.paper, width: 2.2),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.22),
+                        blurRadius: 14,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
+                  ),
+                  child: Material(
+                    key: const Key('ai-floating-bubble'),
+                    color: t.accent,
+                    shape: const CircleBorder(),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: widget.onTap,
+                      child: SizedBox(
+                        width: _size,
+                        height: _size,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            if (busy)
+                              SizedBox(
+                                width: 22,
+                                height: 22,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.4,
+                                  color: t.onAccent,
+                                ),
+                              )
+                            else
+                              Icon(
+                                Icons.forum_rounded,
                                 color: t.onAccent,
+                                size: 23,
                               ),
-                            )
-                          else
-                            Icon(
-                              Icons.auto_awesome_rounded,
-                              color: t.onAccent,
-                              size: 24,
-                            ),
-                          Positioned(
-                            right: 9,
-                            top: 9,
-                            child: Container(
-                              width: 10,
-                              height: 10,
-                              decoration: BoxDecoration(
-                                color: hasProposal
-                                    ? const Color(0xFFFFC145)
-                                    : const Color(0xFF4CE0A8),
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: t.accent,
-                                  width: 1.8,
+                            Positioned(
+                              right: 10,
+                              top: 10,
+                              child: Container(
+                                width: 9.5,
+                                height: 9.5,
+                                decoration: BoxDecoration(
+                                  color: hasProposal
+                                      ? const Color(0xFFFFC145)
+                                      : const Color(0xFF4CE0A8),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: t.accent,
+                                    width: 1.8,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -605,9 +616,9 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
                         ),
                         alignment: Alignment.center,
                         child: Icon(
-                          Icons.auto_awesome_rounded,
+                          Icons.explore_rounded,
                           color: t.onAccent,
-                          size: 20,
+                          size: 21,
                         ),
                       ),
                       const SizedBox(width: 11),
@@ -1074,7 +1085,7 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
                       onPressed: _submitting || widget.state.isPlanning
                           ? null
                           : () => _confirmProposalDirectly(proposal),
-                      icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+                      icon: const Icon(Icons.route_rounded, size: 17),
                       label: Text(
                         proposal.placeResolutions.isNotEmpty
                             ? 'Chọn địa điểm & Lập lịch'
@@ -1186,7 +1197,7 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
           height: 28,
           decoration: BoxDecoration(color: t.soft, shape: BoxShape.circle),
           alignment: Alignment.center,
-          child: Icon(Icons.auto_awesome_rounded, color: t.accent, size: 15),
+          child: Icon(Icons.explore_rounded, color: t.accent, size: 16),
         ),
         const SizedBox(width: 8),
         Flexible(

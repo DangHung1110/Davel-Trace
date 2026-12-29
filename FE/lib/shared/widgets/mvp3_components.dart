@@ -759,26 +759,29 @@ class _Mvp3DaNangShowcaseBannerState extends State<Mvp3DaNangShowcaseBanner> {
                                   ),
                                 ],
                               ),
-                              Padding(
-                                padding: const EdgeInsets.only(right: 68),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 4),
+                                    child: Text(
                                       slide.title,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
                                         color: Colors.white,
-                                        fontSize: 22,
+                                        fontSize: 20,
                                         fontWeight: FontWeight.w700,
-                                        letterSpacing: -0.6,
+                                        letterSpacing: -0.4,
                                         height: 1.15,
                                       ),
                                     ),
-                                    const SizedBox(height: 4),
-                                    Text(
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 72),
+                                    child: Text(
                                       slide.tagline,
                                       maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
@@ -788,11 +791,11 @@ class _Mvp3DaNangShowcaseBannerState extends State<Mvp3DaNangShowcaseBanner> {
                                         ),
                                         fontSize: 12.5,
                                         fontWeight: FontWeight.w500,
-                                        height: 1.35,
+                                        height: 1.32,
                                       ),
                                     ),
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),

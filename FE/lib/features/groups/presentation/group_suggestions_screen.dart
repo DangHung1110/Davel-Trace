@@ -166,7 +166,7 @@ class _GroupSuggestionsScreenState extends State<GroupSuggestionsScreen> {
                               ),
                               onPressed: _busy ? null : _addByText,
                               icon: const Icon(
-                                Icons.auto_awesome_outlined,
+                                Icons.edit_note_rounded,
                                 size: 18,
                               ),
                               label: Text(
@@ -336,7 +336,7 @@ class _GroupSuggestionsScreenState extends State<GroupSuggestionsScreen> {
                                 ),
                               if (item['priority'] == true)
                                 StatusPill(
-                                  icon: Icons.star_rounded,
+                                  icon: Icons.push_pin_rounded,
                                   label: 'Ưu tiên của $authorName',
                                   background: AppColors.warningSoft,
                                   foreground: AppColors.warning,

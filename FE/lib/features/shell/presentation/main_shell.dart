@@ -718,8 +718,8 @@ class _DesktopSidebar extends StatelessWidget {
             ),
             _SidebarNavItem(
               key: const Key('quick-plan-tab'),
-              icon: Icons.auto_awesome_outlined,
-              selectedIcon: Icons.auto_awesome_rounded,
+              icon: Icons.explore_outlined,
+              selectedIcon: Icons.explore_rounded,
               label: 'Lập lịch',
               selected: false,
               onTap: onOpenPlanning,

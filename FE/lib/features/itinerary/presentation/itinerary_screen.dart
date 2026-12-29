@@ -359,7 +359,7 @@ class ItineraryScreen extends StatelessWidget {
                                       ),
                                     ),
                               icon: const Icon(
-                                Icons.auto_awesome_mosaic_rounded,
+                                Icons.route_rounded,
                                 size: 18,
                               ),
                               label: Text(
@@ -910,7 +910,7 @@ class _PlanningPanelState extends State<_PlanningPanel> {
           FilledButton.icon(
             key: const Key('request-ai-interpretation'),
             onPressed: busy ? null : () => _interpret(context),
-            icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+            icon: const Icon(Icons.forum_outlined, size: 18),
             label: Text(
               state.isInterpreting
                   ? 'Trợ lý AI đang phân tích…'

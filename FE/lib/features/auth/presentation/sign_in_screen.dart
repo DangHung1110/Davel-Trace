@@ -176,32 +176,16 @@ class _SignInScreenState extends State<SignInScreen>
   }
 
   Widget _welcome(BoxConstraints size) {
-    final artSize = (size.maxHeight * .39).clamp(0.0, size.maxWidth * .84);
+    final artSize = (size.maxHeight * .40).clamp(0.0, size.maxWidth * .84);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 14, 24, 24),
+      padding: const EdgeInsets.fromLTRB(24, 28, 24, 28),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              style: TextButton.styleFrom(
-                foregroundColor: Colors.white,
-                textStyle: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
-                side: const BorderSide(color: Color(0x66ffffff)),
-                shape: const StadiumBorder(),
-              ),
-              icon: const Icon(Icons.map_outlined, size: 17),
-              label: const Text('Xem thử chuyến đi mẫu'),
-              onPressed: widget.controller.continueDemo,
-            ),
-          ),
+          const SizedBox(height: 8),
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 24),
+            padding: const EdgeInsets.symmetric(vertical: 20),
             child: Column(
               children: [
                 authWordmark(40),

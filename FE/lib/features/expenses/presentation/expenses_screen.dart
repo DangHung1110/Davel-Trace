@@ -473,22 +473,32 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                               ),
                             );
                           }),
+                      const SizedBox(height: 16),
+                      Center(
+                        child: FilledButton.icon(
+                          key: const Key('add-expense-button'),
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(0, 46),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 22,
+                              vertical: 12,
+                            ),
+                            shape: const StadiumBorder(),
+                          ),
+                          onPressed: !canMutate || state.isMutating
+                              ? null
+                              : () => _edit(),
+                          icon: const Icon(
+                            Icons.receipt_long_rounded,
+                            size: 19,
+                          ),
+                          label: const Text('Thêm khoản chi'),
+                        ),
+                      ),
+                      const SizedBox(height: 84),
                     ],
                   ),
           ),
-          if (trip != null)
-            StickyBottomBar(
-              child: SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  key: const Key('add-expense-button'),
-                  onPressed:
-                      !canMutate || state.isMutating ? null : () => _edit(),
-                  icon: const Icon(Icons.add_rounded, size: 20),
-                  label: const Text('Thêm khoản chi'),
-                ),
-              ),
-            ),
         ],
       ),
     );

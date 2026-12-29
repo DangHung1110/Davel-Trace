@@ -197,10 +197,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Davel Trace'), findsOneWidget);
     expect(find.text('Đăng nhập'), findsOneWidget);
-    expect(find.text('Xem thử chuyến đi mẫu'), findsOneWidget);
+    expect(find.text('Tạo tài khoản'), findsOneWidget);
+    expect(find.text('Xem thử chuyến đi mẫu'), findsNothing);
     expect(tester.takeException(), isNull);
 
-    await tester.tap(find.text('Xem thử chuyến đi mẫu'));
+    controller.continueDemo();
     await tester.pump();
     expect(find.text('Demo shell'), findsOneWidget);
   });
@@ -284,7 +285,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Đăng nhập'), findsOneWidget);
     expect(find.text('Tạo tài khoản'), findsOneWidget);
-    expect(find.text('Xem thử chuyến đi mẫu'), findsOneWidget);
+    expect(find.text('Xem thử chuyến đi mẫu'), findsNothing);
     await tester.ensureVisible(find.text('Đăng nhập'));
     await tester.tap(find.text('Đăng nhập'));
     await tester.pumpAndSettle();
