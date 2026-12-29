@@ -20,6 +20,7 @@ class PlannedRouteMap extends StatefulWidget {
     this.resolvePlace,
     this.isDraft = false,
     this.isActive = true,
+    this.hasFloatingDock = false,
     this.initialDay,
   });
 
@@ -31,6 +32,7 @@ class PlannedRouteMap extends StatefulWidget {
   final Future<PoiItem?> Function(String)? resolvePlace;
   final bool isDraft;
   final bool isActive;
+  final bool hasFloatingDock;
   final int? initialDay;
 
   @override
@@ -201,7 +203,7 @@ class _PlannedRouteMapState extends State<PlannedRouteMap> {
           isDraft: widget.isDraft,
           isActive: widget.isActive,
           showBackButton: true,
-          hasFloatingDock: false,
+          hasFloatingDock: widget.hasFloatingDock,
           onOpenItinerary: widget.onBack,
         );
       }

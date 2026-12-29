@@ -133,26 +133,26 @@ class ApiClient {
         if (sentToken != null) 'Authorization': 'Bearer $sentToken',
         ...?extraHeaders,
       };
-      response = switch (method) {
-        'GET' => await _client.get(uri, headers: headers),
-        'POST' => await _client.post(
+      response = await switch (method) {
+        'GET' => _client.get(uri, headers: headers),
+        'POST' => _client.post(
           uri,
           headers: headers,
           body: jsonEncode(body),
         ),
-        'PATCH' => await _client.patch(
+        'PATCH' => _client.patch(
           uri,
           headers: headers,
           body: jsonEncode(body),
         ),
-        'PUT' => await _client.put(
+        'PUT' => _client.put(
           uri,
           headers: headers,
           body: jsonEncode(body),
         ),
-        'DELETE' => await _client.delete(uri, headers: headers),
+        'DELETE' => _client.delete(uri, headers: headers),
         _ => throw StateError('Unsupported method $method'),
-      };
+      }.timeout(const Duration(seconds: 95));
     } on http.ClientException {
       throw ApiException(
         'NETWORK_ERROR',

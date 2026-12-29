@@ -31,13 +31,17 @@ class MapCanvas extends StatefulWidget {
     this.onMapReady,
     this.onCoverageChanged,
     this.mapTone = 'a',
+    this.manualTone,
     this.rain = false,
     this.tilt3d = true,
+    this.playbackSpeed = 1.0,
     this.zoomInRequest = 0,
     this.zoomOutRequest = 0,
     this.focusStopRequest = 0,
     this.focusedStop,
     this.onPlaybackFinished,
+    this.onStopArrived,
+    this.onSimulationTick,
   });
 
   final List<MapStop> stops;
@@ -53,9 +57,26 @@ class MapCanvas extends StatefulWidget {
   final VoidCallback? onUserPan, onMapReady, onPlaybackFinished;
   final ValueChanged<String>? onMapError;
   final ValueChanged<bool>? onCoverageChanged;
+  final void Function(
+    int stopIndex,
+    String title,
+    int simMinutes,
+    int durationMinutes,
+  )?
+  onStopArrived;
+  final void Function(
+    int stopIndex,
+    String phase,
+    int simMinutes,
+    String tone,
+    double progress,
+  )?
+  onSimulationTick;
   final String mapTone;
+  final bool? manualTone;
   final bool rain;
   final bool tilt3d;
+  final double playbackSpeed;
   final int zoomInRequest;
   final int zoomOutRequest;
   final int focusStopRequest;
@@ -79,7 +100,7 @@ class _MapCanvasState extends State<MapCanvas> {
       'api': ApiConfig.baseUrl,
       'tone': widget.mapTone,
       'rain': widget.rain ? '1' : '0',
-      'v': '5',
+      'v': '6',
       if (retry > 0) 'retry': '$retry',
     },
   ).toString();
@@ -113,7 +134,11 @@ class _MapCanvasState extends State<MapCanvas> {
         web.window.location.origin.toJS,
       );
     });
-    _bridge.updateAtmosphere(tone: widget.mapTone, rain: widget.rain);
+    _bridge.updateAtmosphere(
+      tone: widget.mapTone,
+      rain: widget.rain,
+      manual: widget.manualTone,
+    );
     _bridge.updateTilt(widget.tilt3d);
     _bridge.updateTrip(widget.stops, widget.routeRevision, widget.routePreview);
     _bridge.updateLocation(
@@ -135,6 +160,7 @@ class _MapCanvasState extends State<MapCanvas> {
           case 'mapReady':
             _loadTimeout?.cancel();
             _bridge.markReady();
+            _bridge.setPlaybackSpeed(widget.playbackSpeed);
             widget.onMapReady?.call();
           case 'mapError':
             _loadTimeout?.cancel();
@@ -145,6 +171,21 @@ class _MapCanvasState extends State<MapCanvas> {
             widget.onCoverageChanged?.call(data['inside'] == true);
           case 'mapUserPan':
             widget.onUserPan?.call();
+          case 'routeStopArrived':
+            widget.onStopArrived?.call(
+              (data['stopIndex'] as num?)?.toInt() ?? 0,
+              data['title']?.toString() ?? '',
+              (data['simMinutes'] as num?)?.round() ?? 480,
+              (data['durationMinutes'] as num?)?.round() ?? 0,
+            );
+          case 'routeTick':
+            widget.onSimulationTick?.call(
+              (data['stopIndex'] as num?)?.toInt() ?? 0,
+              data['phase']?.toString() ?? 'travel',
+              (data['simMinutes'] as num?)?.round() ?? 480,
+              data['tone']?.toString() ?? 'a',
+              (data['progress'] as num?)?.toDouble() ?? 0.0,
+            );
           case 'routeFinished':
             widget.onPlaybackFinished?.call();
         }
@@ -165,8 +206,15 @@ class _MapCanvasState extends State<MapCanvas> {
       _iframe.src = _frameUrl(widget.reloadRequest);
       _watchLoading();
     }
-    _bridge.updateAtmosphere(tone: widget.mapTone, rain: widget.rain);
+    _bridge.updateAtmosphere(
+      tone: widget.mapTone,
+      rain: widget.rain,
+      manual: widget.manualTone,
+    );
     _bridge.updateTilt(widget.tilt3d);
+    if (widget.playbackSpeed != oldWidget.playbackSpeed) {
+      _bridge.setPlaybackSpeed(widget.playbackSpeed);
+    }
     _bridge.updateTrip(widget.stops, widget.routeRevision, widget.routePreview);
     if (widget.playRequest != oldWidget.playRequest) {
       _bridge.command('playRoute');

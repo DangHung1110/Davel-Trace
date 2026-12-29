@@ -6,6 +6,7 @@ import 'package:pointer_interceptor/pointer_interceptor.dart';
 
 import '../../../app_state.dart';
 import '../../../core/networking/api_client.dart';
+import '../../../shared/widgets/ai_assistant_chat.dart';
 import '../../../shared/widgets/app_alerts.dart';
 import '../../../shared/widgets/mvp3_components.dart';
 import '../../../theme/app_theme.dart';
@@ -43,6 +44,30 @@ class _MainShellState extends State<MainShell> {
   bool _showManualRoute = false;
   Set<String> _groupTripIds = const {};
   String? _requestedRouteKey;
+
+  late final List<GlobalKey<NavigatorState>> _tabNavKeys = List.generate(
+    4,
+    (_) => GlobalKey<NavigatorState>(),
+  );
+  late final List<int> _tabDepth = List<int>.filled(4, 0);
+  late final List<_TabStackObserver> _tabObservers = List.generate(
+    4,
+    (index) => _TabStackObserver(
+      onDepthChanged: (depth) {
+        if (!mounted || _tabDepth[index] == depth) return;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _tabDepth[index] != depth) {
+            setState(() => _tabDepth[index] = depth);
+          }
+        });
+      },
+    ),
+  );
+
+  NavigatorState get _activeNavigator =>
+      _tabNavKeys[_selectedIndex].currentState ?? Navigator.of(context);
+
+  bool get _canPopActiveTab => _tabDepth[_selectedIndex] > 0;
 
   @override
   void initState() {
@@ -92,6 +117,10 @@ class _MainShellState extends State<MainShell> {
   }
 
   void _select(int index, {bool manualRoute = false}) {
+    final alreadySelected = _selectedIndex == index;
+    if (alreadySelected) {
+      _tabNavKeys[index].currentState?.popUntil((route) => route.isFirst);
+    }
     setState(() {
       _selectedIndex = index;
       _visited.add(index);
@@ -103,6 +132,7 @@ class _MainShellState extends State<MainShell> {
   }
 
   void _openItineraryFromMap() {
+    _tabNavKeys[0].currentState?.popUntil((route) => route.isFirst);
     _tripDetailRequest++;
     _select(0);
   }
@@ -126,12 +156,36 @@ class _MainShellState extends State<MainShell> {
     if (!mounted) return;
     final tripId = state.activeTrip?.id;
     final isGroupTrip = tripId != null && _groupTripIds.contains(tripId);
-    await Navigator.of(context).push<void>(
+    // Switch to Lịch trình tab if currently on full-screen Map so bottom bar stays visible.
+    if (_selectedIndex == 1) {
+      _select(0);
+    }
+    final nav = _tabNavKeys[_selectedIndex].currentState ?? Navigator.of(context);
+    await nav.push<void>(
       MaterialPageRoute(
         builder: (_) => PlanningScreen(
           state: state,
           groupApi: isGroupTrip ? widget.api : null,
         ),
+      ),
+    );
+  }
+
+  void _openAiAssistant() {
+    final state = widget.state;
+    final tripId = state.activeTrip?.id;
+    final isGroupTrip = tripId != null && _groupTripIds.contains(tripId);
+    unawaited(
+      showAiAssistantChat(
+        context,
+        state: state,
+        isGroup: isGroupTrip,
+        onOpenPlanning: () {
+          if (mounted) unawaited(_openQuickPlanning());
+        },
+        onNeedTrip: () {
+          if (mounted) unawaited(TripsScreen.createTrip(context, state));
+        },
       ),
     );
   }
@@ -157,7 +211,7 @@ class _MainShellState extends State<MainShell> {
           ];
         },
       );
-      await Navigator.of(context).push<void>(
+      await _activeNavigator.push<void>(
         MaterialPageRoute(
           builder: (_) => GroupTripsScreen(
             api: ApiClient(client: sample, baseUrl: 'https://sample.invalid'),
@@ -167,7 +221,10 @@ class _MainShellState extends State<MainShell> {
             openPlanning: (_) async {},
             onSignIn: widget.auth?.status == AuthStatus.demo
                 ? () {
-                    Navigator.of(context).popUntil((route) => route.isFirst);
+                    Navigator.of(
+                      context,
+                      rootNavigator: true,
+                    ).popUntil((route) => route.isFirst);
                     widget.auth?.leaveDemo();
                   }
                 : null,
@@ -178,7 +235,7 @@ class _MainShellState extends State<MainShell> {
       return;
     }
     final state = widget.state;
-    await Navigator.of(context).push<void>(
+    await _activeNavigator.push<void>(
       MaterialPageRoute(
         builder: (routeContext) => AnimatedBuilder(
           animation: state,
@@ -309,56 +366,74 @@ class _MainShellState extends State<MainShell> {
     final pages = IndexedStack(
       index: _selectedIndex,
       children: [
-        TripsScreen(
-          state: state,
-          onOpenGroups:
-              widget.auth == null &&
-                  state.repository is! DemoManagementRepository
-              ? null
-              : _openGroups,
-          groupTripIds: _groupTripIds,
-          groupApi: widget.api,
-          onOpenMap: () => _select(1),
-          onOpenManualMap: () => _select(1, manualRoute: true),
-          detailRequest: _tripDetailRequest,
-          collectionRequest: _tripCollectionRequest,
+        _TabNavigator(
+          navigatorKey: _tabNavKeys[0],
+          observer: _tabObservers[0],
+          child: TripsScreen(
+            state: state,
+            onOpenGroups:
+                widget.auth == null &&
+                    state.repository is! DemoManagementRepository
+                ? null
+                : _openGroups,
+            groupTripIds: _groupTripIds,
+            groupApi: widget.api,
+            onOpenMap: () => _select(1),
+            onOpenManualMap: () => _select(1, manualRoute: true),
+            detailRequest: _tripDetailRequest,
+            collectionRequest: _tripCollectionRequest,
+          ),
         ),
-        if (_visited.contains(1) && savedPlan != null && !_showManualRoute)
-          PlannedRouteMap(
-            key: ValueKey((savedPlan.versionId, state.selectedTripDate)),
-            plan: savedPlan.plan,
-            tripId: savedPlan.tripId,
-            repository: state.repository,
-            resolvePlace: (id) async =>
-                state.mapPlaces[id] ?? await state.repository.getPoiDetails(id),
-            title: state.activeTrip!.title,
-            isActive: _selectedIndex == 1,
-            onBack: _openItineraryFromMap,
-          )
-        else if (_visited.contains(1))
-          MapScreen(
-            isActive: _selectedIndex == 1,
-            stops: stops,
-            planRevision: state.itinerary?.version ?? 0,
-            tripTitle: state.activeTrip?.title,
-            routePreview: state.routePreview,
-            onOpenItinerary: _openItineraryFromMap,
-          )
-        else
-          const SizedBox.shrink(),
-        ExpensesScreen(
-          state: state,
-          onOpenGroupExpenses:
-              widget.auth == null &&
-                  state.repository is! DemoManagementRepository
-              ? null
-              : () => _openGroups(expenses: true),
-          onOpenTrips: () {
-            _tripCollectionRequest++;
-            _select(0);
-          },
+        _TabNavigator(
+          navigatorKey: _tabNavKeys[1],
+          observer: _tabObservers[1],
+          child: _visited.contains(1) && savedPlan != null && !_showManualRoute
+              ? PlannedRouteMap(
+                  key: ValueKey((savedPlan.versionId, state.selectedTripDate)),
+                  plan: savedPlan.plan,
+                  tripId: savedPlan.tripId,
+                  repository: state.repository,
+                  resolvePlace: (id) async =>
+                      state.mapPlaces[id] ??
+                      await state.repository.getPoiDetails(id),
+                  title: state.activeTrip!.title,
+                  isActive: _selectedIndex == 1 && _tabDepth[1] == 0,
+                  hasFloatingDock: true,
+                  onBack: _openItineraryFromMap,
+                )
+              : _visited.contains(1)
+              ? MapScreen(
+                  isActive: _selectedIndex == 1 && _tabDepth[1] == 0,
+                  stops: stops,
+                  planRevision: state.itinerary?.version ?? 0,
+                  tripTitle: state.activeTrip?.title,
+                  routePreview: state.routePreview,
+                  onOpenItinerary: _openItineraryFromMap,
+                )
+              : const SizedBox.shrink(),
         ),
-        AccountScreen(state: state, controller: widget.auth),
+        _TabNavigator(
+          navigatorKey: _tabNavKeys[2],
+          observer: _tabObservers[2],
+          child: ExpensesScreen(
+            state: state,
+            onOpenGroupExpenses:
+                widget.auth == null &&
+                    state.repository is! DemoManagementRepository
+                ? null
+                : () => _openGroups(expenses: true),
+            onOpenTrips: () {
+              _tabNavKeys[0].currentState?.popUntil((route) => route.isFirst);
+              _tripCollectionRequest++;
+              _select(0);
+            },
+          ),
+        ),
+        _TabNavigator(
+          navigatorKey: _tabNavKeys[3],
+          observer: _tabObservers[3],
+          child: AccountScreen(state: state, controller: widget.auth),
+        ),
       ],
     );
 
@@ -394,66 +469,91 @@ class _MainShellState extends State<MainShell> {
                     ? Mvp3Spacing.desktopMapSectionWidth
                     : Mvp3Spacing.desktopSectionWidth)
               : null;
-          return Scaffold(
-            key: const Key('desktop-shell'),
-            backgroundColor: t.ground,
-            body: SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(Mvp3Spacing.desktopPadding),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+          return PopScope(
+            canPop: !_canPopActiveTab,
+            onPopInvokedWithResult: (didPop, _) {
+              if (!didPop && _canPopActiveTab) {
+                _tabNavKeys[_selectedIndex].currentState?.maybePop();
+              }
+            },
+            child: Scaffold(
+              key: const Key('desktop-shell'),
+              backgroundColor: t.ground,
+              body: SafeArea(
+                child: Stack(
                   children: [
-                    _DesktopSidebar(
-                      selectedIndex: _selectedIndex,
-                      hasGroups:
-                          widget.auth != null ||
-                          state.repository is DemoManagementRepository,
-                      onSelect: (index) {
-                        HapticFeedback.selectionClick();
-                        if (index == 0) _tripCollectionRequest++;
-                        _select(index);
-                      },
-                      onOpenPlanning: _openQuickPlanning,
-                      onOpenGroups: _openGroups,
-                    ),
-                    const SizedBox(width: Mvp3Spacing.desktopGap),
-                    if (mainWidth != null)
-                      SizedBox(
-                        width: mainWidth,
-                        child: _DesktopPanel(
-                          child: Column(
-                            children: [
-                              statusBanners,
-                              Expanded(child: pages),
-                            ],
-                          ),
-                        ),
-                      )
-                    else
-                      Expanded(
-                        child: _DesktopPanel(
-                          child: Column(
-                            children: [
-                              statusBanners,
-                              Expanded(child: pages),
-                            ],
-                          ),
-                        ),
-                      ),
-                    if (showThirdColumn) ...[
-                      const SizedBox(width: Mvp3Spacing.desktopGap),
-                      Expanded(
-                        child: _DesktopPanel(
-                          child: _DesktopContextPane(
+                    Padding(
+                      padding: const EdgeInsets.all(Mvp3Spacing.desktopPadding),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _DesktopSidebar(
                             selectedIndex: _selectedIndex,
-                            state: state,
-                            onOpenMap: () => _select(1),
-                            onOpenItinerary: _openItineraryFromMap,
+                            hasGroups:
+                                widget.auth != null ||
+                                state.repository is DemoManagementRepository,
+                            onSelect: (index) {
+                              HapticFeedback.selectionClick();
+                              if (index == 0) {
+                                _tabNavKeys[0].currentState?.popUntil(
+                                  (route) => route.isFirst,
+                                );
+                                _tripCollectionRequest++;
+                              }
+                              _select(index);
+                            },
                             onOpenPlanning: _openQuickPlanning,
+                            onOpenGroups: _openGroups,
                           ),
+                          const SizedBox(width: Mvp3Spacing.desktopGap),
+                          if (mainWidth != null)
+                            SizedBox(
+                              width: mainWidth,
+                              child: _DesktopPanel(
+                                child: Column(
+                                  children: [
+                                    statusBanners,
+                                    Expanded(child: pages),
+                                  ],
+                                ),
+                              ),
+                            )
+                          else
+                            Expanded(
+                              child: _DesktopPanel(
+                                child: Column(
+                                  children: [
+                                    statusBanners,
+                                    Expanded(child: pages),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          if (showThirdColumn) ...[
+                            const SizedBox(width: Mvp3Spacing.desktopGap),
+                            Expanded(
+                              child: _DesktopPanel(
+                                child: _DesktopContextPane(
+                                  selectedIndex: _selectedIndex,
+                                  state: state,
+                                  onOpenMap: () => _select(1),
+                                  onOpenItinerary: _openItineraryFromMap,
+                                  onOpenPlanning: _openQuickPlanning,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    if (!state.isDemoManagement)
+                      Positioned.fill(
+                        child: AiAssistantFloatingBubble(
+                          state: state,
+                          bottomMargin: 24,
+                          onTap: _openAiAssistant,
                         ),
                       ),
-                    ],
                   ],
                 ),
               ),
@@ -461,50 +561,67 @@ class _MainShellState extends State<MainShell> {
           );
         }
 
-        // Phone / narrow viewport (< 960px): exact MVP 3 mobile chrome
-        // Keep a single Stack tree so switching to/from Map preserves
-        // IndexedStack state (e.g., TripsScreen._detail).
-        final isMap = _selectedIndex == 1;
-        return Scaffold(
-          key: const Key('phone-shell'),
-          backgroundColor: t.paper,
-          body: SafeArea(
-            child: Stack(
-              children: [
-                Column(
-                  children: [
-                    statusBanners,
-                    Expanded(child: pages),
-                    if (!isMap)
-                      _PhoneBottomBar(
-                        selectedIndex: _selectedIndex,
-                        onSelect: (index) {
-                          HapticFeedback.selectionClick();
-                          if (index == 0) _tripCollectionRequest++;
-                          _select(index);
-                        },
-                        onCenterAction: _openQuickPlanning,
-                      ),
-                  ],
-                ),
-                if (isMap)
-                  Positioned(
-                    left: 14,
-                    right: 14,
-                    bottom: 14,
-                    child: PointerInterceptor(
-                      child: _PhoneFloatingMapDock(
-                        selectedIndex: _selectedIndex,
-                        onSelect: (index) {
-                          HapticFeedback.selectionClick();
-                          if (index == 0) _tripCollectionRequest++;
-                          _select(index);
-                        },
-                        onCenterAction: _openQuickPlanning,
+        // Phone / narrow viewport (< 960px): persistent bottom navigation bar
+        // stays visible across every pushed sub-screen via nested tab navigators.
+        final isMapRoot = _selectedIndex == 1 && _tabDepth[1] == 0;
+        final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 120;
+        void handlePhoneTabTap(int index) {
+          HapticFeedback.selectionClick();
+          if (index == 0) {
+            _tabNavKeys[0].currentState?.popUntil((route) => route.isFirst);
+            _tripCollectionRequest++;
+          }
+          _select(index);
+        }
+
+        return PopScope(
+          canPop: !_canPopActiveTab,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop && _canPopActiveTab) {
+              _tabNavKeys[_selectedIndex].currentState?.maybePop();
+            }
+          },
+          child: Scaffold(
+            key: const Key('phone-shell'),
+            backgroundColor: t.paper,
+            body: SafeArea(
+              child: Stack(
+                children: [
+                  Column(
+                    children: [
+                      statusBanners,
+                      Expanded(child: pages),
+                      if (!isMapRoot && !keyboardOpen)
+                        _PhoneBottomBar(
+                          selectedIndex: _selectedIndex,
+                          onSelect: handlePhoneTabTap,
+                          onCenterAction: _openQuickPlanning,
+                        ),
+                    ],
+                  ),
+                  if (isMapRoot && !keyboardOpen)
+                    Positioned(
+                      left: 14,
+                      right: 14,
+                      bottom: 14,
+                      child: PointerInterceptor(
+                        child: _PhoneFloatingMapDock(
+                          selectedIndex: _selectedIndex,
+                          onSelect: handlePhoneTabTap,
+                          onCenterAction: _openQuickPlanning,
+                        ),
                       ),
                     ),
-                  ),
-              ],
+                  if (!state.isDemoManagement && !keyboardOpen)
+                    Positioned.fill(
+                      child: AiAssistantFloatingBubble(
+                        state: state,
+                        bottomMargin: isMapRoot ? 248 : 80,
+                        onTap: _openAiAssistant,
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         );
@@ -1367,6 +1484,87 @@ class _StaleDataBanner extends StatelessWidget {
         actionKey: const Key('retry-stale-data-button'),
         onAction: onRetry,
         onDismiss: onDismiss,
+      ),
+    );
+  }
+}
+
+class _TabStackObserver extends NavigatorObserver {
+  _TabStackObserver({required this.onDepthChanged});
+
+  final ValueChanged<int> onDepthChanged;
+  int _depth = 0;
+
+  void _emit() => onDepthChanged(_depth);
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (previousRoute != null) {
+      _depth++;
+      _emit();
+    }
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (_depth > 0) {
+      _depth--;
+      _emit();
+    }
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (_depth > 0) {
+      _depth--;
+      _emit();
+    }
+  }
+}
+
+/// Nested Navigator per tab that keeps its root widget reactively synced with
+/// MainShell state updates while allowing pushed sub-screens to sit cleanly
+/// above the persistent bottom navigation bar.
+class _TabNavigator extends StatefulWidget {
+  const _TabNavigator({
+    required this.navigatorKey,
+    required this.observer,
+    required this.child,
+  });
+
+  final GlobalKey<NavigatorState> navigatorKey;
+  final NavigatorObserver observer;
+  final Widget child;
+
+  @override
+  State<_TabNavigator> createState() => _TabNavigatorState();
+}
+
+class _TabNavigatorState extends State<_TabNavigator> {
+  late final ValueNotifier<Widget> _root = ValueNotifier<Widget>(widget.child);
+
+  @override
+  void didUpdateWidget(covariant _TabNavigator oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _root.value = widget.child;
+  }
+
+  @override
+  void dispose() {
+    _root.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Navigator(
+      key: widget.navigatorKey,
+      observers: [widget.observer],
+      onGenerateRoute: (_) => MaterialPageRoute<void>(
+        builder: (_) => ValueListenableBuilder<Widget>(
+          valueListenable: _root,
+          builder: (_, child, _) => child,
+        ),
       ),
     );
   }

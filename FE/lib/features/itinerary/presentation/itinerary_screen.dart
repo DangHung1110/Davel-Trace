@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../shared/widgets/ai_assistant_chat.dart';
 import '../../../shared/widgets/app_alerts.dart';
 import '../../../shared/widgets/mvp3_components.dart';
 import 'planning_steps.dart';
@@ -382,22 +383,29 @@ class ItineraryScreen extends StatelessWidget {
                                       state.isPlanning ||
                                       state.isInterpreting
                                   ? null
-                                  : () => Navigator.of(context).push<void>(
-                                      MaterialPageRoute(
-                                        builder: (_) => PlanningScreen(
-                                          state: state,
-                                          groupApi: groupApi,
-                                          startWithPrompt: true,
-                                        ),
-                                      ),
+                                  : () => showAiAssistantChat(
+                                      context,
+                                      state: state,
+                                      isGroup: groupApi != null,
+                                      onOpenPlanning: () {
+                                        if (!context.mounted) return;
+                                        Navigator.of(context).push<void>(
+                                          MaterialPageRoute(
+                                            builder: (_) => PlanningScreen(
+                                              state: state,
+                                              groupApi: groupApi,
+                                            ),
+                                          ),
+                                        );
+                                      },
                                     ),
                               icon: Icon(
-                                Icons.auto_awesome_outlined,
+                                Icons.chat_bubble_outline_rounded,
                                 size: 18,
                                 color: t.accent,
                               ),
                               label: Text(
-                                compactRow ? 'Hỏi AI' : 'Nhập mong muốn với AI',
+                                compactRow ? 'Trợ lý AI' : 'Trò chuyện với AI',
                                 style: TextStyle(color: t.accent),
                               ),
                             );
@@ -815,70 +823,12 @@ class _PlanningPanelState extends State<_PlanningPanel> {
   }
 
   Future<void> _interpret(BuildContext context) async {
-    final tripId = state.activeTrip?.id;
-    if (tripId == null) return;
-    var draft = '';
-    final text = await showDialog<String>(
-      context: context,
-      builder: (_) => StatefulBuilder(
-        builder: (dialogContext, setDialogState) => AlertDialog(
-          scrollable: true,
-          title: const Text('Nhập mong muốn cho chuyến đi'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Chuyến đi đã có thông tin cơ bản. Hãy thêm nơi muốn ghé, nơi cần tránh hoặc sở thích để trợ lý AI gợi ý lịch phù hợp hơn.',
-                style: TextStyle(fontSize: 12, color: context.mvp3.muted),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const Key('planning-ai-prompt'),
-                onChanged: (value) =>
-                    setDialogState(() => draft = value.trim()),
-                minLines: 3,
-                maxLines: 6,
-                maxLength: 4000,
-                decoration: const InputDecoration(
-                  labelText: 'Mong muốn của bạn',
-                  hintText: 'Ví dụ: Muốn ghé Bảo tàng Chăm, tránh Chợ Hàn và ưu tiên ăn mì Quảng.',
-                  alignLabelWithHint: true,
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            OutlinedButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Hủy'),
-            ),
-            FilledButton(
-              key: const Key('submit-planning-ai-prompt'),
-              onPressed: draft.length < 3
-                  ? null
-                  : () {
-                      FocusScope.of(dialogContext).unfocus();
-                      Navigator.pop(dialogContext, draft);
-                    },
-              child: const Text('Xác nhận'),
-            ),
-          ],
-        ),
-      ),
+    if (state.activeTrip?.id == null) return;
+    await showAiAssistantChat(
+      context,
+      state: state,
+      isGroup: widget.groupApi != null,
     );
-    if (text == null || !context.mounted || state.activeTrip?.id != tripId) {
-      return;
-    }
-    await state.interpretPlanningRequest(text);
-    if (!context.mounted || state.activeTrip?.id != tripId) return;
-    if (state.aiProposal != null) {
-      await ItineraryScreen._reviewProposal(
-        context,
-        state,
-        group: widget.groupApi != null,
-      );
-    }
   }
 
   Future<void> _showHistory(BuildContext context) async {
@@ -960,11 +910,11 @@ class _PlanningPanelState extends State<_PlanningPanel> {
           FilledButton.icon(
             key: const Key('request-ai-interpretation'),
             onPressed: busy ? null : () => _interpret(context),
-            icon: const Icon(Icons.chat_bubble_outline),
+            icon: const Icon(Icons.auto_awesome_rounded, size: 18),
             label: Text(
               state.isInterpreting
-                  ? 'AI đang diễn giải…'
-                  : 'Nhập mong muốn với AI',
+                  ? 'Trợ lý AI đang phân tích…'
+                  : 'Trò chuyện với trợ lý AI',
             ),
           ),
         if (!state.isDemoManagement) const SizedBox(height: 12),

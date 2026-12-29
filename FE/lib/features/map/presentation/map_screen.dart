@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:pointer_interceptor/pointer_interceptor.dart';
 
+import '../../../shared/widgets/app_alerts.dart';
 import '../../../theme/app_theme.dart';
 import '../../management/domain/models.dart';
 import '../data/geolocator_location_provider.dart';
@@ -56,6 +57,11 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   bool _tilt3d = true;
   int _activeStopIndex = 0;
   String? _toneOverride;
+  String? _simTone;
+  bool _manualTone = false;
+  int? _simMinutes;
+  String? _simPhase;
+  double _playbackSpeed = 1.0;
   bool _rain = false;
   MapLocation? _userLocation;
   String? _locationMessage;
@@ -217,15 +223,11 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       _locationMessage = message;
       _outsideMapCoverage = false;
     });
-    if (message == 'Đã tắt GPS trực tiếp.') {
-      _statusDismissTimer = Timer(const Duration(seconds: 3), () {
-        if (mounted &&
-            !_trackingRequested &&
-            _locationMessage == 'Đã tắt GPS trực tiếp.') {
-          setState(() => _locationMessage = null);
-        }
-      });
-    }
+    _statusDismissTimer = Timer(const Duration(milliseconds: 3200), () {
+      if (mounted && !_trackingRequested && _locationMessage == message) {
+        setState(() => _locationMessage = null);
+      }
+    });
   }
 
   void _toggleTracking() {
@@ -276,9 +278,28 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     }
   }
 
+  String _formatClock(int minutes) {
+    final normalized = ((minutes % 1440) + 1440) % 1440;
+    final hh = (normalized ~/ 60).toString().padLeft(2, '0');
+    final mm = (normalized % 60).toString().padLeft(2, '0');
+    return '$hh:$mm';
+  }
+
+  void _cyclePlaybackSpeed() {
+    setState(() {
+      _playbackSpeed = _playbackSpeed == 1.0
+          ? 2.0
+          : _playbackSpeed == 2.0
+          ? 0.5
+          : 1.0;
+    });
+  }
+
   void _play() => setState(() {
     _playRequest++;
     _isPlaying = true;
+    _manualTone = false;
+    _toneOverride = null;
   });
 
   void _pause() => setState(() {
@@ -289,6 +310,11 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   void _reset() => setState(() {
     _isPlaying = false;
     _activeStopIndex = 0;
+    _simMinutes = null;
+    _simPhase = null;
+    _simTone = null;
+    _manualTone = false;
+    _toneOverride = null;
     _resetRequest++;
   });
 
@@ -314,6 +340,9 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         !listEquals(oldWidget.stops, widget.stops)) {
       _displayRoute = _routeForDisplay();
       _isPlaying = false;
+      _simMinutes = null;
+      _simPhase = null;
+      _simTone = null;
       if (_activeStopIndex >= widget.stops.length) {
         _activeStopIndex = 0;
       }
@@ -344,7 +373,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final t = context.mvp3;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final effectiveTone = _toneOverride ?? (isDark ? 'b' : 'a');
+    final effectiveTone =
+        _toneOverride ?? _simTone ?? (isDark ? 'b' : 'a');
     final isDesktop = Mvp3Breakpoints.isDesktop(
       MediaQuery.sizeOf(context).width,
     );
@@ -369,15 +399,70 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
               onUserPan: _releaseCamera,
               reloadRequest: _reloadMapRequest,
               mapTone: effectiveTone,
+              manualTone: _manualTone,
               rain: _rain,
               tilt3d: _tilt3d,
+              playbackSpeed: _playbackSpeed,
               zoomInRequest: _zoomInRequest,
               zoomOutRequest: _zoomOutRequest,
               focusStopRequest: _focusStopRequest,
               focusedStop: activeStop,
+              onStopArrived: (stopIndex, title, simMinutes, durationMinutes) {
+                if (!mounted) return;
+                final safeIdx = widget.stops.isEmpty
+                    ? 0
+                    : stopIndex.clamp(0, widget.stops.length - 1);
+                final stop = widget.stops.isEmpty
+                    ? null
+                    : widget.stops[safeIdx];
+                final displayName = title.trim().isNotEmpty
+                    ? title.trim()
+                    : (stop?.title ?? 'Điểm dừng ${safeIdx + 1}');
+                final dur = durationMinutes > 0
+                    ? durationMinutes
+                    : (stop?.durationMinutes ?? 0);
+                setState(() {
+                  _activeStopIndex = safeIdx;
+                  _simMinutes = simMinutes;
+                  _simPhase = 'dwell';
+                });
+                final detail = dur > 0
+                    ? '${_formatClock(simMinutes)} · Dừng tham quan $dur phút'
+                    : 'Lúc ${_formatClock(simMinutes)} theo lịch trình';
+                showArrivalAlert(
+                  context,
+                  placeName: displayName,
+                  detail: detail,
+                );
+              },
+              onSimulationTick: (stopIndex, phase, simMinutes, tone, _) {
+                if (!mounted) return;
+                final safeIdx = widget.stops.isEmpty
+                    ? 0
+                    : stopIndex.clamp(0, widget.stops.length - 1);
+                final toneChanged = !_manualTone && _simTone != tone;
+                if (_simMinutes != simMinutes ||
+                    _simPhase != phase ||
+                    _activeStopIndex != safeIdx ||
+                    toneChanged) {
+                  setState(() {
+                    _activeStopIndex = safeIdx;
+                    _simMinutes = simMinutes;
+                    _simPhase = phase;
+                    if (!_manualTone) _simTone = tone;
+                  });
+                }
+              },
               onPlaybackFinished: () {
                 if (mounted && _isPlaying) {
-                  setState(() => _isPlaying = false);
+                  setState(() {
+                    _isPlaying = false;
+                    _simPhase = null;
+                  });
+                  showAppSuccess(
+                    context,
+                    'Đã hoàn thành mô phỏng chuyến đi trong ngày!',
+                  );
                 }
               },
               onMapError: (message) {
@@ -559,6 +644,12 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                     stopCount: widget.stops.length,
                     routePreview: _displayRoute,
                     isPlaying: _isPlaying,
+                    simClockLabel: _simMinutes == null
+                        ? null
+                        : _formatClock(_simMinutes!),
+                    simPhase: _simPhase,
+                    playbackSpeed: _playbackSpeed,
+                    onCycleSpeed: _cyclePlaybackSpeed,
                     onPrev: widget.stops.length > 1
                         ? () => _stepStop(-1)
                         : null,
@@ -715,7 +806,10 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           key: Key('map-tone-$toneKey'),
-          onTap: () => setState(() => _toneOverride = toneKey),
+          onTap: () => setState(() {
+            _toneOverride = toneKey;
+            _manualTone = true;
+          }),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
             child: Row(
@@ -943,6 +1037,10 @@ class _Mvp3MapSheet extends StatelessWidget {
     required this.onPause,
     required this.onOpenPoi,
     required this.isDraft,
+    this.simClockLabel,
+    this.simPhase,
+    this.playbackSpeed = 1.0,
+    this.onCycleSpeed,
   });
 
   final double maxHeight;
@@ -958,6 +1056,10 @@ class _Mvp3MapSheet extends StatelessWidget {
   final VoidCallback? onPause;
   final VoidCallback onOpenPoi;
   final bool isDraft;
+  final String? simClockLabel;
+  final String? simPhase;
+  final double playbackSpeed;
+  final VoidCallback? onCycleSpeed;
 
   @override
   Widget build(BuildContext context) {
@@ -1049,33 +1151,85 @@ class _Mvp3MapSheet extends StatelessWidget {
                             ),
                           ),
                           if (!largeText) ...[
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Row(
-                                children: [
-                                  for (
-                                    var i = 0;
-                                    i < stopCount.clamp(1, 8);
-                                    i++
-                                  ) ...[
-                                    if (i > 0) const SizedBox(width: 4),
-                                    Expanded(
-                                      child: Container(
-                                        height: 5,
-                                        decoration: BoxDecoration(
-                                          color: i <= activeIndex
-                                              ? t.accent
-                                              : t.line,
-                                          borderRadius: BorderRadius.circular(
-                                            4,
+                            const SizedBox(width: 8),
+                            if (simClockLabel != null)
+                              Container(
+                                key: const Key('map-sim-clock'),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: t.soft,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  simPhase == 'dwell'
+                                      ? '$simClockLabel · Dừng'
+                                      : simClockLabel!,
+                                  maxLines: 1,
+                                  style: TextStyle(
+                                    color: t.accent,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    fontFeatures: AppTheme.tabularFigures,
+                                  ),
+                                ),
+                              )
+                            else
+                              Expanded(
+                                child: Row(
+                                  children: [
+                                    for (
+                                      var i = 0;
+                                      i < stopCount.clamp(1, 8);
+                                      i++
+                                    ) ...[
+                                      if (i > 0) const SizedBox(width: 4),
+                                      Expanded(
+                                        child: Container(
+                                          height: 5,
+                                          decoration: BoxDecoration(
+                                            color: i <= activeIndex
+                                                ? t.accent
+                                                : t.line,
+                                            borderRadius: BorderRadius.circular(
+                                              4,
+                                            ),
                                           ),
                                         ),
                                       ),
-                                    ),
+                                    ],
                                   ],
-                                ],
+                                ),
                               ),
-                            ),
+                            if (simClockLabel != null) const Spacer(),
+                            if (onCycleSpeed != null)
+                              Tooltip(
+                                message: 'Đổi tốc độ mô phỏng',
+                                child: InkWell(
+                                  key: const Key('map-playback-speed'),
+                                  onTap: onCycleSpeed,
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 5,
+                                    ),
+                                    child: Text(
+                                      playbackSpeed == 0.5
+                                          ? '0.5×'
+                                          : '${playbackSpeed.toInt()}×',
+                                      style: TextStyle(
+                                        color: t.muted,
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        fontFeatures: AppTheme.tabularFigures,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
                           ],
                           if (isPlaying && onPause != null)
                             IconButton(

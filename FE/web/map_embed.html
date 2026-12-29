@@ -168,13 +168,20 @@
       const statusElement = document.getElementById("status");
       let map;
       let routeCoordinates = [];
+      let routeStops = [];
       let stopMarkers = [];
       let carMarker;
       let userMarker;
       let animationId;
-      let animationStartedAt = 0;
-      let animationProgress = 0;
-      let animationDuration = 26000;
+      let animationLastNow = 0;
+      let playbackElapsedMs = 0;
+      let playbackSpeed = 1.0;
+      let playbackTimeline = null;
+      let lastArrivedStopIndex = -1;
+      let lastTickEmitAt = 0;
+      let lastClockApplyAt = 0;
+      let lastEmittedTone = "";
+      let manualToneLocked = false;
       let lastCameraUpdate = 0;
       let mapReady = false;
       let mapLoadFailed = false;
@@ -262,16 +269,137 @@
         };
       }
 
+      const BUILDING_SHADES = {
+        a: ["#efeae0", "#dfd7c7", "#c6bba7"],
+        noon: ["#f7f0db", "#e6dcbf", "#cbbd99"],
+        dusk: ["#f5d5b4", "#dfb896", "#c49678"],
+        b: ["#3a5a64", "#4d727e", "#638d9a"],
+      };
+
       function buildingColorExpression(key) {
-        const shades = {
-          a: ["#efeae0", "#dfd7c7", "#c6bba7"],
-          noon: ["#f7f0db", "#e6dcbf", "#cbbd99"],
-          dusk: ["#f5d5b4", "#dfb896", "#c49678"],
-          b: ["#3a5a64", "#4d727e", "#638d9a"],
-        };
-        const [low, mid, high] = shades[key] || shades.a;
+        const [low, mid, high] = BUILDING_SHADES[key] || BUILDING_SHADES.a;
         const height = ["max", ["to-number", ["get", "height"], 0], 9];
         return ["interpolate", ["linear"], height, 8, low, 28, mid, 80, high];
+      }
+
+      function hexToRgb(hex) {
+        const clean = String(hex || "#ffffff").replace("#", "");
+        const n = parseInt(clean.length === 3
+          ? clean.split("").map((c) => c + c).join("")
+          : clean.slice(0, 6), 16);
+        return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+      }
+
+      function lerpColor(hexA, hexB, t) {
+        const clamped = Math.max(0, Math.min(1, t));
+        const [r1, g1, b1] = hexToRgb(hexA);
+        const [r2, g2, b2] = hexToRgb(hexB);
+        const toHex = (v) => Math.round(v).toString(16).padStart(2, "0");
+        return (
+          "#" +
+          toHex(r1 + (r2 - r1) * clamped) +
+          toHex(g1 + (g2 - g1) * clamped) +
+          toHex(b1 + (b2 - b1) * clamped)
+        );
+      }
+
+      function toneForMinutes(minutes) {
+        const m = ((Number(minutes) || 480) % 1440 + 1440) % 1440;
+        if (m < 330) return "b";     // 00:00 - 05:30 night
+        if (m < 630) return "a";     // 05:30 - 10:30 morning
+        if (m < 870) return "noon";  // 10:30 - 14:30 noon
+        if (m < 1065) return "dusk"; // 14:30 - 17:45 dusk
+        return "b";                  // 17:45 - 24:00 evening/night
+      }
+
+      function applyClockAtmosphere(minutes, rain) {
+        if (!map || !mapReady || typeof map.setPaintProperty !== "function") return;
+        const m = ((Number(minutes) || 480) % 1440 + 1440) % 1440;
+        // Keyframes across the day for seamless continuous day-to-night blending:
+        const stops = [
+          { min: 0, key: "b", az: 225, pol: 52, lCol: "#b3e6ff", lit: 0.38, lamp: 1.0 },
+          { min: 345, key: "b", az: 225, pol: 52, lCol: "#b3e6ff", lit: 0.34, lamp: 0.85 },
+          { min: 450, key: "a", az: 85, pol: 50, lCol: "#fffdf6", lit: 0.0, lamp: 0.0 },
+          { min: 660, key: "noon", az: 165, pol: 22, lCol: "#fffdf6", lit: 0.0, lamp: 0.0 },
+          { min: 855, key: "noon", az: 195, pol: 26, lCol: "#fff9e8", lit: 0.0, lamp: 0.0 },
+          { min: 1005, key: "dusk", az: 258, pol: 52, lCol: "#ffcc94", lit: 0.28, lamp: 0.65 },
+          { min: 1125, key: "b", az: 225, pol: 54, lCol: "#b3e6ff", lit: 0.38, lamp: 1.0 },
+          { min: 1440, key: "b", az: 225, pol: 54, lCol: "#b3e6ff", lit: 0.38, lamp: 1.0 },
+        ];
+        let a = stops[0];
+        let b = stops[stops.length - 1];
+        for (let i = 0; i < stops.length - 1; i++) {
+          if (m >= stops[i].min && m <= stops[i + 1].min) {
+            a = stops[i];
+            b = stops[i + 1];
+            break;
+          }
+        }
+        const span = Math.max(1, b.min - a.min);
+        const f = Math.max(0, Math.min(1, (m - a.min) / span));
+        const palA = PALETTES[a.key];
+        const palB = PALETTES[b.key];
+        const land = lerpColor(palA[0], palB[0], f);
+        const water = lerpColor(palA[1], palB[1], f);
+        const park = lerpColor(palA[2], palB[2], f);
+        const street = lerpColor(palA[3], palB[3], f);
+        const road = lerpColor(palA[4], palB[4], f);
+        const ink = lerpColor(palA[6], palB[6], f);
+        const halo = lerpColor(palA[7], palB[7], f);
+        const shA = BUILDING_SHADES[a.key];
+        const shB = BUILDING_SHADES[b.key];
+        const bLow = lerpColor(shA[0], shB[0], f);
+        const bMid = lerpColor(shA[1], shB[1], f);
+        const bHigh = lerpColor(shA[2], shB[2], f);
+        const litOpacity = a.lit + (b.lit - a.lit) * f;
+        const lampOpacity = a.lamp + (b.lamp - a.lamp) * f;
+        const az = a.az + (b.az - a.az) * f;
+        const pol = a.pol + (b.pol - a.pol) * f;
+
+        currentTone = toneForMinutes(m);
+        if (document.body?.style) document.body.style.background = land;
+        if (typeof map.setLight === "function") {
+          map.setLight({
+            anchor: "map",
+            position: [1.5, az, pol],
+            color: rain ? "#d0e5f1" : lerpColor(a.lCol, b.lCol, f),
+            intensity: rain ? 0.23 : 0.39,
+          });
+        }
+        if (map.getLayer("ground")) map.setPaintProperty("ground", "background-color", land);
+        if (map.getLayer("garden")) map.setPaintProperty("garden", "fill-color", park);
+        if (map.getLayer("water")) map.setPaintProperty("water", "fill-color", water);
+        if (map.getLayer("streets")) map.setPaintProperty("streets", "line-color", street);
+        if (map.getLayer("roads")) map.setPaintProperty("roads", "line-color", road);
+        if (map.getLayer("lit-roads")) map.setPaintProperty("lit-roads", "line-opacity", litOpacity);
+        if (map.getLayer("lights")) {
+          map.setPaintProperty("lights", "icon-opacity", lampOpacity);
+          if (typeof map.setLayoutProperty === "function") {
+            map.setLayoutProperty("lights", "visibility", lampOpacity > 0.04 ? "visible" : "none");
+          }
+        }
+        if (map.getLayer("buildings")) {
+          const height = ["max", ["to-number", ["get", "height"], 0], 9];
+          map.setPaintProperty("buildings", "fill-extrusion-color", [
+            "interpolate",
+            ["linear"],
+            height,
+            8,
+            bLow,
+            28,
+            bMid,
+            80,
+            bHigh,
+          ]);
+        }
+        if (map.getLayer("street-names")) {
+          map.setPaintProperty("street-names", "text-color", ink);
+          map.setPaintProperty("street-names", "text-halo-color", halo);
+        }
+        if (map.getLayer("places")) {
+          map.setPaintProperty("places", "text-color", ink);
+          map.setPaintProperty("places", "text-halo-color", halo);
+        }
       }
 
       function buildStyle(archiveUrl, key, rain) {
@@ -744,9 +872,199 @@
         return { point: current.point, angle };
       }
 
-      function routeAnimationDuration(lengths) {
+      function parseClockMinutes(raw) {
+        if (typeof raw !== "string") return null;
+        const match = raw.trim().match(/^(\d{1,2}):(\d{2})/);
+        if (!match) return null;
+        const h = Number(match[1]);
+        const m = Number(match[2]);
+        if (!Number.isFinite(h) || !Number.isFinite(m) || h < 0 || h > 23 || m < 0 || m > 59) {
+          return null;
+        }
+        return h * 60 + m;
+      }
+
+      function nearestMonotonicDistance(coordinates, lengths, stop, minDistance) {
+        const target = [stop.longitude, stop.latitude];
+        let bestDist = minDistance;
+        let bestErr = Infinity;
+        for (let i = 0; i < coordinates.length; i++) {
+          if (lengths[i] < minDistance - 1) continue;
+          const err = haversine(coordinates[i], target);
+          if (err < bestErr) {
+            bestErr = err;
+            bestDist = lengths[i];
+          }
+        }
+        return bestDist;
+      }
+
+      function buildPlaybackTimeline(stops, coordinates, lengths) {
         const totalMeters = lengths[lengths.length - 1] || 0;
-        return Math.min(38000, Math.max(12000, Math.round(totalMeters * 2.2)));
+        const validStops = Array.isArray(stops) ? stops : [];
+        const hasSchedule = validStops.some(
+          (s) => parseClockMinutes(s?.time) !== null || (Number(s?.durationMinutes) || 0) > 0,
+        );
+
+        // Compute monotonic distance along the route for each stop.
+        const stopDistances = [];
+        let cursorDist = 0;
+        for (let i = 0; i < validStops.length; i++) {
+          if (i === 0) {
+            stopDistances.push(0);
+          } else if (i === validStops.length - 1) {
+            stopDistances.push(totalMeters);
+          } else {
+            const d = nearestMonotonicDistance(coordinates, lengths, validStops[i], cursorDist);
+            cursorDist = Math.max(cursorDist, Math.min(totalMeters, d));
+            stopDistances.push(cursorDist);
+          }
+        }
+
+        // Compute scheduled start/end minutes for each stop (defaulting to a full day 08:00 -> 20:00 if missing).
+        const startMins = [];
+        const dwellMins = [];
+        let rollingMin = 8 * 60;
+        for (let i = 0; i < validStops.length; i++) {
+          const parsed = parseClockMinutes(validStops[i]?.time);
+          const rawDur = Number(validStops[i]?.durationMinutes);
+          const dur = Number.isFinite(rawDur) && rawDur > 0 ? Math.round(rawDur) : 60;
+          const sMin = parsed !== null ? parsed : rollingMin;
+          startMins.push(sMin);
+          dwellMins.push(dur);
+          rollingMin = sMin + dur + 25;
+        }
+
+        const phases = [];
+        let tCursor = 0;
+
+        if (validStops.length < 2) {
+          const travelMs = Math.min(34000, Math.max(14000, Math.round(totalMeters * 3.0)));
+          phases.push({
+            type: "travel",
+            stopIndex: 0,
+            startMs: 0,
+            endMs: travelMs,
+            fromDist: 0,
+            toDist: totalMeters,
+            clockStart: 8 * 60,
+            clockEnd: 19 * 60,
+          });
+          tCursor = travelMs;
+        } else if (!hasSchedule) {
+          // Stops without schedule metadata: slower cruising + brief pause, kept under 36s for compatibility.
+          const totalTravelBudget = Math.min(28000, Math.max(12000, Math.round(totalMeters * 2.8)));
+          const dwellEach = Math.min(2000, Math.floor(6000 / validStops.length));
+          for (let i = 0; i < validStops.length; i++) {
+            if (i > 0) {
+              const legMeters = Math.max(0, stopDistances[i] - stopDistances[i - 1]);
+              const legMs = Math.max(
+                1800,
+                totalMeters > 0
+                  ? Math.round((legMeters / totalMeters) * totalTravelBudget)
+                  : Math.round(totalTravelBudget / (validStops.length - 1)),
+              );
+              const c0 = startMins[i - 1] + dwellMins[i - 1];
+              const c1 = Math.max(c0 + 10, startMins[i]);
+              phases.push({
+                type: "travel",
+                stopIndex: i - 1,
+                startMs: tCursor,
+                endMs: tCursor + legMs,
+                fromDist: stopDistances[i - 1],
+                toDist: stopDistances[i],
+                clockStart: c0,
+                clockEnd: c1,
+              });
+              tCursor += legMs;
+            }
+            phases.push({
+              type: "dwell",
+              stopIndex: i,
+              startMs: tCursor,
+              endMs: tCursor + dwellEach,
+              fromDist: stopDistances[i],
+              toDist: stopDistances[i],
+              clockStart: startMins[i],
+              clockEnd: startMins[i] + dwellMins[i],
+              stop: validStops[i],
+              durationMinutes: dwellMins[i],
+            });
+            tCursor += dwellEach;
+          }
+        } else {
+          // Scheduled itinerary simulation: calm scenic speed + proportional pause at every stop
+          // + continuous day-to-night lighting progression synced to itinerary clock!
+          for (let i = 0; i < validStops.length; i++) {
+            if (i > 0) {
+              const legMeters = Math.max(0, stopDistances[i] - stopDistances[i - 1]);
+              // Slower, easy-to-follow cruising speed: ~3.8s to 10.5s per leg
+              const legMs = Math.round(Math.min(10500, Math.max(3800, legMeters * 3.8)));
+              const prevEnd = startMins[i - 1] + dwellMins[i - 1];
+              const nextStart = Math.max(prevEnd + 5, startMins[i]);
+              phases.push({
+                type: "travel",
+                stopIndex: i - 1,
+                startMs: tCursor,
+                endMs: tCursor + legMs,
+                fromDist: stopDistances[i - 1],
+                toDist: stopDistances[i],
+                clockStart: prevEnd,
+                clockEnd: nextStart,
+              });
+              tCursor += legMs;
+            }
+            // Scaled dwell pause proportional to scheduled stay (2.0s – 3.8s)
+            const dwellMs = Math.round(Math.min(3800, Math.max(2000, dwellMins[i] * 30)));
+            phases.push({
+              type: "dwell",
+              stopIndex: i,
+              startMs: tCursor,
+              endMs: tCursor + dwellMs,
+              fromDist: stopDistances[i],
+              toDist: stopDistances[i],
+              clockStart: startMins[i],
+              clockEnd: startMins[i] + dwellMins[i],
+              stop: validStops[i],
+              durationMinutes: dwellMins[i],
+            });
+            tCursor += dwellMs;
+          }
+        }
+
+        return {
+          phases,
+          totalMs: Math.max(1, tCursor),
+          totalMeters,
+          hasSchedule,
+        };
+      }
+
+      function sampleTimeline(timeline, elapsedMs, coordinates, lengths) {
+        const clamped = Math.max(0, Math.min(timeline.totalMs, elapsedMs));
+        let phase = timeline.phases[timeline.phases.length - 1];
+        for (const p of timeline.phases) {
+          if (clamped <= p.endMs) {
+            phase = p;
+            break;
+          }
+        }
+        const span = Math.max(1, phase.endMs - phase.startMs);
+        const ratio = Math.max(0, Math.min(1, (clamped - phase.startMs) / span));
+        const dist = phase.fromDist + (phase.toDist - phase.fromDist) * ratio;
+        const simMinutes = Math.round(
+          phase.clockStart + (phase.clockEnd - phase.clockStart) * ratio,
+        );
+        const progress = timeline.totalMeters > 0 ? dist / timeline.totalMeters : 0;
+        const pose = pointAtProgress(coordinates, lengths, progress);
+        return {
+          phase,
+          ratio,
+          simMinutes,
+          progress: clamped / timeline.totalMs,
+          point: pose.point,
+          angle: pose.angle,
+        };
       }
 
       function playRoute() {
@@ -755,15 +1073,37 @@
           return;
         }
         cancelAnimationFrame(animationId);
-        if (animationProgress >= 1) animationProgress = 0;
         const lengths = routeLengths(routeCoordinates);
-        animationDuration = routeAnimationDuration(lengths);
-        animationStartedAt = performance.now() - animationProgress * animationDuration;
+        if (!playbackTimeline) {
+          playbackTimeline = buildPlaybackTimeline(routeStops, routeCoordinates, lengths);
+        }
+        if (playbackElapsedMs >= playbackTimeline.totalMs) {
+          playbackElapsedMs = 0;
+          lastArrivedStopIndex = -1;
+          manualToneLocked = false;
+        }
+        animationLastNow = performance.now();
         lastCameraUpdate = 0;
+        lastTickEmitAt = 0;
+        lastClockApplyAt = 0;
         followRouteCamera = !followUserLocation;
 
-        const initial = pointAtProgress(routeCoordinates, lengths, animationProgress);
+        const initial = sampleTimeline(playbackTimeline, playbackElapsedMs, routeCoordinates, lengths);
         createCar(initial.point, initial.angle);
+        if (!manualToneLocked && playbackTimeline.hasSchedule) {
+          applyClockAtmosphere(initial.simMinutes, currentRain);
+        }
+        if (initial.phase.type === "dwell" && initial.phase.stopIndex !== lastArrivedStopIndex) {
+          lastArrivedStopIndex = initial.phase.stopIndex;
+          notifyParent("routeStopArrived", {
+            stopIndex: initial.phase.stopIndex,
+            title: initial.phase.stop?.title || `Điểm ${initial.phase.stopIndex + 1}`,
+            time: initial.phase.stop?.time || "",
+            durationMinutes: initial.phase.durationMinutes || 0,
+            simMinutes: initial.simMinutes,
+            tone: toneForMinutes(initial.simMinutes),
+          });
+        }
         if (followRouteCamera) {
           const currentZoom = typeof map.getZoom === "function" ? map.getZoom() : 16;
           map.easeTo({
@@ -776,23 +1116,59 @@
         }
 
         function frame(now) {
-          const progress = Math.min(
-            1,
-            (now - animationStartedAt) / animationDuration,
+          const dt = Math.max(0, now - animationLastNow);
+          animationLastNow = now;
+          playbackElapsedMs = Math.min(
+            playbackTimeline.totalMs,
+            playbackElapsedMs + dt * playbackSpeed,
           );
-          animationProgress = progress;
-          const current = pointAtProgress(routeCoordinates, lengths, progress);
-          carMarker.setLngLat(current.point);
+          const sample = sampleTimeline(playbackTimeline, playbackElapsedMs, routeCoordinates, lengths);
+          carMarker.setLngLat(sample.point);
           if (typeof carMarker.setRotation === "function") {
-            carMarker.setRotation(current.angle);
+            carMarker.setRotation(sample.angle);
           }
 
-          if (followRouteCamera && !followUserLocation && now - lastCameraUpdate > 180) {
-            map.easeTo({ center: current.point, duration: 240 });
+          if (sample.phase.type === "dwell" && sample.phase.stopIndex !== lastArrivedStopIndex) {
+            lastArrivedStopIndex = sample.phase.stopIndex;
+            notifyParent("routeStopArrived", {
+              stopIndex: sample.phase.stopIndex,
+              title: sample.phase.stop?.title || `Điểm ${sample.phase.stopIndex + 1}`,
+              time: sample.phase.stop?.time || "",
+              durationMinutes: sample.phase.durationMinutes || 0,
+              simMinutes: sample.simMinutes,
+              tone: toneForMinutes(sample.simMinutes),
+            });
+          }
+
+          if (!manualToneLocked && playbackTimeline.hasSchedule && now - lastClockApplyAt > 180) {
+            applyClockAtmosphere(sample.simMinutes, currentRain);
+            lastClockApplyAt = now;
+          }
+
+          const currentSimTone = toneForMinutes(sample.simMinutes);
+          if (now - lastTickEmitAt > 220 || currentSimTone !== lastEmittedTone) {
+            lastTickEmitAt = now;
+            lastEmittedTone = currentSimTone;
+            notifyParent("routeTick", {
+              stopIndex: sample.phase.stopIndex,
+              phase: sample.phase.type,
+              simMinutes: sample.simMinutes,
+              tone: currentSimTone,
+              progress: sample.progress,
+            });
+          }
+
+          if (
+            sample.phase.type === "travel" &&
+            followRouteCamera &&
+            !followUserLocation &&
+            now - lastCameraUpdate > 200
+          ) {
+            map.easeTo({ center: sample.point, duration: 280 });
             lastCameraUpdate = now;
           }
 
-          if (progress < 1) {
+          if (playbackElapsedMs < playbackTimeline.totalMs) {
             animationId = requestAnimationFrame(frame);
           } else {
             followRouteCamera = false;
@@ -811,7 +1187,10 @@
       function resetRoute() {
         cancelAnimationFrame(animationId);
         followRouteCamera = false;
-        animationProgress = 0;
+        playbackElapsedMs = 0;
+        lastArrivedStopIndex = -1;
+        manualToneLocked = false;
+        lastEmittedTone = "";
         if (routeCoordinates.length > 1) {
           createCar(routeCoordinates[0], bearing(routeCoordinates[0], routeCoordinates[1]));
           fitRoute(routeCoordinates);
@@ -895,11 +1274,15 @@
         pendingTrip = undefined;
         cancelAnimationFrame(animationId);
         followRouteCamera = false;
-        showStops(stops);
+        routeStops = Array.isArray(stops) ? stops : [];
+        showStops(routeStops);
         statusElement.hidden = false;
         statusElement.style.color = "#41516a";
         routeCoordinates = cleanRouteCoordinates(route?.geometry?.coordinates || []);
-        animationProgress = 0;
+        playbackTimeline = null;
+        playbackElapsedMs = 0;
+        lastArrivedStopIndex = -1;
+        lastEmittedTone = "";
         const quality = route?.quality || "unavailable";
         if (routeCoordinates.length > 1) {
           drawRoute(routeCoordinates, quality !== "road_route");
@@ -950,7 +1333,14 @@
           } else if (message?.type === "clearUserLocation") {
             clearUserLocation();
           } else if (message?.type === "setAtmosphere") {
+            if (message.manual === true) manualToneLocked = true;
+            else if (message.manual === false) manualToneLocked = false;
             applyAtmosphere(message.tone, message.rain === true);
+          } else if (message?.type === "setPlaybackSpeed") {
+            const nextSpeed = Number(message.speed);
+            if (Number.isFinite(nextSpeed) && nextSpeed >= 0.25 && nextSpeed <= 4) {
+              playbackSpeed = nextSpeed;
+            }
           } else if (message?.type === "setTilt") {
             setTilt(message.tilt3d !== false);
           } else if (message?.type === "zoomIn") {
@@ -974,13 +1364,28 @@
 
       async function startMap() {
         try {
-          let archiveUrl = new URL("data/danang.pmtiles", document.baseURI);
+          const basePath = new URL(document.baseURI).pathname || "";
           const apiBase = new URLSearchParams(window.location.search).get("api");
-          if (apiBase) {
+          const isBackendEmbed =
+            Boolean(window.DavelMapNative) || basePath.includes("/v1/maps/embed");
+          let archiveUrl = isBackendEmbed
+            ? new URL(
+                apiBase
+                  ? apiBase.replace(/\/$/, "") + "/v1/maps/danang.pmtiles"
+                  : "/v1/maps/danang.pmtiles",
+                document.baseURI,
+              )
+            : new URL("data/danang.pmtiles", document.baseURI);
+          if (!isBackendEmbed && apiBase) {
             try {
               const apiArchive = new URL(apiBase.replace(/\/$/, "") + "/v1/maps/danang.pmtiles");
+              const signal =
+                typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+                  ? AbortSignal.timeout(5000)
+                  : undefined;
               const probe = await fetch(apiArchive, {
-                headers: { Range: "bytes=0-0" }, signal: AbortSignal.timeout(5000),
+                headers: { Range: "bytes=0-0" },
+                ...(signal ? { signal } : {}),
               });
               if (probe.status === 206 && probe.headers.get("content-length") === "1") {
                 archiveUrl = apiArchive;

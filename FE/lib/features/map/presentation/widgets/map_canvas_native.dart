@@ -32,13 +32,17 @@ class MapCanvas extends StatefulWidget {
     this.onMapReady,
     this.onCoverageChanged,
     this.mapTone = 'a',
+    this.manualTone,
     this.rain = false,
     this.tilt3d = true,
+    this.playbackSpeed = 1.0,
     this.zoomInRequest = 0,
     this.zoomOutRequest = 0,
     this.focusStopRequest = 0,
     this.focusedStop,
     this.onPlaybackFinished,
+    this.onStopArrived,
+    this.onSimulationTick,
   });
 
   final List<MapStop> stops;
@@ -56,9 +60,26 @@ class MapCanvas extends StatefulWidget {
   final VoidCallback? onMapReady;
   final VoidCallback? onPlaybackFinished;
   final ValueChanged<bool>? onCoverageChanged;
+  final void Function(
+    int stopIndex,
+    String title,
+    int simMinutes,
+    int durationMinutes,
+  )?
+  onStopArrived;
+  final void Function(
+    int stopIndex,
+    String phase,
+    int simMinutes,
+    String tone,
+    double progress,
+  )?
+  onSimulationTick;
   final String mapTone;
+  final bool? manualTone;
   final bool rain;
   final bool tilt3d;
+  final double playbackSpeed;
   final int zoomInRequest;
   final int zoomOutRequest;
   final int focusStopRequest;
@@ -77,6 +98,8 @@ class _MapCanvasState extends State<MapCanvas> {
   WebViewController? _webView;
   MapBridgeController? _bridge;
   Timer? _loadTimeout;
+  Timer? _coldStartRetryTimer;
+  bool _coldStartRetried = false;
 
   // 2D FlutterMap fallback state (headless tests / non-WebView platforms)
   MapController? _controller;
@@ -92,7 +115,7 @@ class _MapCanvasState extends State<MapCanvas> {
           'api': ApiConfig.baseUrl,
           'tone': widget.mapTone,
           'rain': widget.rain ? '1' : '0',
-          'v': '6',
+          'v': '7',
           if (retry > 0) 'retry': '$retry',
         },
       );
@@ -100,13 +123,24 @@ class _MapCanvasState extends State<MapCanvas> {
   void _watchWebViewLoading() {
     _loadTimeout?.cancel();
     if (_bridge?.ready == true) return;
-    // Allow sufficient time on cold Android WebView Chromium initialization.
-    _loadTimeout = Timer(const Duration(seconds: 35), () {
+    // Allow sufficient time on cold Android WebView + Render Free backend wake-up.
+    _loadTimeout = Timer(const Duration(seconds: 65), () {
       if (mounted && _bridge?.ready != true) {
         widget.onMapError?.call(
           'Bản đồ 3D chưa tải được. Kiểm tra kết nối rồi thử lại.',
         );
       }
+    });
+  }
+
+  void _scheduleColdStartRetry() {
+    if (_coldStartRetried || !mounted) return;
+    _coldStartRetried = true;
+    _coldStartRetryTimer?.cancel();
+    _coldStartRetryTimer = Timer(const Duration(seconds: 3), () {
+      if (!mounted || _bridge?.ready == true) return;
+      unawaited(_webView?.loadRequest(_embedUri(widget.reloadRequest + 100)));
+      _watchWebViewLoading();
     });
   }
 
@@ -118,7 +152,10 @@ class _MapCanvasState extends State<MapCanvas> {
       switch (data['type']) {
         case 'mapReady':
           _loadTimeout?.cancel();
+          _coldStartRetryTimer?.cancel();
+          _coldStartRetried = false;
           _bridge?.markReady();
+          _bridge?.setPlaybackSpeed(widget.playbackSpeed);
           widget.onMapReady?.call();
         case 'mapError':
           _loadTimeout?.cancel();
@@ -129,6 +166,21 @@ class _MapCanvasState extends State<MapCanvas> {
           widget.onCoverageChanged?.call(data['inside'] == true);
         case 'mapUserPan':
           widget.onUserPan?.call();
+        case 'routeStopArrived':
+          widget.onStopArrived?.call(
+            (data['stopIndex'] as num?)?.toInt() ?? 0,
+            data['title']?.toString() ?? '',
+            (data['simMinutes'] as num?)?.round() ?? 480,
+            (data['durationMinutes'] as num?)?.round() ?? 0,
+          );
+        case 'routeTick':
+          widget.onSimulationTick?.call(
+            (data['stopIndex'] as num?)?.toInt() ?? 0,
+            data['phase']?.toString() ?? 'travel',
+            (data['simMinutes'] as num?)?.round() ?? 480,
+            data['tone']?.toString() ?? 'a',
+            (data['progress'] as num?)?.toDouble() ?? 0.0,
+          );
         case 'routeFinished':
           widget.onPlaybackFinished?.call();
       }
@@ -151,7 +203,11 @@ class _MapCanvasState extends State<MapCanvas> {
               .catchError((_) {}),
         );
       });
-      _bridge!.updateAtmosphere(tone: widget.mapTone, rain: widget.rain);
+      _bridge!.updateAtmosphere(
+        tone: widget.mapTone,
+        rain: widget.rain,
+        manual: widget.manualTone,
+      );
       _bridge!.updateTilt(widget.tilt3d);
       _bridge!.updateTrip(
         widget.stops,
@@ -173,8 +229,27 @@ class _MapCanvasState extends State<MapCanvas> {
         ..setNavigationDelegate(
           NavigationDelegate(
             onPageFinished: (_) => _watchWebViewLoading(),
+            onHttpError: (error) {
+              final status = error.response?.statusCode;
+              final uri = error.request?.uri;
+              final isEmbed = uri == null || uri.path.endsWith('/v1/maps/embed');
+              if (isEmbed && (status == 502 || status == 503) && !_coldStartRetried) {
+                _scheduleColdStartRetry();
+                return;
+              }
+              if (isEmbed && status != null && status >= 400 && mounted) {
+                _loadTimeout?.cancel();
+                widget.onMapError?.call(
+                  'Bản đồ 3D tạm thời chưa sẵn sàng. Hãy thử lại sau vài giây.',
+                );
+              }
+            },
             onWebResourceError: (error) {
               if ((error.isForMainFrame ?? true) && mounted) {
+                if (!_coldStartRetried) {
+                  _scheduleColdStartRetry();
+                  return;
+                }
                 _loadTimeout?.cancel();
                 widget.onMapError?.call(
                   'Không kết nối được bản đồ 3D. Kiểm tra mạng rồi thử lại.',
@@ -200,11 +275,20 @@ class _MapCanvasState extends State<MapCanvas> {
       final bridge = _bridge!;
       if (widget.reloadRequest != oldWidget.reloadRequest) {
         bridge.ready = false;
+        _coldStartRetried = false;
+        _coldStartRetryTimer?.cancel();
         unawaited(_webView?.loadRequest(_embedUri(widget.reloadRequest)));
         _watchWebViewLoading();
       }
-      bridge.updateAtmosphere(tone: widget.mapTone, rain: widget.rain);
+      bridge.updateAtmosphere(
+        tone: widget.mapTone,
+        rain: widget.rain,
+        manual: widget.manualTone,
+      );
       bridge.updateTilt(widget.tilt3d);
+      if (widget.playbackSpeed != oldWidget.playbackSpeed) {
+        bridge.setPlaybackSpeed(widget.playbackSpeed);
+      }
       bridge.updateTrip(
         widget.stops,
         widget.routeRevision,
@@ -358,6 +442,7 @@ class _MapCanvasState extends State<MapCanvas> {
   @override
   void dispose() {
     _loadTimeout?.cancel();
+    _coldStartRetryTimer?.cancel();
     _animation?.cancel();
     _controller?.dispose();
     super.dispose();

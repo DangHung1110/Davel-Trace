@@ -50,8 +50,21 @@ class AuthController extends ChangeNotifier {
       (error.statusCode == 401 || error.statusCode == 403);
 
   Future<void> initialize() async {
+    Future<Map<String, dynamic>> loadCapabilities() async {
+      try {
+        return await repository.capabilities();
+      } on ApiException catch (error) {
+        if (error.statusCode == 502 || error.statusCode == 503) {
+          // Hosted backend (e.g. Render Free) may return a brief 502 while waking up.
+          await Future<void>.delayed(const Duration(seconds: 2));
+          return await repository.capabilities();
+        }
+        rethrow;
+      }
+    }
+
     try {
-      final capabilities = await repository.capabilities();
+      final capabilities = await loadCapabilities();
       googleAvailable =
           _googlePlatformAvailable && capabilities['google_sign_in'] == true;
       googleAuthorizationOrigin =
@@ -64,7 +77,12 @@ class AuthController extends ChangeNotifier {
       developmentInboxEnabled = false;
     }
     repository.setRefreshHandler(_refreshAfterUnauthorized);
-    final token = await sessionStore.readRefreshToken();
+    String? token;
+    try {
+      token = await sessionStore.readRefreshToken();
+    } catch (_) {
+      token = null;
+    }
     if (token == null) {
       status = AuthStatus.signedOut;
       notifyListeners();

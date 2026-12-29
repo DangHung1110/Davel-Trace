@@ -181,7 +181,7 @@ test('native mobile WebView bridge emits via DavelMapNative and receives via __d
   const nativeMessages = [];
   const maps = [], markers = [];
   class Map {
-    constructor() { this.handlers = {}; this.cameras = []; this.zoom = 15.5; maps.push(this); }
+    constructor(options = {}) { this.options = options; this.handlers = {}; this.cameras = []; this.zoom = 15.5; maps.push(this); }
     on(event, handler) { (this.handlers[event] ??= []).push(handler); }
     emit(event, payload = {}) { for (const handler of this.handlers[event] ?? []) handler(payload); }
     getLayer() { return false; }
@@ -224,6 +224,10 @@ test('native mobile WebView bridge emits via DavelMapNative and receives via __d
     console: { error() {} },
   });
   vm.runInContext(script, context);
+  assert.equal(
+    maps[0].options.style.sources.protomaps.url,
+    'pmtiles://https://api.example.com/v1/maps/danang.pmtiles',
+  );
   maps[0].emit('load');
   assert.equal(nativeMessages.at(-1).type, 'mapReady');
 
@@ -237,4 +241,45 @@ test('native mobile WebView bridge emits via DavelMapNative and receives via __d
   assert.deepEqual(markers[0].point, [108.227, 16.061]);
   maps[0].emit('dragstart', { originalEvent: {} });
   assert.equal(nativeMessages.at(-1).type, 'mapUserPan');
+});
+
+test('timed route playback pauses at scheduled stops, emits arrival alerts, and shifts lighting from morning to night', () => {
+  const f = fixture();
+  f.map.emit('load');
+  f.send({
+    type: 'setRoute',
+    stops: [
+      { id: 's1', title: 'Bãi biển Mỹ Khê', time: '08:00', durationMinutes: 90, latitude: 16.0595, longitude: 108.2468 },
+      { id: 's2', title: 'Cầu Rồng', time: '16:30', durationMinutes: 60, latitude: 16.0611, longitude: 108.2274 },
+      { id: 's3', title: 'Chợ đêm Sơn Trà', time: '19:30', durationMinutes: 60, latitude: 16.0622, longitude: 108.2345 },
+    ],
+    route: {
+      quality: 'road_route',
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          [108.2468, 16.0595],
+          [108.2370, 16.0605],
+          [108.2274, 16.0611],
+          [108.2345, 16.0622],
+        ],
+      },
+    },
+  });
+  f.send({ type: 'playRoute' });
+  // Advance in 500ms steps up to 30 seconds to hit all 3 stops and day->night tones
+  for (let ms = 500; ms <= 30000; ms += 500) {
+    f.advanceTo(ms);
+  }
+  const arrivals = f.messages.filter(m => m.type === 'routeStopArrived');
+  assert.equal(arrivals.length, 3);
+  assert.equal(arrivals[0].title, 'Bãi biển Mỹ Khê');
+  assert.equal(arrivals[1].title, 'Cầu Rồng');
+  assert.equal(arrivals[2].title, 'Chợ đêm Sơn Trà');
+
+  const tones = new Set(f.messages.filter(m => m.type === 'routeTick').map(m => m.tone));
+  assert.ok(tones.has('a') || tones.has('noon'), 'expected daytime tone');
+  assert.ok(tones.has('dusk') || tones.has('b'), 'expected dusk/night tone');
+  assert.equal(f.messages.at(-1).type, 'routeFinished');
+  assert.deepEqual(f.errors, []);
 });
