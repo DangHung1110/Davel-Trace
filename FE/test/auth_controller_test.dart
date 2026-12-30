@@ -52,11 +52,9 @@ class FakeAuthRepository implements AuthRepository {
     if (failFirstCapability && capabilityCalls == 1) {
       throw Exception('temporary startup failure');
     }
-    return {
-      'google_sign_in': true,
-      'development_inbox': true,
-    };
+    return {'google_sign_in': true, 'development_inbox': true};
   }
+
   @override
   Future<String> register(String email, String password) async {
     registeredEmail = email;
@@ -82,6 +80,8 @@ class FakeAuthRepository implements AuthRepository {
   ) async {}
   @override
   Future<void> revokeSession(String id) async {}
+  @override
+  Future<void> revokeOtherSessions() async {}
   @override
   Future<List<IdentitySession>> sessions() async => const [];
   @override
@@ -238,22 +238,25 @@ void main() {
     },
   );
 
-  test('refreshCapabilities recovers Google sign-in after startup outage', () async {
-    final repository = FakeAuthRepository()..failFirstCapability = true;
-    final controller = AuthController(
-      repository: repository,
-      sessionStore: MemoryAuthSessionStore(),
-      googleSignIn: () async => AuthTokens(
-        account: repository.account,
-        accessToken: 'google-access',
-        refreshToken: 'google-refresh',
-      ),
-    );
-    await controller.initialize();
-    expect(controller.googleAvailable, isFalse);
+  test(
+    'refreshCapabilities recovers Google sign-in after startup outage',
+    () async {
+      final repository = FakeAuthRepository()..failFirstCapability = true;
+      final controller = AuthController(
+        repository: repository,
+        sessionStore: MemoryAuthSessionStore(),
+        googleSignIn: () async => AuthTokens(
+          account: repository.account,
+          accessToken: 'google-access',
+          refreshToken: 'google-refresh',
+        ),
+      );
+      await controller.initialize();
+      expect(controller.googleAvailable, isFalse);
 
-    await controller.refreshCapabilities();
-    expect(controller.googleAvailable, isTrue);
-    expect(controller.developmentInboxEnabled, isTrue);
-  });
+      await controller.refreshCapabilities();
+      expect(controller.googleAvailable, isTrue);
+      expect(controller.developmentInboxEnabled, isTrue);
+    },
+  );
 }

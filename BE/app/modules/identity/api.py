@@ -5,7 +5,7 @@ from __future__ import annotations
 from uuid import UUID
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, Header, Query
+from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -13,7 +13,7 @@ from BE.app.core.config import AppMode, get_settings
 from BE.app.core.request_context import get_correlation_id
 from BE.app.modules.identity.service import IdentityError, IdentityService, now_utc
 from BE.app.modules.identity.delivery import development_outbox
-from BE.app.modules.identity.domain import Principal
+from BE.app.modules.identity.domain import Principal, normalize_client_ip
 from BE.app.modules.identity.dependencies import current_principal
 from BE.app.modules.identity.security import normalize_email
 
@@ -103,12 +103,31 @@ def verify(body: TokenBody):
     return service().confirm_verification(body.token, get_correlation_id())
 
 
+def extract_client_ip(request: Request) -> str | None:
+    return (
+        normalize_client_ip(request.headers.get("x-forwarded-for"))
+        or normalize_client_ip(request.headers.get("x-real-ip"))
+        or normalize_client_ip(request.client.host if request.client else None)
+    )
+
+
 @router.post("/v1/auth/login")
-def login(body: LoginBody, idempotency_key: str | None = Header(default=None, alias="Idempotency-Key")):
+def login(
+    request: Request,
+    body: LoginBody,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+):
     if idempotency_key is not None and not (8 <= len(idempotency_key) <= 128):
         raise IdentityError("VALIDATION_ERROR", "Idempotency-Key phải dài 8-128 ký tự.", 422)
-    return service().login(body.email, body.password, body.device_label,
-                           body.client_kind, get_correlation_id(), idempotency_key)
+    return service().login(
+        body.email,
+        body.password,
+        body.device_label,
+        body.client_kind,
+        get_correlation_id(),
+        idempotency_key,
+        client_ip=extract_client_ip(request),
+    )
 
 
 @router.post("/v1/auth/refresh")

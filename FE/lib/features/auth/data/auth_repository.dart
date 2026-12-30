@@ -17,6 +17,7 @@ abstract interface class AuthRepository {
   Future<List<IdentitySession>> sessions();
   Future<void> logout();
   Future<void> revokeSession(String id);
+  Future<void> revokeOtherSessions();
   Future<Map<String, dynamic>> createExport(String password);
   Future<void> deleteAccount(String password);
   void setAccessToken(String? value);

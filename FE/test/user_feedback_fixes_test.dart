@@ -31,11 +31,16 @@ class _MemorySessionStore implements AuthSessionStore {
 }
 
 class _StubAuthRepo implements AuthRepository {
-  _StubAuthRepo({required this.account, this.sessionList = const []});
+  _StubAuthRepo({
+    required this.account,
+    List<IdentitySession> sessionList = const [],
+  }) : sessionList = List<IdentitySession>.from(sessionList);
   final AccountSummary account;
   final List<IdentitySession> sessionList;
   String? lastChangedCurrent;
   String? lastChangedNew;
+  final List<String> revokedIds = [];
+  int revokeOthersCalls = 0;
 
   @override
   Future<Map<String, dynamic>> capabilities() async => {'google_sign_in': true};
@@ -74,9 +79,20 @@ class _StubAuthRepo implements AuthRepository {
   @override
   Future<void> resetPassword(String token, String password) async {}
   @override
-  Future<void> revokeSession(String id) async {}
+  Future<void> revokeSession(String id) async {
+    revokedIds.add(id);
+    sessionList.removeWhere((item) => item.id == id);
+  }
+
   @override
-  Future<List<IdentitySession>> sessions() async => sessionList;
+  Future<void> revokeOtherSessions() async {
+    revokeOthersCalls++;
+    sessionList.removeWhere((item) => !item.current);
+  }
+
+  @override
+  Future<List<IdentitySession>> sessions() async =>
+      List<IdentitySession>.from(sessionList);
   @override
   void setAccessToken(String? value) {}
   @override
@@ -652,6 +668,89 @@ void main() {
       await tester.tap(viewMap);
       await tester.pumpAndSettle();
       expect(mapOpened, isTrue);
+    },
+  );
+
+  testWidgets(
+    'SecurityScreen shows IP subtitles, revokes a single device immediately, and supports revoking all other devices',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final repo = _StubAuthRepo(
+        account: const AccountSummary(
+          id: 'u-1',
+          email: 'hung.demo@davel.vn',
+          status: 'active',
+          roles: ['traveler'],
+        ),
+        sessionList: [
+          IdentitySession(
+            id: 's-cur',
+            deviceLabel: 'Davel Trace Web · IP 113.161.42.10',
+            clientKind: 'web',
+            current: true,
+            lastSeenAt: DateTime.now(),
+          ),
+          IdentitySession(
+            id: 's-old-1',
+            deviceLabel: 'Davel Trace Android · IP 14.241.88.2',
+            clientKind: 'mobile',
+            current: false,
+            lastSeenAt: DateTime.now().subtract(const Duration(minutes: 15)),
+          ),
+          IdentitySession(
+            id: 's-old-2',
+            deviceLabel: 'Trình duyệt',
+            clientKind: 'web',
+            current: false,
+            lastSeenAt: DateTime.now().subtract(const Duration(hours: 3)),
+          ),
+        ],
+      );
+      final ctrl = AuthController(
+        repository: repo,
+        sessionStore: _MemorySessionStore(),
+      );
+      await ctrl.login('hung.demo@davel.vn', 'DavelDemo123!');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: SecurityScreen(controller: ctrl),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Davel Trace Web'), findsOneWidget);
+      expect(find.textContaining('IP 113.161.42.10'), findsOneWidget);
+      expect(find.text('Davel Trace Android'), findsOneWidget);
+      expect(find.textContaining('IP 14.241.88.2'), findsOneWidget);
+      expect(
+        find.byKey(const Key('revoke-other-sessions-button')),
+        findsOneWidget,
+      );
+
+      // Revoke single device and verify immediate removal.
+      await tester.tap(find.byKey(const Key('revoke-session-s-old-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Đăng xuất thiết bị'));
+      await tester.pumpAndSettle();
+      expect(repo.revokedIds, ['s-old-1']);
+      expect(find.text('Davel Trace Android'), findsNothing);
+
+      // Revoke all remaining other devices in one tap.
+      await tester.tap(find.byKey(const Key('revoke-other-sessions-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Đăng xuất tất cả'));
+      await tester.pumpAndSettle();
+      expect(repo.revokeOthersCalls, 1);
+      expect(find.text('Trình duyệt'), findsNothing);
+      expect(
+        find.byKey(const Key('revoke-other-sessions-button')),
+        findsNothing,
+      );
+      expect(find.text('Davel Trace Web'), findsOneWidget);
     },
   );
 }

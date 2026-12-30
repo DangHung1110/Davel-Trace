@@ -190,7 +190,13 @@ class GoogleFlow:
         except IntegrityError:
             raise IdentityError("ACCOUNT_LINK_REQUIRED", "Tài khoản đã thay đổi. Hãy đăng nhập lại bằng phương thức hiện có.", 409) from None
 
-    def exchange(self, handoff: str, origin: str, correlation_id: str) -> dict:
+    def exchange(
+        self,
+        handoff: str,
+        origin: str,
+        correlation_id: str,
+        client_ip: str | None = None,
+    ) -> dict:
         with session_scope(self.settings.database_url) as session:
             attempt = session.scalar(select(GoogleLoginAttemptModel).where(
                 GoogleLoginAttemptModel.handoff_hash == secret_hash(handoff)
@@ -209,6 +215,8 @@ class GoogleFlow:
                 account,
                 "Google / Davel Mobile" if mobile else "Google / Davel Web",
                 "mobile" if mobile else "web",
+                client_ip=client_ip,
+                replace_same_device=True,
             )
             self.identity._audit(session, "google_login", "success", correlation_id,
                                  account.account_id, record.session_id)

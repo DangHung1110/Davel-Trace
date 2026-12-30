@@ -18,8 +18,12 @@ class SecurityScreen extends StatefulWidget {
 }
 
 class _SecurityScreenState extends State<SecurityScreen> {
-  late Future<List<IdentitySession>> sessions;
+  List<IdentitySession>? _sessions;
+  bool _loadingSessions = true;
+  String? _sessionsError;
   final Set<String> _revoking = {};
+  bool _revokingOthers = false;
+  bool _showAllSessions = false;
   bool _currentSessionIsGoogle = false;
 
   bool get _isGoogleManagedAccount =>
@@ -29,7 +33,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
   @override
   void initState() {
     super.initState();
-    sessions = _loadSessions();
+    _loadSessions();
   }
 
   @override
@@ -37,29 +41,79 @@ class _SecurityScreenState extends State<SecurityScreen> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
       _currentSessionIsGoogle = false;
-      sessions = _loadSessions();
+      _showAllSessions = false;
+      _loadSessions();
     }
   }
 
-  Future<List<IdentitySession>> _loadSessions() async {
-    final list = await widget.controller.repository.sessions();
-    final isGoogle = list.any(
-      (s) => s.current && s.deviceLabel.toLowerCase().startsWith('google'),
-    );
-    if (mounted && isGoogle != _currentSessionIsGoogle) {
-      setState(() => _currentSessionIsGoogle = isGoogle);
+  Future<void> _loadSessions({bool showSpinner = true}) async {
+    if (showSpinner && mounted) {
+      setState(() {
+        _loadingSessions = true;
+        _sessionsError = null;
+      });
     }
-    return list;
+    try {
+      final list = await widget.controller.repository.sessions();
+      final isGoogle = list.any(
+        (s) => s.current && s.deviceLabel.toLowerCase().startsWith('google'),
+      );
+      if (!mounted) return;
+      setState(() {
+        _sessions = list;
+        _loadingSessions = false;
+        _sessionsError = null;
+        _currentSessionIsGoogle = isGoogle;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loadingSessions = false;
+        _sessionsError = 'Không tải được thiết bị đăng nhập.';
+      });
+    }
+  }
+
+  IconData _deviceIcon(IdentitySession item) {
+    final kind = item.clientKind.toLowerCase();
+    final label = item.deviceLabel.toLowerCase();
+    if (kind == 'mobile' ||
+        label.contains('android') ||
+        label.contains('ios') ||
+        label.contains('mobile')) {
+      return Icons.phone_android_rounded;
+    }
+    if (kind == 'web' ||
+        label.contains('web') ||
+        label.contains('trình duyệt')) {
+      return Icons.language_rounded;
+    }
+    return item.current ? Icons.phone_android_rounded : Icons.devices_rounded;
+  }
+
+  String _sessionSubtitle(IdentitySession item) {
+    final ip = item.resolvedIp;
+    final lastSeen = item.formatLastSeen();
+    if (item.current) {
+      return ip != null ? 'Thiết bị này · IP $ip' : 'Thiết bị này';
+    }
+    final parts = <String>[if (ip != null) 'IP $ip', ?lastSeen];
+    return parts.isEmpty ? 'Phiên đăng nhập trước đó' : parts.join(' · ');
   }
 
   Future<void> _revokeSession(IdentitySession item) async {
+    if (_revoking.contains(item.id) || _revokingOthers) return;
+    final ip = item.resolvedIp;
+    final detail = ip != null
+        ? '${item.displayTitle} (IP $ip)'
+        : item.displayTitle;
     final confirmed = await showDialog<bool>(
       context: context,
       useRootNavigator: true,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Đăng xuất thiết bị này?'),
         content: Text(
-          'Phiên đăng nhập trên "${item.deviceLabel}" sẽ kết thúc ngay lập tức.',
+          'Phiên đăng nhập trên "$detail" sẽ kết thúc ngay lập tức.',
         ),
         actions: [
           TextButton(
@@ -81,22 +135,204 @@ class _SecurityScreenState extends State<SecurityScreen> {
     setState(() => _revoking.add(item.id));
     try {
       await widget.controller.repository.revokeSession(item.id);
-      if (mounted) {
-        setState(() {
-          _revoking.remove(item.id);
-          sessions = _loadSessions();
-        });
-        showAppSuccess(context, 'Đã đăng xuất thiết bị khỏi tài khoản.');
-      }
+      if (!mounted) return;
+      setState(() {
+        _revoking.remove(item.id);
+        _sessions = _sessions?.where((s) => s.id != item.id).toList();
+      });
+      showAppSuccess(context, 'Đã đăng xuất "$detail" khỏi tài khoản.');
+      await _loadSessions(showSpinner: false);
     } catch (_) {
-      if (mounted) {
-        setState(() => _revoking.remove(item.id));
-        showAppError(
-          context,
-          'Không thể đăng xuất thiết bị này. Hãy thử lại.',
-        );
-      }
+      if (!mounted) return;
+      setState(() => _revoking.remove(item.id));
+      showAppError(context, 'Không thể đăng xuất thiết bị này. Hãy thử lại.');
     }
+  }
+
+  Future<void> _revokeAllOtherSessions(int otherCount) async {
+    if (_revokingOthers || otherCount <= 0) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      useRootNavigator: true,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Đăng xuất tất cả thiết bị khác?'),
+        content: Text(
+          'Toàn bộ $otherCount phiên đăng nhập khác sẽ bị kết thúc ngay. Thiết bị hiện tại vẫn giữ nguyên trạng thái đăng nhập.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: context.mvp3.error,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Đăng xuất tất cả'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _revokingOthers = true);
+    try {
+      await widget.controller.repository.revokeOtherSessions();
+      if (!mounted) return;
+      setState(() {
+        _revokingOthers = false;
+        _sessions = _sessions?.where((s) => s.current).toList();
+        _showAllSessions = false;
+      });
+      showAppSuccess(context, 'Đã đăng xuất tất cả thiết bị khác.');
+      await _loadSessions(showSpinner: false);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _revokingOthers = false);
+      showAppError(
+        context,
+        'Không thể đăng xuất các thiết bị khác. Hãy thử lại.',
+      );
+    }
+  }
+
+  Widget _buildSessionsSection(Mvp3Tokens t) {
+    if (_loadingSessions && _sessions == null) {
+      return const SurfaceCard(
+        padding: EdgeInsets.all(24),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (_sessionsError != null && _sessions == null) {
+      return SurfaceCard(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(_sessionsError!),
+            const SizedBox(height: 6),
+            TextButton(
+              onPressed: () => _loadSessions(),
+              child: const Text('Thử lại'),
+            ),
+          ],
+        ),
+      );
+    }
+    final list = _sessions ?? const <IdentitySession>[];
+    if (list.isEmpty) {
+      return const SurfaceCard(
+        padding: EdgeInsets.all(16),
+        child: Text('Chưa thấy thiết bị đăng nhập.'),
+      );
+    }
+    final sorted = [
+      ...list.where((s) => s.current),
+      ...list.where((s) => !s.current),
+    ];
+    final otherCount = sorted.where((s) => !s.current).length;
+    const collapsedLimit = 4;
+    final visible = _showAllSessions || sorted.length <= collapsedLimit
+        ? sorted
+        : sorted.take(collapsedLimit).toList();
+    final hiddenCount = sorted.length - visible.length;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GroupedSettingsCard(
+          children: [
+            for (final item in visible)
+              GroupedActionRow(
+                icon: _deviceIcon(item),
+                iconBackground: item.current ? t.soft : t.ground,
+                iconColor: item.current ? t.accent : t.muted,
+                title: item.displayTitle,
+                subtitle: _sessionSubtitle(item),
+                showChevron: false,
+                onTap:
+                    item.current ||
+                        _revoking.contains(item.id) ||
+                        _revokingOthers
+                    ? null
+                    : () => _revokeSession(item),
+                trailing: item.current
+                    ? StatusPill(
+                        label: 'Hiện tại',
+                        background: t.soft,
+                        foreground: t.accent,
+                      )
+                    : _revoking.contains(item.id)
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : IconButton(
+                        key: Key('revoke-session-${item.id}'),
+                        icon: Icon(Icons.logout_rounded, color: t.error),
+                        tooltip: 'Đăng xuất thiết bị này',
+                        onPressed: _revokingOthers
+                            ? null
+                            : () => _revokeSession(item),
+                      ),
+              ),
+          ],
+        ),
+        if (hiddenCount > 0 ||
+            (_showAllSessions && sorted.length > collapsedLimit))
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                key: const Key('toggle-all-sessions-button'),
+                onPressed: () =>
+                    setState(() => _showAllSessions = !_showAllSessions),
+                icon: Icon(
+                  _showAllSessions
+                      ? Icons.expand_less_rounded
+                      : Icons.expand_more_rounded,
+                  size: 18,
+                ),
+                label: Text(
+                  _showAllSessions
+                      ? 'Thu gọn danh sách'
+                      : 'Xem thêm $hiddenCount thiết bị khác',
+                ),
+              ),
+            ),
+          ),
+        if (otherCount > 0)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: OutlinedButton.icon(
+              key: const Key('revoke-other-sessions-button'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: t.error,
+                side: BorderSide(color: t.error.withValues(alpha: 0.35)),
+                backgroundColor: t.paper,
+                minimumSize: const Size(0, 44),
+              ),
+              onPressed: _revokingOthers
+                  ? null
+                  : () => _revokeAllOtherSessions(otherCount),
+              icon: _revokingOthers
+                  ? SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: t.error,
+                      ),
+                    )
+                  : const Icon(Icons.devices_other_rounded, size: 18),
+              label: Text('Đăng xuất tất cả thiết bị khác ($otherCount)'),
+            ),
+          ),
+      ],
+    );
   }
 
   @override
@@ -104,6 +340,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
     animation: widget.controller,
     builder: (context, _) {
       final t = context.mvp3;
+      final sessionCount = _sessions?.length;
       return Scaffold(
         backgroundColor: t.ground,
         appBar: AppBar(title: const Text('Bảo mật và dữ liệu')),
@@ -121,73 +358,14 @@ class _SecurityScreenState extends State<SecurityScreen> {
                   ),
                 ),
               ),
-            const SectionHeader(title: 'Thiết bị đang đăng nhập'),
-            const SizedBox(height: 10),
-            FutureBuilder<List<IdentitySession>>(
-              future: sessions,
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return SurfaceCard(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('Không tải được thiết bị đăng nhập.'),
-                        const SizedBox(height: 6),
-                        TextButton(
-                          onPressed: () =>
-                              setState(() => sessions = _loadSessions()),
-                          child: const Text('Thử lại'),
-                        ),
-                      ],
-                    ),
-                  );
-                }
-                if (!snapshot.hasData) {
-                  return const SurfaceCard(
-                    padding: EdgeInsets.all(24),
-                    child: Center(child: CircularProgressIndicator()),
-                  );
-                }
-                if (snapshot.data!.isEmpty) {
-                  return const SurfaceCard(
-                    padding: EdgeInsets.all(16),
-                    child: Text('Chưa thấy thiết bị đăng nhập.'),
-                  );
-                }
-                return GroupedSettingsCard(
-                  children: [
-                    for (final item in snapshot.data!)
-                      GroupedActionRow(
-                        icon: item.current
-                            ? Icons.phone_android_rounded
-                            : Icons.devices_rounded,
-                        iconBackground: item.current ? t.soft : t.ground,
-                        iconColor: item.current ? t.accent : t.muted,
-                        title: item.deviceLabel,
-                        subtitle: item.current ? 'Thiết bị này' : null,
-                        showChevron: false,
-                        trailing: item.current
-                            ? StatusPill(
-                                label: 'Hiện tại',
-                                background: t.soft,
-                                foreground: t.accent,
-                              )
-                            : IconButton(
-                                icon: Icon(
-                                  Icons.logout_rounded,
-                                  color: t.error,
-                                ),
-                                tooltip: 'Đăng xuất thiết bị này',
-                                onPressed: _revoking.contains(item.id)
-                                    ? null
-                                    : () => _revokeSession(item),
-                              ),
-                      ),
-                  ],
-                );
-              },
+            SectionHeader(
+              title: 'Thiết bị đang đăng nhập',
+              subtitle: sessionCount != null
+                  ? 'Tự động gộp theo thiết bị & địa chỉ IP · $sessionCount phiên hoạt động'
+                  : 'Tự động gộp phiên trùng thiết bị & địa chỉ IP',
             ),
+            const SizedBox(height: 10),
+            _buildSessionsSection(t),
             const SizedBox(height: 22),
             const SectionHeader(title: 'Đăng nhập và mật khẩu'),
             const SizedBox(height: 10),
@@ -200,8 +378,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
                     iconBackground: t.soft,
                     iconColor: t.accent,
                     title: 'Đăng nhập bằng Google',
-                    subtitle:
-                        'Mật khẩu được quản lý trực tiếp bởi tài khoản Google của bạn. Không cần mật khẩu riêng cho Davel Trace.',
+                    subtitle: 'Mật khẩu được quản lý trực tiếp bởi tài khoản Google của bạn. Không cần mật khẩu riêng cho Davel Trace.',
                     showChevron: false,
                   )
                 else
@@ -488,8 +665,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
                     errorText: validationError,
                     suffixIcon: IconButton(
                       tooltip: obscure ? 'Hiện mật khẩu' : 'Ẩn mật khẩu',
-                      onPressed: () =>
-                          setDialogState(() => obscure = !obscure),
+                      onPressed: () => setDialogState(() => obscure = !obscure),
                       icon: Icon(
                         obscure
                             ? Icons.visibility_outlined
@@ -537,9 +713,8 @@ class _SecurityScreenState extends State<SecurityScreen> {
     if (password == null || !context.mounted) return;
     final result = await widget.controller.createExport(password);
     if (!context.mounted || result == null) return;
-    final portableJson = const JsonEncoder.withIndent(
-      '  ',
-    ).convert(result['payload']);
+    final portableJson = const JsonEncoder.withIndent('  ')
+        .convert(result['payload']);
     final copied = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -561,7 +736,10 @@ class _SecurityScreenState extends State<SecurityScreen> {
       ),
     );
     if (copied == true && context.mounted) {
-      showAppSuccess(context, 'Đã sao chép bản dữ liệu cá nhân vào bộ nhớ tạm.');
+      showAppSuccess(
+        context,
+        'Đã sao chép bản dữ liệu cá nhân vào bộ nhớ tạm.',
+      );
     }
   }
 }

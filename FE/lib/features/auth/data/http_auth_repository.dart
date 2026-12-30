@@ -94,10 +94,7 @@ class HttpAuthRepository implements AuthRepository {
     String newPassword,
   ) async => _client.post(
     '/v1/account/password',
-    body: {
-      'current_password': currentPassword,
-      'new_password': newPassword,
-    },
+    body: {'current_password': currentPassword, 'new_password': newPassword},
   );
 
   @override
@@ -129,6 +126,10 @@ class HttpAuthRepository implements AuthRepository {
   @override
   Future<void> revokeSession(String id) async =>
       _client.delete('/v1/account/sessions/$id');
+
+  @override
+  Future<void> revokeOtherSessions() async =>
+      _client.post('/v1/account/sessions/revoke-others');
 
   @override
   Future<Map<String, dynamic>> createExport(String password) async =>

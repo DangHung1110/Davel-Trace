@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from BE.app.core.config import get_settings
 from BE.app.core.request_context import get_correlation_id
+from BE.app.modules.identity.api import extract_client_ip
 from BE.app.modules.identity.google_oauth import (
     GoogleFlow,
     cookie_name,
@@ -102,7 +103,12 @@ def callback(request: Request, state: str = "", code: str = "", error: str = "")
 
 
 @router.post("/v1/auth/google/exchange")
-def exchange(body: GoogleExchangeBody, origin: str = Header(default="")):
-    payload = GoogleFlow(get_settings()).exchange(body.handoff, origin, get_correlation_id())
+def exchange(request: Request, body: GoogleExchangeBody, origin: str = Header(default="")):
+    payload = GoogleFlow(get_settings()).exchange(
+        body.handoff,
+        origin,
+        get_correlation_id(),
+        client_ip=extract_client_ip(request),
+    )
     from fastapi.responses import JSONResponse
     return JSONResponse(payload, headers={"Cache-Control": "no-store", "Pragma": "no-cache"})

@@ -32,7 +32,12 @@ from BE.app.db.models import (
 )
 from BE.app.db.session import session_scope
 from BE.app.modules.identity.delivery import send_identity_email
-from BE.app.modules.identity.domain import Principal, account_public, session_public
+from BE.app.modules.identity.domain import (
+    Principal,
+    account_public,
+    format_device_label,
+    session_public,
+)
 from BE.app.modules.identity.infrastructure import IdentityRepository
 from BE.app.modules.identity.provider_models import GoogleIdentityModel
 from BE.app.modules.identity.security import (
@@ -325,17 +330,28 @@ class IdentityService:
             return account_public(account, repo.roles(account.account_id))
 
     def _new_session(self, session, account: AccountModel, device_label: str,
-                     client_kind: str, family_id=None) -> tuple[IdentitySessionModel, str, str]:
+                     client_kind: str, family_id=None, *,
+                     client_ip: str | None = None,
+                     replace_same_device: bool = False) -> tuple[IdentitySessionModel, str, str]:
         access, refresh = new_secret(), new_secret()
         now = now_utc()
+        normalized_label = format_device_label(device_label, client_ip)
+        normalized_kind = (client_kind.strip() or "unknown")[:32]
+        if replace_same_device:
+            session.execute(update(IdentitySessionModel).where(
+                IdentitySessionModel.account_id == account.account_id,
+                IdentitySessionModel.revoked_at.is_(None),
+                IdentitySessionModel.client_kind == normalized_kind,
+                IdentitySessionModel.device_label == normalized_label,
+            ).values(revoked_at=now, revoke_reason="replaced_same_device"))
         record = IdentitySessionModel(
             account_id=account.account_id,
             family_id=family_id or uuid4(),
             access_hash=secret_hash(access), refresh_hash=secret_hash(refresh),
             access_expires_at=now + timedelta(minutes=self.settings.identity_access_ttl_minutes),
             refresh_expires_at=now + timedelta(days=self.settings.identity_refresh_ttl_days),
-            device_label=(device_label.strip() or "Thiết bị không tên")[:120],
-            client_kind=client_kind[:32], last_seen_at=now,
+            device_label=normalized_label,
+            client_kind=normalized_kind, last_seen_at=now,
         )
         session.add(record)
         session.flush()
@@ -359,7 +375,8 @@ class IdentityService:
 
     def login(self, email: str, password: str, device_label: str,
               client_kind: str, correlation_id: str,
-              idempotency_key: str | None = None) -> dict:
+              idempotency_key: str | None = None,
+              client_ip: str | None = None) -> dict:
         try:
             normalized = normalize_email(email)
         except ValueError:
@@ -388,7 +405,8 @@ class IdentityService:
                     if live and live.revoked_at is None and live.access_expires_at > now:
                         return cached[2]
             record, access, refresh = self._new_session(
-                session, account, device_label, client_kind
+                session, account, device_label, client_kind,
+                client_ip=client_ip, replace_same_device=True,
             )
             roles = repo.roles(account.account_id)
             self._audit(session, "login", "success", correlation_id,
