@@ -108,6 +108,12 @@ def group(trip_id: UUID, current: Actor):
     return TripGroupService().detail(current.account_id, trip_id)
 
 
+@router.delete("/{trip_id}", status_code=204)
+def delete_group(trip_id: UUID, current: Actor):
+    TripGroupService().delete_group(current.account_id, trip_id)
+    return Response(status_code=204)
+
+
 @router.get("/{trip_id}/cover")
 def cover(trip_id: UUID, current: Actor, response: Response):
     response.headers["Cache-Control"] = "private, no-store"

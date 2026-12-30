@@ -190,11 +190,11 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
     final leaving = id == group.memberId;
     final agreed = await confirmGroupAction(
       context,
-      title: leaving ? 'Rời chuyến đi?' : 'Ngừng quyền tham gia?',
+      title: leaving ? 'Rời khỏi nhóm?' : 'Ngừng quyền tham gia?',
       description: leaving
-          ? 'Bạn sẽ mất quyền xem lịch và trò chuyện. Các khoản chia đã ghi vẫn được giữ.'
+          ? 'Bạn sẽ không còn xem được lịch trình, trò chuyện và không gian của nhóm này. Các khoản chia chi phí đã ghi vẫn được giữ nguyên.'
           : '${textField(member, 'display_name')} sẽ mất quyền tham gia. Các khoản chia đã ghi vẫn được giữ.',
-      action: leaving ? 'Rời chuyến' : 'Ngừng quyền',
+      action: leaving ? 'Rời nhóm' : 'Ngừng quyền',
       destructive: true,
     );
     if (!agreed || !mounted) return;
@@ -202,6 +202,7 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
       await group.repository.delete(group.tripId, '/members/$id');
       if (!mounted) return;
       if (leaving) {
+        showAppSuccess(context, 'Bạn đã rời khỏi chuyến nhóm.');
         Navigator.pop(context, true);
       } else {
         await _refresh();
@@ -387,6 +388,7 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
                       SizedBox(
                         width: double.infinity,
                         child: OutlinedButton.icon(
+                          key: const Key('leave-group-people'),
                           style: OutlinedButton.styleFrom(
                             foregroundColor: context.mvp3.error,
                             side: BorderSide(
@@ -396,7 +398,7 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
                           ),
                           onPressed: _busy ? null : () => _remove(me),
                           icon: const Icon(Icons.exit_to_app_rounded, size: 19),
-                          label: const Text('Rời chuyến'),
+                          label: const Text('Rời nhóm'),
                         ),
                       ),
                     ],

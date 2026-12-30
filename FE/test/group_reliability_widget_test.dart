@@ -8,6 +8,7 @@ import 'package:davel_trace/features/groups/presentation/group_expenses_screen.d
 import 'package:davel_trace/features/groups/presentation/group_people_screen.dart';
 import 'package:davel_trace/features/groups/presentation/group_shared.dart';
 import 'package:davel_trace/features/groups/presentation/group_suggestions_screen.dart';
+import 'package:davel_trace/features/groups/presentation/group_trips_screen.dart';
 import 'package:davel_trace/features/management/domain/models.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -515,6 +516,164 @@ void main() {
       expect(draftBar, findsOneWidget);
       await _tap(tester, draftBar);
       expect(find.textContaining('Điểm hẹn · Cầu Rồng'), findsWidgets);
+    },
+  );
+
+  testWidgets(
+    'GroupTripScreen lets leader delete the group trip and notifies callback',
+    (tester) async {
+      _viewport(tester);
+      var deletedOnServer = false;
+      String? deletedCallbackId;
+      final api = ApiClient(
+        baseUrl: 'https://test.invalid',
+        client: MockClient((request) async {
+          if (request.method == 'DELETE' && request.url.path == _trip) {
+            deletedOnServer = true;
+            return http.Response('', 204);
+          }
+          if (request.url.path == '/v1/trip-groups') {
+            return _response({
+              'items': deletedOnServer
+                  ? const []
+                  : [
+                      {
+                        'trip_id': 'trip',
+                        'title': 'Cuối tuần ở Đà Nẵng',
+                        'start_date': '2026-12-31',
+                        'end_date': '2027-01-01',
+                        'traveler_count': 2,
+                        'attendee_count': 2,
+                        'role': 'leader',
+                        'read_only': false,
+                      },
+                    ],
+            });
+          }
+          if (request.url.path == '$_trip/plans') {
+            return _response({'round': {}, 'active': {}});
+          }
+          return _response(
+            _detail({
+              'title': 'Cuối tuần ở Đà Nẵng',
+              'start_date': '2026-12-31',
+              'end_date': '2027-01-01',
+              'traveler_count': 2,
+              'attendee_count': 2,
+            }),
+          );
+        }),
+      );
+      await _open(
+        tester,
+        GroupTripsScreen(
+          api: api,
+          ownedTrips: const [],
+          openPlanning: (_) async {},
+          onTripDeleted: (id) async => deletedCallbackId = id,
+        ),
+      );
+      await _tap(tester, find.byKey(const ValueKey('open-group-trip')));
+      expect(find.byKey(const Key('group-trip-menu')), findsOneWidget);
+      expect(find.byKey(const ValueKey('leave-group-trip')), findsNothing);
+      final deleteButton = find.byKey(const ValueKey('delete-group-trip'));
+      await tester.scrollUntilVisible(
+        deleteButton,
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await _tap(tester, deleteButton);
+      expect(find.text('Xóa chuyến nhóm?'), findsOneWidget);
+      await _tap(
+        tester,
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Xóa chuyến nhóm'),
+        ),
+      );
+      expect(deletedOnServer, isTrue);
+      expect(deletedCallbackId, 'trip');
+      expect(find.byKey(const ValueKey('open-group-trip')), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'GroupTripScreen lets non-leader member leave the group directly',
+    (tester) async {
+      _viewport(tester);
+      var leftOnServer = false;
+      final api = ApiClient(
+        baseUrl: 'https://test.invalid',
+        client: MockClient((request) async {
+          if (request.method == 'DELETE' &&
+              request.url.path == '$_trip/members/debtor') {
+            leftOnServer = true;
+            return http.Response('', 204);
+          }
+          if (request.url.path == '/v1/trip-groups') {
+            return _response({
+              'items': leftOnServer
+                  ? const []
+                  : [
+                      {
+                        'trip_id': 'trip',
+                        'title': 'Cuối tuần ở Đà Nẵng',
+                        'start_date': '2026-12-31',
+                        'end_date': '2027-01-01',
+                        'traveler_count': 2,
+                        'attendee_count': 2,
+                        'role': 'member',
+                        'read_only': false,
+                      },
+                    ],
+            });
+          }
+          if (request.url.path == '$_trip/plans') {
+            return _response({'round': {}, 'active': {}});
+          }
+          return _response(
+            _detail({
+              'title': 'Cuối tuần ở Đà Nẵng',
+              'start_date': '2026-12-31',
+              'end_date': '2027-01-01',
+              'traveler_count': 2,
+              'attendee_count': 2,
+              'role': 'member',
+              'member_id': 'debtor',
+            }),
+          );
+        }),
+      );
+      await _open(
+        tester,
+        GroupTripsScreen(
+          api: api,
+          ownedTrips: const [],
+          openPlanning: (_) async {},
+        ),
+      );
+      await _tap(tester, find.byKey(const ValueKey('open-group-trip')));
+      expect(find.byKey(const Key('group-trip-menu')), findsOneWidget);
+      expect(find.byKey(const ValueKey('delete-group-trip')), findsNothing);
+      final leaveButton = find.byKey(const ValueKey('leave-group-trip'));
+      await tester.scrollUntilVisible(
+        leaveButton,
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await _tap(tester, leaveButton);
+      expect(find.text('Rời khỏi nhóm?'), findsOneWidget);
+      await _tap(
+        tester,
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Rời nhóm'),
+        ),
+      );
+      expect(leftOnServer, isTrue);
+      expect(find.byKey(const ValueKey('open-group-trip')), findsNothing);
+      expect(tester.takeException(), isNull);
     },
   );
 }

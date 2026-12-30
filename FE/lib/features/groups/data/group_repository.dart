@@ -150,6 +150,10 @@ class GroupRepository {
   Future<Json> delete(String trip, String path) async =>
       jsonObject(await api.delete('$_base/$trip$path'));
 
+  Future<void> deleteGroup(String trip) async {
+    await api.delete('$_base/$trip');
+  }
+
   Future<Json> chat(String trip, {String? before}) async => jsonObject(
     await api.get(
       '$_base/$trip/chat',

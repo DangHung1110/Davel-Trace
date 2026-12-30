@@ -296,6 +296,18 @@ class _MainShellState extends State<MainShell> {
             openExpensesOnSelection: expenses,
             createTrip: () =>
                 TripsScreen.createTrip(context, state, isGroup: true),
+            onTripDeleted: (id) async {
+              if (mounted) {
+                setState(() {
+                  _groupTripIds = {..._groupTripIds}..remove(id);
+                });
+              }
+              if (mounted &&
+                  identical(state, widget.state) &&
+                  widget.auth?.status == AuthStatus.authenticated) {
+                await state.refresh();
+              }
+            },
             editTrip: (id) async {
               try {
                 final (trip, _, _) = await state.repository.getTrip(id);
