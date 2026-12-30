@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from concurrent.futures.process import BrokenProcessPool
+import os
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
@@ -17,6 +19,7 @@ from BE.app.modules.identity import google_api
 from BE.app.modules.identity.domain import Principal
 from BE.app.modules.identity.google_oauth import is_mobile_callback
 from BE.app.modules.identity.service import IdentityError
+from BE.app.modules.planning_lifecycle import worker
 from BE.app.modules.routing import api as routing_api
 from BE.app.modules.trip_groups import api as trip_groups_api
 from BE.app.modules.trip_groups.chat_hub import chat_hub
@@ -105,8 +108,10 @@ def test_group_chat_websocket_auth_isolation_and_live_broadcast(monkeypatch) -> 
             )
         raise IdentityError("AUTHENTICATION_REQUIRED", "Bạn cần đăng nhập.", 401)
 
+    active = {"member": True}
+
     def fake_authorize(self, account_id: UUID, requested_trip_id: UUID) -> None:
-        if account_id != member_id or requested_trip_id != trip_id:
+        if not active["member"] or account_id != member_id or requested_trip_id != trip_id:
             raise IdentityError("NOT_FOUND", "Không tìm thấy.", 404)
 
     monkeypatch.setattr(trip_groups_api, "principal_from_token", fake_principal)
@@ -143,6 +148,37 @@ def test_group_chat_websocket_auth_isolation_and_live_broadcast(monkeypatch) -> 
             pushed = ws.receive_json()
             assert pushed["type"] == "message"
             assert pushed["item"]["text"] == "Hẹn ở Cầu Rồng"
+
+            # 4. Events keep their order while each one is checked.
+            for index in range(20):
+                chat_hub.publish(trip_id, {"type": "message", "item": {"id": index}})
+            assert [ws.receive_json()["item"]["id"] for _ in range(20)] == list(range(20))
+
+            # 5. A member who left gets no later message on the open socket.
+            active["member"] = False
+            chat_hub.publish(trip_id, {"type": "message", "item": {"text": "Bí mật"}})
+            with pytest.raises(WebSocketDisconnect) as exc:
+                ws.receive_json()
+            assert exc.value.code == 4403
+
+
+def _exit_worker() -> None:
+    os._exit(9)
+
+
+def test_planner_pool_recovers_after_a_worker_dies() -> None:
+    try:
+        with pytest.raises(BrokenProcessPool):
+            worker.run_in_planner_pool(1, 60, _exit_worker)
+        assert worker.run_in_planner_pool(1, 60, abs, -3) == 3
+    finally:
+        worker.shutdown_planner_pool()
+
+
+def test_render_blueprint_never_exposes_the_dev_outbox() -> None:
+    render_yaml = (REPO_ROOT / "render.yaml").read_text(encoding="utf-8")
+    assert 'IDENTITY_DEV_OUTBOX_ENABLED\n        value: "false"' in render_yaml
+    assert "branch: main" in render_yaml
 
 
 def test_production_dockerfile_and_entrypoint_include_runtime_artifacts() -> None:
