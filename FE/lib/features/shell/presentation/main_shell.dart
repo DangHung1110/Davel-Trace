@@ -294,7 +294,8 @@ class _MainShellState extends State<MainShell> {
             api: api,
             ownedTrips: state.trips,
             openExpensesOnSelection: expenses,
-            createTrip: () => TripsScreen.createTrip(context, state),
+            createTrip: () =>
+                TripsScreen.createTrip(context, state, isGroup: true),
             editTrip: (id) async {
               try {
                 final (trip, _, _) = await state.repository.getTrip(id);

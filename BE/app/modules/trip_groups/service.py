@@ -518,6 +518,10 @@ class TripGroupService:
             trip = owned_trip(session, account_id, trip_id, lock=True)
             _require_writable(trip)
             if not group_exists(session, trip_id):
+                if trip.travelers < 2:
+                    trip.travelers = 2
+                    trip.updated_at = utc_now()
+                    trip.version += 1
                 session.add(TripGroupModel(trip_id=trip_id))
                 session.flush()
                 session.add(

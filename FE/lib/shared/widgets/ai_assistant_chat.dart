@@ -247,7 +247,9 @@ class _AiAssistantFloatingBubbleState extends State<AiAssistantFloatingBubble> {
                           ),
                           const SizedBox(width: 6),
                           Text(
-                            hoveringDismiss ? 'Thả để ẩn trợ lý' : 'Kéo vào đây để ẩn',
+                            hoveringDismiss
+                                ? 'Thả để ẩn trợ lý'
+                                : 'Kéo vào đây để ẩn',
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 12.5,
@@ -328,6 +330,9 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
         ),
       );
     }
+    if (_entries.isNotEmpty) {
+      _scrollToBottom();
+    }
   }
 
   void _onDraftChanged() {
@@ -371,8 +376,7 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
         _entries.add(
           const AiChatEntry(
             kind: AiBubbleKind.assistant,
-            text:
-                'Bạn chưa chọn chuyến đi nào. Hãy tạo hoặc chọn một chuyến đi trước rồi nhắn lại cho mình nhé!',
+            text: 'Bạn chưa chọn chuyến đi nào. Hãy tạo hoặc chọn một chuyến đi trước rồi nhắn lại cho mình nhé!',
           ),
         );
       });
@@ -412,7 +416,8 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
         _entries.add(
           AiChatEntry(kind: AiBubbleKind.assistant, text: msg, tripId: tripId),
         );
-      } else if (state.errorMessage case final err? when err.trim().isNotEmpty) {
+      } else if (state.errorMessage case final err?
+          when err.trim().isNotEmpty) {
         _entries.add(
           AiChatEntry(kind: AiBubbleKind.error, text: err, tripId: tripId),
         );
@@ -432,8 +437,7 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
   Future<void> _explainCurrentPlan() async {
     final state = widget.state;
     final tripId = state.activeTrip?.id;
-    final plan =
-        state.activeAlternative ?? state.savedPlanForSelectedDay?.plan;
+    final plan = state.activeAlternative ?? state.savedPlanForSelectedDay?.plan;
     if (plan == null || _submitting) return;
     setState(() {
       _submitting = true;
@@ -475,7 +479,9 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
     _scrollToBottom();
   }
 
-  Future<void> _confirmProposalDirectly(AiInterpretationProposal proposal) async {
+  Future<void> _confirmProposalDirectly(
+    AiInterpretationProposal proposal,
+  ) async {
     final state = widget.state;
     final tripId = state.activeTrip?.id;
     if (_submitting || state.isPlanning || tripId == null) return;
@@ -533,23 +539,22 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
     final state = widget.state;
     final tripId = state.activeTrip?.id;
     if (tripId == null) return;
-    final corrections = await Navigator.of(
-      context,
-      rootNavigator: true,
-    ).push<Map<String, dynamic>>(
-      MaterialPageRoute(
-        builder: (_) => PlanningRequestReview(
-          values: proposal.confirmedOverrides,
-          repository: state.repository,
-          placeResolutions: proposal.placeResolutions,
-          unresolved: proposal.unresolved,
-          assumptions: proposal.assumptions,
-          trip: state.activeTrip,
-          useGroupDetails: widget.isGroup,
-        ),
-      ),
-    );
-    if (corrections == null || !mounted || state.activeTrip?.id != tripId) return;
+    final corrections = await Navigator.of(context, rootNavigator: true)
+        .push<Map<String, dynamic>>(
+          MaterialPageRoute(
+            builder: (_) => PlanningRequestReview(
+              values: proposal.confirmedOverrides,
+              repository: state.repository,
+              placeResolutions: proposal.placeResolutions,
+              unresolved: proposal.unresolved,
+              assumptions: proposal.assumptions,
+              trip: state.activeTrip,
+              useGroupDetails: widget.isGroup,
+            ),
+          ),
+        );
+    if (corrections == null || !mounted || state.activeTrip?.id != tripId)
+      return;
     setState(() => _submitting = true);
     _scrollToBottom();
     await state.confirmAiProposalAndPlan(
@@ -601,7 +606,8 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
     }
     final start = values['day_start']?.toString();
     final end = values['day_end']?.toString();
-    if ((start != null && start.isNotEmpty) || (end != null && end.isNotEmpty)) {
+    if ((start != null && start.isNotEmpty) ||
+        (end != null && end.isNotEmpty)) {
       lines.add('Khung giờ: ${start ?? '--:--'} – ${end ?? '--:--'}');
     }
     if (values['areas'] is List && (values['areas'] as List).isNotEmpty) {
@@ -629,6 +635,78 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
     }
     return lines;
   }
+
+  Widget _buildQuickSuggestionsWrap(
+    Mvp3Tokens t, {
+    required bool hasExplainablePlan,
+    String? caption,
+  }) => Padding(
+    padding: const EdgeInsets.only(left: 36),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (caption != null) ...[
+          Text(
+            caption,
+            style: TextStyle(
+              color: t.muted,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 6),
+        ],
+        Wrap(
+          key: caption == null
+              ? const Key('ai-initial-suggestions')
+              : const Key('ai-followup-suggestions'),
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final s in _quickSuggestions)
+              ActionChip(
+                backgroundColor: t.paper,
+                side: BorderSide(color: t.line),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                label: Text(
+                  s,
+                  style: TextStyle(
+                    color: t.ink,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                onPressed: _submitting ? null : () => _sendPrompt(s),
+              ),
+            if (hasExplainablePlan)
+              ActionChip(
+                backgroundColor: t.soft,
+                side: BorderSide(color: t.accent.withValues(alpha: 0.35)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                avatar: Icon(
+                  Icons.lightbulb_outline_rounded,
+                  size: 15,
+                  color: t.accent,
+                ),
+                label: Text(
+                  'Giải thích lịch hiện tại',
+                  style: TextStyle(
+                    color: t.accent,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                onPressed: _submitting ? null : _explainCurrentPlan,
+              ),
+          ],
+        ),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
@@ -807,64 +885,27 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
                       ),
                       if (_entries.isEmpty) ...[
                         const SizedBox(height: 10),
-                        Padding(
-                          padding: const EdgeInsets.only(left: 36),
-                          child: Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: [
-                              for (final s in _quickSuggestions)
-                                ActionChip(
-                                  backgroundColor: t.paper,
-                                  side: BorderSide(color: t.line),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(18),
-                                  ),
-                                  label: Text(
-                                    s,
-                                    style: TextStyle(
-                                      color: t.ink,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                  onPressed: _submitting
-                                      ? null
-                                      : () => _sendPrompt(s),
-                                ),
-                              if (hasExplainablePlan)
-                                ActionChip(
-                                  backgroundColor: t.soft,
-                                  side: BorderSide(
-                                    color: t.accent.withValues(alpha: 0.35),
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(18),
-                                  ),
-                                  avatar: Icon(
-                                    Icons.lightbulb_outline_rounded,
-                                    size: 15,
-                                    color: t.accent,
-                                  ),
-                                  label: Text(
-                                    'Giải thích lịch hiện tại',
-                                    style: TextStyle(
-                                      color: t.accent,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  onPressed: _submitting
-                                      ? null
-                                      : _explainCurrentPlan,
-                                ),
-                            ],
-                          ),
+                        _buildQuickSuggestionsWrap(
+                          t,
+                          hasExplainablePlan: hasExplainablePlan,
                         ),
                       ],
                       for (final entry in _entries) ...[
                         const SizedBox(height: 10),
                         _buildEntry(t, entry),
+                      ],
+                      if (_entries.isNotEmpty &&
+                          !_submitting &&
+                          !state.isInterpreting &&
+                          !state.isPlanning &&
+                          (_entries.last.kind == AiBubbleKind.assistant ||
+                              _entries.last.kind == AiBubbleKind.error)) ...[
+                        const SizedBox(height: 10),
+                        _buildQuickSuggestionsWrap(
+                          t,
+                          hasExplainablePlan: hasExplainablePlan,
+                          caption: 'Gợi ý mẫu — bấm để thử ngay:',
+                        ),
                       ],
                       if (_submitting ||
                           state.isInterpreting ||
@@ -949,7 +990,10 @@ class _AiAssistantChatSheetState extends State<AiAssistantChatSheet> {
                             style: TextStyle(color: t.ink, fontSize: 14),
                             decoration: InputDecoration(
                               hintText: 'Nhắn yêu cầu chuyến đi của bạn…',
-                              hintStyle: TextStyle(color: t.muted, fontSize: 14),
+                              hintStyle: TextStyle(
+                                color: t.muted,
+                                fontSize: 14,
+                              ),
                               counterText: '',
                               filled: true,
                               fillColor: t.ground,

@@ -41,7 +41,12 @@ class ItineraryScreen extends StatefulWidget {
   final void Function(int stopIndex, {bool manualRoute})? onFocusStopOnMap;
 
   Future<void> openTripEditor(BuildContext context, {Trip? trip}) =>
-      _openTripEditorForState(context, state, trip: trip);
+      _openTripEditorForState(
+        context,
+        state,
+        trip: trip,
+        isGroupTrip: groupApi != null,
+      );
 
   static Future<void> _reviewProposal(
     BuildContext context,
@@ -90,9 +95,12 @@ Future<void> _openTripEditorForState(
   BuildContext context,
   AppState state, {
   Trip? trip,
+  bool? isGroupTrip,
 }) async {
   final data = await Navigator.of(context).push<Map<String, dynamic>>(
-    MaterialPageRoute(builder: (_) => TripEditor(trip: trip)),
+    MaterialPageRoute(
+      builder: (_) => TripEditor(trip: trip, isGroupTrip: isGroupTrip),
+    ),
   );
   if (data == null || !context.mounted) return;
   try {
@@ -157,7 +165,12 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
   }
 
   Future<void> _tripEditor(BuildContext context, {Trip? trip}) =>
-      _openTripEditorForState(context, state, trip: trip);
+      _openTripEditorForState(
+        context,
+        state,
+        trip: trip,
+        isGroupTrip: widget.groupApi != null,
+      );
 
   Future<void> _activityEditor(
     BuildContext context, {
@@ -674,7 +687,9 @@ class PlanningScreen extends StatelessWidget {
 
   Future<void> _editTripDetails(BuildContext context, Trip trip) async {
     final data = await Navigator.of(context).push<Map<String, dynamic>>(
-      MaterialPageRoute(builder: (_) => TripEditor(trip: trip)),
+      MaterialPageRoute(
+        builder: (_) => TripEditor(trip: trip, isGroupTrip: groupApi != null),
+      ),
     );
     if (data == null || !context.mounted) return;
     try {
@@ -2094,6 +2109,7 @@ class TripArchiveButton extends StatelessWidget {
         MaterialPageRoute(
           builder: (_) => TripEditor(
             trip: restored,
+            isGroupTrip: false,
             initialStartOverride: suggestedStart,
             bannerMessage: wasGroup
                 ? 'Đã tách thành lịch cá nhân riêng. Hãy cập nhật lại ngày và khung giờ phù hợp.'
@@ -3232,10 +3248,12 @@ class TripEditor extends StatefulWidget {
     this.trip,
     this.initialStartOverride,
     this.bannerMessage,
+    this.isGroupTrip,
   });
   final Trip? trip;
   final DateTime? initialStartOverride;
   final String? bannerMessage;
+  final bool? isGroupTrip;
 
   @override
   State<TripEditor> createState() => _TripEditorState();
@@ -3253,13 +3271,25 @@ class _TripEditorState extends State<TripEditor> {
   late String _transport;
   double? _outdoorBias;
 
+  bool get _isPersonalFixed => widget.isGroupTrip == false;
+  bool get _isGroupMode => widget.isGroupTrip == true;
+
   @override
   void initState() {
     super.initState();
     final trip = widget.trip;
-    _title = TextEditingController(text: trip?.title ?? 'Cuối tuần ở Đà Nẵng');
+    _title = TextEditingController(
+      text:
+          trip?.title ??
+          (_isGroupMode ? 'Chuyến đi nhóm Đà Nẵng' : 'Cuối tuần ở Đà Nẵng'),
+    );
     _budget = TextEditingController(text: '${trip?.budgetVnd ?? 3000000}');
-    _travelers = TextEditingController(text: '${trip?.travelers ?? 2}');
+    final initialTravelers = _isPersonalFixed
+        ? 1
+        : _isGroupMode
+        ? (trip == null || trip.travelers < 2 ? 2 : trip.travelers)
+        : (trip?.travelers ?? 2);
+    _travelers = TextEditingController(text: '$initialTravelers');
     _dayStart = TextEditingController(
       text: trip?.dayStart.substring(0, 5) ?? '07:00',
     );
@@ -3297,7 +3327,7 @@ class _TripEditorState extends State<TripEditor> {
       'end_date': isoDate(_start.add(Duration(days: _days - 1))),
       'day_start': '${_dayStart.text.trim()}:00',
       'day_end': '${_dayEnd.text.trim()}:00',
-      'travelers': int.parse(_travelers.text),
+      'travelers': _isPersonalFixed ? 1 : int.parse(_travelers.text),
       'budget_vnd': int.parse(_budget.text),
       'transport': _transport,
       if (_outdoorBias != null)
@@ -3402,18 +3432,41 @@ class _TripEditorState extends State<TripEditor> {
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: 12),
-              TextFormField(
-                key: const Key('trip-travelers-field'),
-                controller: _travelers,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Số người'),
-                validator: (value) {
-                  final count = int.tryParse(value?.trim() ?? '');
-                  return count != null && count >= 1 && count <= 20
-                      ? null
-                      : 'Nhập từ 1 đến 20 người';
-                },
-              ),
+              if (_isPersonalFixed)
+                InputDecorator(
+                  key: const Key('trip-travelers-field'),
+                  decoration: const InputDecoration(
+                    labelText: 'Số người',
+                    helperText: 'Lịch cá nhân cố định 1 người. Muốn đi từ 2 người hãy tạo Chuyến đi nhóm.',
+                    suffixIcon: Icon(Icons.lock_outline_rounded, size: 18),
+                  ),
+                  child: Text(
+                    '1 người (Cá nhân)',
+                    style: Theme.of(context).textTheme.bodyLarge,
+                  ),
+                )
+              else
+                TextFormField(
+                  key: const Key('trip-travelers-field'),
+                  controller: _travelers,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: 'Số người',
+                    helperText: _isGroupMode
+                        ? 'Chuyến đi nhóm cần từ 2 đến 20 người'
+                        : null,
+                  ),
+                  validator: (value) {
+                    final count = int.tryParse(value?.trim() ?? '');
+                    final minTravelers = _isGroupMode ? 2 : 1;
+                    if (count != null && count >= minTravelers && count <= 20) {
+                      return null;
+                    }
+                    return _isGroupMode
+                        ? 'Chuyến đi nhóm cần từ 2 đến 20 người'
+                        : 'Nhập từ 1 đến 20 người';
+                  },
+                ),
               const SizedBox(height: 12),
               TextFormField(
                 key: const Key('trip-budget-field'),

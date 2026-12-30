@@ -36,7 +36,11 @@ class TripsScreen extends StatefulWidget {
   final int detailRequest;
   final int collectionRequest;
 
-  static Future<Trip?> createTrip(BuildContext context, AppState state) async {
+  static Future<Trip?> createTrip(
+    BuildContext context,
+    AppState state, {
+    bool isGroup = false,
+  }) async {
     if (state.isMutating || state.isPlanning) return null;
     if (state.activeProfile == null) {
       final profile = await showModalBottomSheet<Map<String, dynamic>>(
@@ -52,7 +56,7 @@ class TripsScreen extends StatefulWidget {
     }
     if (!context.mounted) return null;
     final data = await Navigator.of(context).push<Map<String, dynamic>>(
-      MaterialPageRoute(builder: (_) => const TripEditor()),
+      MaterialPageRoute(builder: (_) => TripEditor(isGroupTrip: isGroup)),
     );
     if (data == null || !context.mounted) return null;
     final previous = state.activeTrip?.id;
@@ -253,13 +257,19 @@ class _TripsScreenState extends State<TripsScreen> {
                               title: 'Lịch đã lưu',
                               trailingText: '${savedTrips.length} lịch',
                             ),
-                            for (var index = 0; index < savedTrips.length; index++) ...[
+                            for (
+                              var index = 0;
+                              index < savedTrips.length;
+                              index++
+                            ) ...[
                               () {
                                 final trip = savedTrips[index];
                                 final isActiveTrip =
                                     trip.id == state.activeTrip?.id;
                                 final savedCount = isActiveTrip
-                                    ? (state.savedPlanForSelectedDay?.plan
+                                    ? (state
+                                              .savedPlanForSelectedDay
+                                              ?.plan
                                               .activities
                                               .length ??
                                           0)
@@ -297,125 +307,125 @@ class _TripsScreenState extends State<TripsScreen> {
                       ),
                     ),
                   ),
-                if (state.trips.isEmpty)
-                  SliverPadding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    sliver: SliverToBoxAdapter(
-                      child: SurfaceCard(
-                        padding: const EdgeInsets.fromLTRB(22, 24, 22, 24),
-                        child: Column(
-                          children: [
-                            const IconBadge(
-                              icon: Icons.luggage_rounded,
-                              size: 54,
-                              iconSize: 27,
-                              radius: 16,
-                            ),
-                            const SizedBox(height: 14),
-                            Text(
-                              widget.onOpenGroups == null
-                                  ? 'Chưa có chuyến đi'
-                                  : 'Bạn chưa tạo chuyến nào',
-                              style: text.titleMedium,
-                              textAlign: TextAlign.center,
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'Tạo chuyến để chọn ngày đi và lên lịch khám phá Đà Nẵng.',
-                              style: text.bodyMedium,
-                              textAlign: TextAlign.center,
-                            ),
-                            const SizedBox(height: 18),
-                            FilledButton.icon(
-                              key: const Key('create-trip-button'),
-                              style: FilledButton.styleFrom(
-                                minimumSize: const Size(0, 46),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 22,
-                                  vertical: 12,
-                                ),
-                                shape: const StadiumBorder(),
-                              ),
-                              onPressed: state.isMutating || state.isPlanning
-                                  ? null
-                                  : _create,
-                              icon: const Icon(
-                                Icons.add_location_alt_outlined,
-                                size: 19,
-                              ),
-                              label: const Text('Tạo chuyến đi'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  )
-                else ...[
-                  if (savedTrips.isEmpty)
+                  if (state.trips.isEmpty)
                     SliverPadding(
                       padding: const EdgeInsets.symmetric(horizontal: 20),
                       sliver: SliverToBoxAdapter(
                         child: SurfaceCard(
-                          padding: const EdgeInsets.all(18),
-                          child: Text(
-                            'Chưa có chuyến nào trong mục này.',
-                            style: text.bodyMedium,
+                          padding: const EdgeInsets.fromLTRB(22, 24, 22, 24),
+                          child: Column(
+                            children: [
+                              const IconBadge(
+                                icon: Icons.luggage_rounded,
+                                size: 54,
+                                iconSize: 27,
+                                radius: 16,
+                              ),
+                              const SizedBox(height: 14),
+                              Text(
+                                widget.onOpenGroups == null
+                                    ? 'Chưa có chuyến đi'
+                                    : 'Bạn chưa tạo chuyến nào',
+                                style: text.titleMedium,
+                                textAlign: TextAlign.center,
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Tạo chuyến để chọn ngày đi và lên lịch khám phá Đà Nẵng.',
+                                style: text.bodyMedium,
+                                textAlign: TextAlign.center,
+                              ),
+                              const SizedBox(height: 18),
+                              FilledButton.icon(
+                                key: const Key('create-trip-button'),
+                                style: FilledButton.styleFrom(
+                                  minimumSize: const Size(0, 46),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 22,
+                                    vertical: 12,
+                                  ),
+                                  shape: const StadiumBorder(),
+                                ),
+                                onPressed: state.isMutating || state.isPlanning
+                                    ? null
+                                    : _create,
+                                icon: const Icon(
+                                  Icons.add_location_alt_outlined,
+                                  size: 19,
+                                ),
+                                label: const Text('Tạo chuyến đi'),
+                              ),
+                            ],
                           ),
                         ),
                       ),
-                    ),
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
-                    sliver: SliverToBoxAdapter(
-                      child: Center(
-                        child: FilledButton.icon(
-                          key: const Key('create-trip-button'),
-                          style: FilledButton.styleFrom(
-                            minimumSize: const Size(0, 46),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 22,
-                              vertical: 12,
+                    )
+                  else ...[
+                    if (savedTrips.isEmpty)
+                      SliverPadding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        sliver: SliverToBoxAdapter(
+                          child: SurfaceCard(
+                            padding: const EdgeInsets.all(18),
+                            child: Text(
+                              'Chưa có chuyến nào trong mục này.',
+                              style: text.bodyMedium,
                             ),
-                            shape: const StadiumBorder(),
                           ),
-                          onPressed: state.isMutating || state.isPlanning
-                              ? null
-                              : _create,
-                          icon: const Icon(
-                            Icons.add_location_alt_outlined,
-                            size: 19,
+                        ),
+                      ),
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
+                      sliver: SliverToBoxAdapter(
+                        child: Center(
+                          child: FilledButton.icon(
+                            key: const Key('create-trip-button'),
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(0, 46),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 22,
+                                vertical: 12,
+                              ),
+                              shape: const StadiumBorder(),
+                            ),
+                            onPressed: state.isMutating || state.isPlanning
+                                ? null
+                                : _create,
+                            icon: const Icon(
+                              Icons.add_location_alt_outlined,
+                              size: 19,
+                            ),
+                            label: const Text('Tạo chuyến đi'),
                           ),
-                          label: const Text('Tạo chuyến đi'),
                         ),
                       ),
                     ),
-                  ),
-                ],
-                if (state.archivedTrips.isNotEmpty ||
-                    state.deletedTrips.isNotEmpty)
-                  SliverPadding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 8,
-                    ),
-                    sliver: SliverToBoxAdapter(
-                      child: TripArchiveButton(
-                        state: state,
-                        groupTripIds: widget.groupTripIds,
-                        onRestored: () {
-                          widget.onRefreshGroups?.call();
-                          if (mounted) setState(() => _detail = true);
-                        },
+                  ],
+                  if (state.archivedTrips.isNotEmpty ||
+                      state.deletedTrips.isNotEmpty)
+                    SliverPadding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 8,
+                      ),
+                      sliver: SliverToBoxAdapter(
+                        child: TripArchiveButton(
+                          state: state,
+                          groupTripIds: widget.groupTripIds,
+                          onRestored: () {
+                            widget.onRefreshGroups?.call();
+                            if (mounted) setState(() => _detail = true);
+                          },
+                        ),
                       ),
                     ),
-                  ),
-                const SliverToBoxAdapter(child: SizedBox(height: 88)),
-              ],
+                  const SliverToBoxAdapter(child: SizedBox(height: 88)),
+                ],
+              ),
             ),
           ),
-        ),
-      ],
-    ),
+        ],
+      ),
     );
   }
 }
@@ -450,11 +460,7 @@ class _GroupEntry extends StatelessWidget {
                     borderRadius: BorderRadius.circular(13),
                   ),
                   alignment: Alignment.center,
-                  child: Icon(
-                    Icons.groups_rounded,
-                    color: t.accent,
-                    size: 23,
-                  ),
+                  child: Icon(Icons.groups_rounded, color: t.accent, size: 23),
                 ),
                 const SizedBox(width: 14),
                 Expanded(

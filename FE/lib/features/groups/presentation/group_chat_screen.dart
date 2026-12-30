@@ -231,43 +231,68 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
     }
   }
 
-  Future<void> _openPlace(Json message) async {
-    if (_openingPlace || group.detail == null) return;
-    setState(() => _openingPlace = true);
-    try {
-      final place = await group.repository.place(textField(message, 'poi_id'));
-      if (!mounted || group.detail == null) return;
-      final color = Theme.of(context).colorScheme.primary;
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute(
-          builder: (context) => Scaffold(
-            body: SafeArea(
-              child: MapScreen(
-                stops: [
-                  MapStop(
-                    id: place.id,
-                    title: place.name,
-                    subtitle: 'Điểm hẹn',
-                    time: '',
-                    durationMinutes: 0,
-                    latitude: place.latitude,
-                    longitude: place.longitude,
-                    icon: Icons.flag_outlined,
-                    color: color,
-                  ),
-                ],
-                tripTitle: 'Điểm hẹn · ${place.name}',
-                planRevision: 0,
-                showBackButton: true,
-                hasFloatingDock: false,
-                onOpenItinerary: () => Navigator.pop(context),
-              ),
+  Future<void> _openPoiOnMap(PoiItem place) async {
+    if (!mounted) return;
+    if (!place.latitude.isFinite ||
+        !place.longitude.isFinite ||
+        (place.latitude == 0 && place.longitude == 0)) {
+      showAppError(
+        context,
+        'Địa điểm "${place.name}" chưa có tọa độ trên bản đồ.',
+      );
+      return;
+    }
+    final color = Theme.of(context).colorScheme.primary;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) => Scaffold(
+          body: SafeArea(
+            child: MapScreen(
+              stops: [
+                MapStop(
+                  id: place.id,
+                  title: place.name,
+                  subtitle: 'Điểm hẹn · ${poiTypeLabel(place.type)}',
+                  time: '',
+                  durationMinutes: 0,
+                  latitude: place.latitude,
+                  longitude: place.longitude,
+                  icon: Icons.flag_outlined,
+                  color: color,
+                ),
+              ],
+              tripTitle: 'Điểm hẹn · ${place.name}',
+              planRevision: 0,
+              showBackButton: true,
+              hasFloatingDock: false,
+              focusStopIndex: 0,
+              focusStopTrigger: 1,
+              onOpenItinerary: () => Navigator.pop(context),
             ),
           ),
         ),
-      );
+      ),
+    );
+  }
+
+  Future<void> _openPlace(Json message) async {
+    if (_openingPlace || group.detail == null) return;
+    final poiId = textField(message, 'poi_id');
+    if (poiId.isEmpty) {
+      showAppError(context, 'Điểm hẹn này chưa gắn vị trí trên bản đồ.');
+      return;
+    }
+    setState(() => _openingPlace = true);
+    try {
+      final place = await group.repository.place(poiId);
+      if (!mounted || group.detail == null) return;
+      await _openPoiOnMap(place);
     } catch (error) {
-      if (mounted) setState(() => _failure = groupError(error));
+      if (mounted) {
+        final msg = groupError(error);
+        setState(() => _failure = msg);
+        showAppError(context, msg);
+      }
     } finally {
       if (mounted) setState(() => _openingPlace = false);
     }
@@ -519,22 +544,65 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                         ),
                       ),
                     if (_place case final place?)
-                      Container(
+                      Material(
                         color: AppColors.sand,
-                        padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
                         child: Row(
                           children: [
-                            const Icon(
-                              Icons.location_on_rounded,
-                              size: 18,
-                              color: AppColors.primary,
-                            ),
-                            const SizedBox(width: 8),
                             Expanded(
-                              child: Text(
-                                place.name,
-                                style: Theme.of(context).textTheme.labelMedium
-                                    ?.copyWith(color: AppColors.primaryDark),
+                              child: InkWell(
+                                key: const Key('draft-meeting-place-map'),
+                                onTap: _openingPlace
+                                    ? null
+                                    : () => _openPoiOnMap(place),
+                                child: Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    14,
+                                    10,
+                                    8,
+                                    10,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.location_on_rounded,
+                                        size: 18,
+                                        color: AppColors.primary,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          place.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .labelMedium
+                                              ?.copyWith(
+                                                color: AppColors.primaryDark,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        'Xem bản đồ',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .labelSmall
+                                            ?.copyWith(
+                                              color: AppColors.primary,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                      ),
+                                      const SizedBox(width: 2),
+                                      const Icon(
+                                        Icons.chevron_right_rounded,
+                                        size: 16,
+                                        color: AppColors.primary,
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ),
                             ),
                             IconButton(
@@ -719,7 +787,9 @@ class _ChatMessage extends StatelessWidget {
                     ?.copyWith(fontSize: 14.5, color: context.mvp3.ink),
               ),
             if (place.isNotEmpty) ...[
+              const SizedBox(height: 6),
               TextButton.icon(
+                key: ValueKey('chat-place-${item['id']}'),
                 style: TextButton.styleFrom(
                   backgroundColor: context.mvp3.paper,
                   foregroundColor: context.mvp3.accent,
@@ -731,8 +801,8 @@ class _ChatMessage extends StatelessWidget {
                   shape: const StadiumBorder(),
                 ),
                 onPressed: onOpenPlace,
-                icon: const Icon(Icons.place_rounded, size: 16),
-                label: Text(place),
+                icon: const Icon(Icons.map_rounded, size: 16),
+                label: Text('$place · Xem bản đồ'),
               ),
             ],
           ],

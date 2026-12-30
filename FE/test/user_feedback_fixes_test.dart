@@ -17,6 +17,7 @@ import 'package:davel_trace/features/map/presentation/widgets/map_canvas.dart';
 import 'package:davel_trace/features/planning/data/planning_repository.dart';
 import 'package:davel_trace/features/planning/domain/models.dart';
 import 'package:davel_trace/features/planning/presentation/plan_metadata.dart';
+import 'package:davel_trace/shared/widgets/ai_assistant_chat.dart';
 import 'package:davel_trace/shared/widgets/ai_chat_history.dart';
 import 'package:davel_trace/theme/app_theme.dart';
 import 'package:flutter/material.dart';
@@ -896,6 +897,119 @@ void main() {
       final canvas = tester.widget<MapCanvas>(find.byType(MapCanvas));
       expect(canvas.stops.any((s) => s.title == 'Cầu Rồng (tự thêm)'), isTrue);
       expect(canvas.stops.length, greaterThan(plan.activities.length));
+    },
+  );
+
+  testWidgets(
+    'TripEditor locks personal trips to 1 traveler and requires 2+ travelers for group trips',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      // Personal trip: locked to 1 person
+      Map<String, dynamic>? personalSaved;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                personalSaved = await Navigator.of(context)
+                    .push<Map<String, dynamic>>(
+                      MaterialPageRoute(
+                        builder: (_) => const TripEditor(isGroupTrip: false),
+                      ),
+                    );
+              },
+              child: const Text('OpenPersonal'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('OpenPersonal'));
+      await tester.pumpAndSettle();
+      expect(find.text('1 người (Cá nhân)'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('save-trip-button')));
+      await tester.pumpAndSettle();
+      expect(personalSaved?['travelers'], 1);
+
+      // Group trip: rejects 1 traveler and accepts 2+
+      Map<String, dynamic>? groupSaved;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                groupSaved = await Navigator.of(context)
+                    .push<Map<String, dynamic>>(
+                      MaterialPageRoute(
+                        builder: (_) => const TripEditor(isGroupTrip: true),
+                      ),
+                    );
+              },
+              child: const Text('OpenGroup'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('OpenGroup'));
+      await tester.pumpAndSettle();
+      final travelersField = find.byKey(const Key('trip-travelers-field'));
+      await tester.ensureVisible(travelersField);
+      await tester.enterText(travelersField, '1');
+      await tester.tap(find.byKey(const Key('save-trip-button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Chuyến đi nhóm cần từ 2 đến 20 người'), findsOneWidget);
+      expect(groupSaved, isNull);
+
+      await tester.enterText(travelersField, '3');
+      await tester.tap(find.byKey(const Key('save-trip-button')));
+      await tester.pumpAndSettle();
+      expect(groupSaved?['travelers'], 3);
+    },
+  );
+
+  testWidgets(
+    'AiAssistantChatSheet re-surfaces quick suggestion chips after an off-topic reply',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final state = AppState(
+        DemoManagementRepository(),
+        planningRepository: _FakePlanningRepo(),
+      );
+      await state.initialize();
+      final tripId = state.activeTrip!.id;
+      AiChatHistory.instance.clear(tripId);
+      AiChatHistory.instance.entriesFor(tripId).addAll([
+        AiChatEntry(
+          kind: AiBubbleKind.user,
+          text: 'giải bài toán hình học giúp tôi',
+          tripId: tripId,
+        ),
+        AiChatEntry(
+          kind: AiBubbleKind.assistant,
+          text: 'Mình chỉ hỗ trợ lên lịch và chỉnh chuyến du lịch Đà Nẵng. Bạn mô tả chuyến đi nhé.',
+          tripId: tripId,
+        ),
+      ]);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(body: AiAssistantChatSheet(state: state)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('ai-followup-suggestions')), findsOneWidget);
+      expect(find.text('Gợi ý mẫu — bấm để thử ngay:'), findsOneWidget);
+      expect(
+        find.text('Bãi biển Mỹ Khê, mì Quảng & cà phê chiều'),
+        findsOneWidget,
+      );
     },
   );
 }

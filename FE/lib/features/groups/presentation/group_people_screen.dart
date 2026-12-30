@@ -106,6 +106,10 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
   Future<void> _guest() => _run(() async {
     final form = GlobalKey<FormState>();
     String name = '';
+    final existingNames = group.members
+        .map((m) => textField(m, 'display_name').trim().toLowerCase())
+        .where((n) => n.isNotEmpty)
+        .toSet();
     final selected = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
@@ -117,7 +121,7 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               const Text(
-                'Dành cho người đi cùng chưa dùng ứng dụng. Bạn có thể nhập góp ý và ghi khoản chia cho họ.',
+                'Chỉ dùng để ghi tên khách đi cùng chưa dùng ứng dụng (không gửi lời mời tài khoản). Để mời người có tài khoản xác nhận tham gia, hãy dùng "Tạo mã mời".',
               ),
               const SizedBox(height: 12),
               TextFormField(
@@ -128,9 +132,14 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
                 decoration: const InputDecoration(
                   labelText: 'Tên người đi cùng',
                 ),
-                validator: (value) => (value?.trim().isEmpty ?? true)
-                    ? 'Nhập tên người đi cùng.'
-                    : null,
+                validator: (value) {
+                  final trimmed = value?.trim() ?? '';
+                  if (trimmed.isEmpty) return 'Nhập tên người đi cùng.';
+                  if (existingNames.contains(trimmed.toLowerCase())) {
+                    return 'Tên "$trimmed" đã có trong nhóm. Hãy đặt tên khác để tránh trùng.';
+                  }
+                  return null;
+                },
                 onChanged: (value) => name = value.trim(),
                 onFieldSubmitted: (_) {
                   if (form.currentState?.validate() ?? false) {
@@ -158,12 +167,22 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
       ),
     );
     if (selected == null || !mounted) return;
+    final confirmed = await confirmGroupAction(
+      context,
+      title: 'Xác nhận thêm khách đi cùng?',
+      description:
+          'Thêm "$selected" vào nhóm với vai trò khách đi cùng (chưa dùng ứng dụng)? Họ sẽ không nhận thông báo mời; bạn có thể ghi góp ý và chia chi phí thay họ.',
+      action: 'Xác nhận thêm',
+    );
+    if (!confirmed || !mounted) return;
     group.update(
       await group.repository.post(group.tripId, '/guests', {
         'display_name': selected,
       }),
     );
-    if (mounted) showAppSuccess(context, 'Đã thêm "$selected" vào nhóm.');
+    if (mounted) {
+      showAppSuccess(context, 'Đã thêm khách đi cùng "$selected" vào nhóm.');
+    }
   });
 
   Future<void> _remove(Json member) async {

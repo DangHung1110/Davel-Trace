@@ -320,6 +320,8 @@ void main() {
         ' Thanh ',
       );
       await _tap(tester, find.text('Thêm người'));
+      expect(find.text('Xác nhận thêm khách đi cùng?'), findsOneWidget);
+      await _tap(tester, find.text('Xác nhận thêm'));
       expect(guest, {'display_name': 'Thanh'});
       await _tap(tester, find.byKey(const Key('create-group-invite')));
       expect(find.byKey(const Key('created-group-invite')), findsOneWidget);
@@ -467,6 +469,52 @@ void main() {
       expect(calls, 2);
       await tester.pump(const Duration(seconds: 5));
       expect(calls, 3);
+    },
+  );
+
+  testWidgets(
+    'GroupPlacePicker auto-searches while typing and draft meeting bar opens map on tap',
+    (tester) async {
+      _viewport(tester);
+      String? lastQuery;
+      final group = _group((request) async {
+        if (request.url.path == '/v1/pois') {
+          lastQuery = request.url.queryParameters['q'];
+          return _response({
+            'items': [
+              {
+                'poi_id': 'poi-dragon',
+                'name': 'Cầu Rồng',
+                'type': 'attraction',
+                'lat': 16.0611,
+                'lon': 108.2274,
+                'verified': true,
+              },
+            ],
+          });
+        }
+        if (request.url.path.endsWith('/chat')) {
+          return _response({'items': []});
+        }
+        return _response(_detail());
+      });
+      await _open(tester, GroupChatScreen(group: group));
+      await _tap(tester, find.byKey(const Key('attach-group-rendezvous')));
+      await tester.enterText(
+        find.byKey(const Key('group-place-search')),
+        'cầu rồng',
+      );
+      // Do NOT press search button or Enter — debounce auto-searches while typing!
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      expect(lastQuery, 'cầu rồng');
+      await _tap(tester, find.byKey(const ValueKey('group-place-poi-dragon')));
+
+      // Draft meeting bar shows Cầu Rồng and tapping it opens the 3D MapScreen!
+      final draftBar = find.byKey(const Key('draft-meeting-place-map'));
+      expect(draftBar, findsOneWidget);
+      await _tap(tester, draftBar);
+      expect(find.textContaining('Điểm hẹn · Cầu Rồng'), findsWidgets);
     },
   );
 }
