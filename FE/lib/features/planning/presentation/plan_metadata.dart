@@ -56,9 +56,7 @@ class PlanMetadata extends StatelessWidget {
         ? ' (cách khoảng ${anchorDistance.round()} m)'
         : '';
 
-    final warnBg = t.isDark
-        ? const Color(0xFF282218)
-        : const Color(0xFFFAF6EC);
+    final warnBg = t.isDark ? const Color(0xFF282218) : const Color(0xFFFAF6EC);
     final warnFg = t.isDark ? const Color(0xFFF3C669) : const Color(0xFF9A6700);
 
     final children = <Widget>[
@@ -291,10 +289,8 @@ class _MetaSection extends StatelessWidget {
               Expanded(
                 child: Text(
                   title,
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    fontSize: 12.5,
-                    color: t.ink,
-                  ),
+                  style: Theme.of(context).textTheme.labelLarge
+                      ?.copyWith(fontSize: 12.5, color: t.ink),
                 ),
               ),
             ],
@@ -334,6 +330,7 @@ String? friendlyPlanWarning(String raw) {
       lower.contains('nhiet do gia dinh') ||
       lower.contains('mua coi nhu 0%') ||
       lower.contains('chua co du bao thoi tiet') ||
+      lower.contains('cache cu') ||
       RegExp(r'chi tra \d+ phuong an dap ung du yeu cau').hasMatch(lower) ||
       RegExp(r'^template\s+.+:\s*khong co ung vien').hasMatch(lower)) {
     return null;
@@ -457,8 +454,7 @@ String? friendlyPlanWarning(String raw) {
   if (lower.startsWith('khong tim duoc lich')) {
     return 'Chưa tìm được lịch phù hợp với toàn bộ điều kiện hiện tại; bạn có thể thử nới nhẹ ngân sách hoặc khung giờ.';
   }
-  if (lower.contains('khong dung diem xuat phat') ||
-      lower.contains('gps')) {
+  if (lower.contains('khong dung diem xuat phat') || lower.contains('gps')) {
     return 'Không dùng được vị trí hiện tại; lộ trình dùng điểm xuất phát dự phòng.';
   }
   if (lower.contains('must_visit') || lower.contains('khong xep duoc')) {

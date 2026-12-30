@@ -13,6 +13,7 @@ import 'package:davel_trace/features/map/data/live_weather_service.dart';
 import 'package:davel_trace/features/map/presentation/map_screen.dart';
 import 'package:davel_trace/features/planning/data/planning_repository.dart';
 import 'package:davel_trace/features/planning/domain/models.dart';
+import 'package:davel_trace/features/planning/presentation/plan_metadata.dart';
 import 'package:davel_trace/shared/widgets/ai_chat_history.dart';
 import 'package:davel_trace/theme/app_theme.dart';
 import 'package:flutter/material.dart';
@@ -187,46 +188,45 @@ void main() {
     await state.initialize();
     final tripId = state.activeTrip!.id;
 
-    AiChatHistory.instance.entriesFor(tripId).add(
-      AiChatEntry(
-        kind: AiBubbleKind.user,
-        text: 'Đi Mỹ Khê và ăn mì Quảng',
-        tripId: tripId,
-      ),
-    );
+    AiChatHistory.instance
+        .entriesFor(tripId)
+        .add(
+          AiChatEntry(
+            kind: AiBubbleKind.user,
+            text: 'Đi Mỹ Khê và ăn mì Quảng',
+            tripId: tripId,
+          ),
+        );
     expect(AiChatHistory.instance.hasEntries(tripId), isTrue);
 
     await state.deleteActiveTrip();
     expect(AiChatHistory.instance.hasEntries(tripId), isFalse);
   });
 
-  test(
-    'Accepting a plan supersedes sibling alternatives and stale 409 clears dead plans',
-    () async {
-      final planning = _FakePlanningRepo();
-      final state = AppState(
-        DemoManagementRepository(),
-        planningRepository: planning,
-      );
-      await state.initialize();
-      await state.requestPlan();
-      expect(state.planAlternatives, hasLength(2));
+  test('Accepting a plan supersedes sibling alternatives and stale 409 clears dead plans', () async {
+    final planning = _FakePlanningRepo();
+    final state = AppState(
+      DemoManagementRepository(),
+      planningRepository: planning,
+    );
+    await state.initialize();
+    await state.requestPlan();
+    expect(state.planAlternatives, hasLength(2));
 
-      await state.acceptAlternative(state.planAlternatives.first);
-      expect(state.activeSavedPlan, isNotNull);
-      expect(state.activeSavedPlan!.plan.totalCost, 610000);
-      expect(state.planAlternatives[0].selectable, isTrue);
-      expect(state.planAlternatives[1].selectable, isFalse);
+    await state.acceptAlternative(state.planAlternatives.first);
+    expect(state.activeSavedPlan, isNotNull);
+    expect(state.activeSavedPlan!.plan.totalCost, 610000);
+    expect(state.planAlternatives[0].selectable, isTrue);
+    expect(state.planAlternatives[1].selectable, isFalse);
 
-      // Re-request and simulate 409 ALTERNATIVE_STALE on accept.
-      await state.requestPlan();
-      planning.throwStaleOnAccept = true;
-      await state.acceptAlternative(state.planAlternatives.first);
-      expect(state.activeAlternative, isNull);
-      expect(state.currentPlanningRequestId, isNull);
-      expect(state.errorMessage, contains('hết hiệu lực'));
-    },
-  );
+    // Re-request and simulate 409 ALTERNATIVE_STALE on accept.
+    await state.requestPlan();
+    planning.throwStaleOnAccept = true;
+    await state.acceptAlternative(state.planAlternatives.first);
+    expect(state.activeAlternative, isNull);
+    expect(state.currentPlanningRequestId, isNull);
+    expect(state.errorMessage, contains('hết hiệu lực'));
+  });
 
   testWidgets(
     'ExpensesScreen tracks actual spend per category (no fake 100% ticket) and supports demo bank transfer',
@@ -250,7 +250,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('theme-toggle-button')), findsNothing);
-      expect(find.byKey(const Key('accepted-plan-expense-card')), findsOneWidget);
+      expect(
+        find.byKey(const Key('accepted-plan-expense-card')),
+        findsOneWidget,
+      );
       expect(find.textContaining('610.000'), findsWidgets);
       expect(find.text('Tiền đã chi theo danh mục'), findsOneWidget);
       expect(find.text('100%'), findsNothing);
@@ -463,7 +466,10 @@ void main() {
 
       expect(find.byKey(const Key('itinerary-planned-tab')), findsOneWidget);
       expect(find.byKey(const Key('itinerary-manual-tab')), findsOneWidget);
-      expect(find.byKey(const Key('itinerary-view-map-button')), findsOneWidget);
+      expect(
+        find.byKey(const Key('itinerary-view-map-button')),
+        findsOneWidget,
+      );
       expect(find.byKey(const Key('add-activity-button')), findsNothing);
 
       await tester.tap(find.byKey(const Key('locate-planned-stop-0')));
@@ -502,7 +508,8 @@ void main() {
               animation: state,
               builder: (_, _) => Center(
                 // Mirrors TripsScreen: unmounts TripArchiveButton as soon as archive empties!
-                child: state.archivedTrips.isNotEmpty ||
+                child:
+                    state.archivedTrips.isNotEmpty ||
                         state.deletedTrips.isNotEmpty
                     ? TripArchiveButton(
                         state: state,
@@ -596,6 +603,55 @@ void main() {
       final appBar = tester.widget<AppBar>(find.byType(AppBar));
       expect(appBar.centerTitle, isTrue);
       expect(find.text('Lập lịch chuyến đi'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Accepted plan shows Xem lịch trình and Xem bản đồ 3D only inside the accepted card and hides stale cache warning',
+    (tester) async {
+      expect(friendlyPlanWarning('du bao thoi tiet dang la cache cu'), isNull);
+
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final state = AppState(
+        DemoManagementRepository(),
+        planningRepository: _FakePlanningRepo(),
+      );
+      await state.initialize();
+      await state.requestPlan();
+      final accepted = state.planAlternatives.first;
+      await state.acceptAlternative(accepted);
+
+      var mapOpened = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: PlanningScreen(state: state, onOpenMap: () => mapOpened = true),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Saved actions must NOT appear twice; they only live inside the accepted card.
+      expect(find.text('Đã lưu · Xem lịch trình'), findsNothing);
+      final viewItinerary = find.byKey(const Key('view-accepted-itinerary'));
+      final viewMap = find.byKey(const Key('view-accepted-on-map'));
+      await tester.scrollUntilVisible(
+        viewItinerary,
+        240,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+
+      expect(viewItinerary, findsOneWidget);
+      expect(viewMap, findsOneWidget);
+      expect(find.byKey(Key('preview-plan-${accepted.id}')), findsNothing);
+      expect(find.text('Xem lịch trình'), findsOneWidget);
+      expect(find.text('Xem bản đồ 3D'), findsOneWidget);
+
+      await tester.tap(viewMap);
+      await tester.pumpAndSettle();
+      expect(mapOpened, isTrue);
     },
   );
 }

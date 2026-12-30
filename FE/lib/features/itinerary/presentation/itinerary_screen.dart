@@ -177,7 +177,9 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
       if (context.mounted) {
         showAppSuccess(
           context,
-          activity == null ? 'Đã thêm hoạt động mới.' : 'Đã cập nhật hoạt động.',
+          activity == null
+              ? 'Đã thêm hoạt động mới.'
+              : 'Đã cập nhật hoạt động.',
         );
       }
     } catch (_) {
@@ -236,7 +238,10 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
                   icon: const Icon(Icons.map_rounded, size: 17),
                   label: const Text(
                     'Bản đồ',
-                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
                 PopupMenuButton<String>(
@@ -391,10 +396,7 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
                                       ? widget.onOpenMap
                                       : (widget.onOpenManualMap ??
                                             widget.onOpenMap),
-                                  icon: const Icon(
-                                    Icons.map_rounded,
-                                    size: 18,
-                                  ),
+                                  icon: const Icon(Icons.map_rounded, size: 18),
                                   label: const Text(
                                     'Xem bản đồ 3D',
                                     maxLines: 1,
@@ -654,10 +656,8 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
                                 },
                                 onStatus: (status) => _runAction(
                                   context,
-                                  () => state.setActivityStatus(
-                                    entry.$2,
-                                    status,
-                                  ),
+                                  () =>
+                                      state.setActivityStatus(entry.$2, status),
                                 ),
                                 onMoveUp: entry.$1 == 0
                                     ? null
@@ -1421,53 +1421,6 @@ class _PlanningPanelState extends State<_PlanningPanel> {
           ),
         ],
         const SizedBox(height: 16),
-        if (state.acceptance != null) ...[
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  key: const Key('view-accepted-itinerary'),
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(0, 46),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                  ),
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.check_circle_outline, size: 18),
-                  label: const Text(
-                    'Xem lịch trình',
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ),
-              if (widget.onOpenMap != null) ...[
-                const SizedBox(width: 10),
-                Expanded(
-                  child: FilledButton.icon(
-                    key: const Key('view-accepted-on-map'),
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(0, 46),
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                    ),
-                    onPressed: () {
-                      Navigator.of(context).pop();
-                      widget.onOpenMap!();
-                    },
-                    icon: const Icon(Icons.map_rounded, size: 18),
-                    label: const Text(
-                      'Xem bản đồ 3D',
-                      maxLines: 1,
-                      softWrap: false,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-          const SizedBox(height: 12),
-        ],
         if (state.planAlternatives.isNotEmpty) ...[
           Text('Lịch gợi ý', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 6),
@@ -1529,6 +1482,12 @@ class _PlanningPanelState extends State<_PlanningPanel> {
                   ? null
                   : () => _previewPlan(plan),
               onViewSaved: () => Navigator.of(context).pop(),
+              onViewSavedMap: widget.onOpenMap == null
+                  ? null
+                  : () {
+                      Navigator.of(context).pop();
+                      widget.onOpenMap!();
+                    },
             ),
           ),
         ),
@@ -1654,6 +1613,7 @@ class _AlternativeCard extends StatelessWidget {
     this.onKeepPlace,
     this.onPreview,
     this.onViewSaved,
+    this.onViewSavedMap,
     this.previewOnly = false,
   });
 
@@ -1668,6 +1628,7 @@ class _AlternativeCard extends StatelessWidget {
   final Future<PoiItem?> Function(String) resolvePlace;
   final VoidCallback? onPreview;
   final VoidCallback? onViewSaved;
+  final VoidCallback? onViewSavedMap;
   final bool previewOnly;
 
   @override
@@ -1687,7 +1648,9 @@ class _AlternativeCard extends StatelessWidget {
       elevated: true,
       radius: 18,
       onTap: onInspect,
-      borderColor: accepted || selected ? context.mvp3.accent : context.mvp3.line,
+      borderColor: accepted || selected
+          ? context.mvp3.accent
+          : context.mvp3.line,
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1962,63 +1925,100 @@ class _AlternativeCard extends StatelessWidget {
                   ),
                 ),
           const SizedBox(height: 12),
-          if (onPreview != null && plan.activities.isNotEmpty)
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                key: Key('preview-plan-${plan.id}'),
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(0, 44),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  side: BorderSide(color: context.mvp3.line),
-                  foregroundColor: context.mvp3.ink,
-                ),
-                onPressed: onPreview,
-                icon: Icon(
-                  Icons.route_outlined,
-                  size: 18,
-                  color: context.mvp3.accent,
-                ),
-                label: const Text('Xem lộ trình dự kiến'),
-              ),
-            ),
           if (accepted) ...[
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.tonalIcon(
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, 44),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const Key('view-accepted-itinerary'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: onViewSaved,
+                    icon: const Icon(
+                      Icons.check_circle_outline_rounded,
+                      size: 18,
+                    ),
+                    label: const Text(
+                      'Xem lịch trình',
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
-                onPressed: onViewSaved,
-                icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
-                label: const Text('Đã lưu · Xem lịch trình'),
-              ),
-            ),
-          ] else if (isLive &&
-              !previewOnly &&
-              plan.gatePassed &&
-              plan.selectable) ...[
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                key: Key('accept-plan-${plan.id}'),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, 44),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                if (onViewSavedMap != null || onPreview != null) ...[
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton.icon(
+                      key: const Key('view-accepted-on-map'),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 44),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      onPressed: onViewSavedMap ?? onPreview,
+                      icon: const Icon(Icons.map_rounded, size: 18),
+                      label: const Text(
+                        'Xem bản đồ 3D',
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   ),
-                ),
-                onPressed: busy ? null : onSelect,
-                child: const Text('Chọn lịch này'),
-              ),
+                ],
+              ],
             ),
+          ] else ...[
+            if (onPreview != null && plan.activities.isNotEmpty)
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  key: Key('preview-plan-${plan.id}'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 44),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    side: BorderSide(color: context.mvp3.line),
+                    foregroundColor: context.mvp3.ink,
+                  ),
+                  onPressed: onPreview,
+                  icon: Icon(
+                    Icons.route_outlined,
+                    size: 18,
+                    color: context.mvp3.accent,
+                  ),
+                  label: const Text('Xem lộ trình dự kiến'),
+                ),
+              ),
+            if (isLive &&
+                !previewOnly &&
+                plan.gatePassed &&
+                plan.selectable) ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  key: Key('accept-plan-${plan.id}'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 44),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  onPressed: busy ? null : onSelect,
+                  child: const Text('Chọn lịch này'),
+                ),
+              ),
+            ],
           ],
         ],
       ),
@@ -2270,7 +2270,9 @@ class TripArchiveButton extends StatelessWidget {
                           children: [
                             Text(
                               'Kho lưu trữ chuyến đi',
-                              style: Theme.of(sheetContext).textTheme.titleLarge,
+                              style: Theme.of(sheetContext)
+                                  .textTheme
+                                  .titleLarge,
                             ),
                             const SizedBox(height: 4),
                             Text(
@@ -2631,8 +2633,7 @@ class _ArchivedTripDetailPageState extends State<_ArchivedTripDetailPage> {
             return Padding(
               padding: const EdgeInsets.all(20),
               child: AppInlineAlert(
-                message:
-                    'Không tải được đầy đủ chi tiết chuyến đi này. Bạn vẫn có thể khôi phục hoặc xóa vĩnh viễn.',
+                message: 'Không tải được đầy đủ chi tiết chuyến đi này. Bạn vẫn có thể khôi phục hoặc xóa vĩnh viễn.',
               ),
             );
           }
@@ -3410,7 +3411,10 @@ class _TripEditorState extends State<TripEditor> {
                 },
                 child: InputDecorator(
                   decoration: const InputDecoration(labelText: 'Ngày bắt đầu'),
-                  child: Text(_shortDate(_start), style: Theme.of(context).textTheme.bodyLarge),
+                  child: Text(
+                    _shortDate(_start),
+                    style: Theme.of(context).textTheme.bodyLarge,
+                  ),
                 ),
               ),
               const SizedBox(height: 10),
@@ -3433,8 +3437,7 @@ class _TripEditorState extends State<TripEditor> {
                 const SizedBox(height: 10),
                 const AppInlineAlert(
                   kind: AppAlertKind.info,
-                  message:
-                      'Lập lịch AI tự động hiện tối ưu cho chuyến 1–2 ngày. Với chuyến dài hơn, bạn vẫn có thể thêm và sắp xếp hoạt động cho từng ngày.',
+                  message: 'Lập lịch AI tự động hiện tối ưu cho chuyến 1–2 ngày. Với chuyến dài hơn, bạn vẫn có thể thêm và sắp xếp hoạt động cho từng ngày.',
                 ),
               ],
               const SizedBox(height: 24),
@@ -3840,7 +3843,9 @@ class _ActivityEditorState extends State<ActivityEditor> {
     }
     final trip = widget.state.activeTrip;
     final dayEndMin = trip == null ? null : _toMinutes(trip.dayEnd);
-    if (startMin != null && dayEndMin != null && startMin + number > dayEndMin) {
+    if (startMin != null &&
+        dayEndMin != null &&
+        startMin + number > dayEndMin) {
       return 'Kết thúc trước ${trip!.dayEnd.substring(0, 5)}';
     }
     return null;
@@ -3948,8 +3953,7 @@ class _ActivityEditorState extends State<ActivityEditor> {
               const SizedBox(height: 8),
               const AppInlineAlert(
                 kind: AppAlertKind.info,
-                message:
-                    'Không có địa điểm trùng khớp trong danh mục — bạn vẫn có thể lưu làm hoạt động riêng.',
+                message: 'Không có địa điểm trùng khớp trong danh mục — bạn vẫn có thể lưu làm hoạt động riêng.',
               ),
             ],
             if (_results.isNotEmpty)
