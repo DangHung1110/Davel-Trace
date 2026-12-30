@@ -1524,8 +1524,9 @@ class _PlanningPanelState extends State<_PlanningPanel> {
               ),
             ),
         ],
-        if (state.itineraryVersions.isNotEmpty ||
-            (live && state.acceptance != null)) ...[
+        if (state.planAlternatives.isNotEmpty &&
+            (state.itineraryVersions.isNotEmpty ||
+                (live && state.acceptance != null))) ...[
           const SizedBox(height: 2),
           Wrap(
             spacing: 8,

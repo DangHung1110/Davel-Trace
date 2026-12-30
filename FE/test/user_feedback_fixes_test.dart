@@ -776,4 +776,65 @@ void main() {
     expect(find.text('3 ngày'), findsNothing);
     expect(find.text('14 ngày'), findsNothing);
   });
+
+  testWidgets(
+    'PlanningScreen hides history and replan buttons whenever suggested plans are cleared',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final state = AppState(
+        DemoManagementRepository(),
+        planningRepository: _FakePlanningRepo(),
+      );
+      await state.initialize();
+      await state.requestPlan();
+      await state.acceptAlternative(state.planAlternatives.first);
+      state.itineraryVersions = [
+        ItineraryVersionSummary(
+          id: 'ver-1',
+          ordinal: 1,
+          active: true,
+          dataVersion: 'v1',
+          createdAt: DateTime(2026, 12, 30, 12),
+          reason: 'accepted',
+        ),
+      ];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: PlanningScreen(key: const ValueKey('with-plans'), state: state),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // With plan alternatives present, Lịch gợi ý + Lịch sử + Lập lại phần còn lại appear together.
+      expect(find.text('Lịch gợi ý'), findsOneWidget);
+      final historyBtn = find.byKey(const Key('open-version-history'));
+      final replanBtn = find.byKey(const Key('request-replan-button'));
+      await tester.scrollUntilVisible(
+        historyBtn,
+        240,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(historyBtn, findsOneWidget);
+      expect(replanBtn, findsOneWidget);
+
+      // When user changes an option and planAlternatives clears, all three hide together.
+      state.planAlternatives = const [];
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: PlanningScreen(key: const ValueKey('no-plans'), state: state),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Lịch gợi ý'), findsNothing);
+      expect(historyBtn, findsNothing);
+      expect(replanBtn, findsNothing);
+    },
+  );
 }
