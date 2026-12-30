@@ -108,7 +108,7 @@ POOL_ENUM_WALL_CAP_S = float(os.environ.get("DAVEL_POOL_ENUM_WALL_S") or 25.0)
 # objectives and hard gate with a smaller search allowance per solve.
 APP_PLAN_DETERMINISTIC_TIME = 0.85
 APP_DISTINCT_DETERMINISTIC_TIME = 0.85
-APP_PLAN_WALL_LIMIT_S = 7.0
+APP_PLAN_WALL_LIMIT_S = float(os.environ.get("DAVEL_APP_PLAN_WALL_S") or 7.0)
 
 
 from BE.app.services.plan_pipeline import _place_id, is_gps, _origin_id, _gps_report
