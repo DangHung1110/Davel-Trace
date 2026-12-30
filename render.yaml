@@ -14,15 +14,25 @@ services:
     runtime: docker
     plan: free
     region: singapore
-    branch: feat/mobile-android-ready
+    branch: main
     dockerfilePath: ./BE/Dockerfile
     dockerContext: .
     healthCheckPath: /v1/health
     envVars:
       - key: APP_MODE
         value: demo
+      # Must stay off on a public URL: the outbox hands recovery tokens to anyone who knows an email.
       - key: IDENTITY_DEV_OUTBOX_ENABLED
-        value: "true"
+        value: "false"
+      # Set these in the Render dashboard so verification and recovery emails can be sent.
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM_EMAIL
+        sync: false
       - key: DATABASE_URL
         fromDatabase:
           name: davel-trace-db
