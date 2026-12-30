@@ -25,6 +25,8 @@ class MapBridgeController {
               'id': stop.id,
               'title': stop.title,
               'subtitle': stop.subtitle,
+              'time': stop.time,
+              'durationMinutes': stop.durationMinutes,
               'latitude': stop.latitude,
               'longitude': stop.longitude,
             },
@@ -60,13 +62,18 @@ class MapBridgeController {
     }
   }
 
-  void updateAtmosphere({required String tone, required bool rain}) {
+  void updateAtmosphere({
+    required String tone,
+    required bool rain,
+    bool? manual,
+  }) {
     final next = <String, dynamic>{
       'type': 'setAtmosphere',
       'tone': tone,
       'rain': rain,
+      if (manual != null) 'manual': manual,
     };
-    final signature = '$tone:$rain';
+    final signature = '$tone:$rain:$manual';
     if (signature == _atmosphereSignature) return;
     _atmosphereSignature = signature;
     _atmosphere = next;
@@ -88,9 +95,20 @@ class MapBridgeController {
     _location = {..._location, 'recenter': false};
   }
 
-  void focusStop(double latitude, double longitude) {
+  void focusStop(double latitude, double longitude, {int? stopIndex}) {
     if (ready) {
-      send({'type': 'focusStop', 'latitude': latitude, 'longitude': longitude});
+      send({
+        'type': 'focusStop',
+        'latitude': latitude,
+        'longitude': longitude,
+        if (stopIndex != null) 'stopIndex': stopIndex,
+      });
+    }
+  }
+
+  void setPlaybackSpeed(double speed) {
+    if (ready) {
+      send({'type': 'setPlaybackSpeed', 'speed': speed});
     }
   }
 

@@ -10,10 +10,25 @@ class SecureAuthSessionStore implements AuthSessionStore {
   final FlutterSecureStorage _storage;
 
   @override
-  Future<void> clear() => _storage.delete(key: _key);
+  Future<void> clear() async {
+    try {
+      await _storage.delete(key: _key);
+    } catch (_) {
+      // Ignore Keystore/storage errors when clearing a stale session.
+    }
+  }
 
   @override
-  Future<String?> readRefreshToken() => _storage.read(key: _key);
+  Future<String?> readRefreshToken() async {
+    try {
+      return await _storage.read(key: _key);
+    } catch (_) {
+      // Corrupted Keystore entry after reinstall/lockscreen change should never
+      // leave the app stuck on the splash screen.
+      await clear();
+      return null;
+    }
+  }
 
   @override
   Future<void> writeRefreshToken(String value) =>

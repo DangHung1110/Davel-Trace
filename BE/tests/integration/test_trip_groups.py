@@ -597,3 +597,71 @@ def test_cover_is_private_and_only_leader_can_replace_it(group):
     assert service.list(member)["items"][0]["cover_id"] == "son-tra"
     service.set_cover(leader, trip, None)
     assert service.cover(member, trip)["jpeg"] is None
+
+
+def test_enable_group_bumps_solo_trip_traveler_count_to_two(group):
+    service, _trip, leader, _member, _outsider = group
+    with session_scope(service.database_url) as session:
+        solo = TripModel(
+            account_id=leader,
+            title="Chuyến đi cá nhân chuyển nhóm",
+            traveler_count=1,
+            start_date=date(2027, 2, 1),
+            end_date=date(2027, 2, 2),
+            day_start=time(8),
+            day_end=time(17),
+            profile_version=1,
+            profile_snapshot={},
+        )
+        session.add(solo)
+        session.flush()
+        solo_id = solo.trip_id
+    enabled = service.enable(leader, solo_id)
+    assert enabled["traveler_count"] == 2
+
+
+def test_leader_can_delete_group_trip_and_member_can_leave_group(group):
+    from BE.app.db.models import ActiveTripSelectionModel
+
+    service, trip, leader, member, outsider = group
+    joined = service.join(member, service.create_invite(leader, trip)["code"], None)
+    member_id = UUID(joined["member_id"])
+
+    # Non-leader and outsider cannot delete the group trip.
+    with pytest.raises(IdentityError) as member_err:
+        service.delete_group(member, trip)
+    assert member_err.value.status == 403
+    with pytest.raises(IdentityError) as outsider_err:
+        service.delete_group(outsider, trip)
+    assert outsider_err.value.status == 404
+
+    # Member can leave ("out nhóm") on their own while the group stays active for leader.
+    service.remove_member(member, trip, member_id)
+    assert service.list(member)["items"] == []
+    with pytest.raises(IdentityError) as left_err:
+        service.detail(member, trip)
+    assert left_err.value.status == 404
+    assert len(service.list(leader)["items"]) == 1
+
+    # Re-join member, mark trip active for leader, then leader deletes the group trip.
+    service.join(member, service.create_invite(leader, trip)["code"], None)
+    with session_scope(service.database_url) as session:
+        session.add(ActiveTripSelectionModel(account_id=leader, trip_id=trip))
+
+    service.delete_group(leader, trip)
+
+    assert service.list(leader)["items"] == []
+    assert service.list(member)["items"] == []
+    with pytest.raises(IdentityError) as leader_gone:
+        service.detail(leader, trip)
+    assert leader_gone.value.status == 404
+    with pytest.raises(IdentityError) as member_gone:
+        service.detail(member, trip)
+    assert member_gone.value.status == 404
+    with session_scope(service.database_url) as session:
+        row = session.get(TripModel, trip)
+        assert row.lifecycle_state == "deleted"
+        assert row.deleted_at is not None
+        assert row.purge_after is not None
+        selection = session.get(ActiveTripSelectionModel, leader)
+        assert selection.trip_id is None

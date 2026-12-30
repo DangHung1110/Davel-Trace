@@ -1,3 +1,6 @@
+import pytest
+
+from BE.app.modules.routing import infrastructure as routing_infra
 from BE.app.modules.routing.domain import RouteResult, Stop, linear_interpolation, valid_geometry
 from BE.app.modules.routing.infrastructure import (
     OsrmRouteError, matrix_estimate, osrm_route, route_url,
@@ -168,3 +171,37 @@ def test_preview_places_allows_return_to_base_and_collapses_consecutive_duplicat
             poi_ids=["hotel", "hotel"], catalog=catalog, matrix={},
             trip_reader=TripReader(), route_provider=provider, estimate_provider=lambda *_: None,
         )
+
+
+def _three_stops():
+    return [Stop(str(i), str(i), str(i), 16.0 + i / 10, 108.1 + i / 10) for i in range(3)]
+
+
+def test_a_straight_leg_is_never_reported_as_a_real_route(monkeypatch):
+    def only_first_leg(url, _timeout):
+        if "108.300000" in url:
+            raise OSError("no road")
+        return {"code": "Ok", "routes": [{
+            "geometry": {"type": "LineString", "coordinates": [[108.1, 16.0], [108.2, 16.1]]},
+            "distance": 9000, "duration": 900}]}
+
+    monkeypatch.setattr(routing_infra, "_request_json", only_first_leg)
+    result = osrm_route(_three_stops())
+    assert result.is_real_route is False
+    assert result.quality == "interpolated"
+    assert result.warning
+    assert result.distance_m > 20_000  # the straight leg is counted too
+
+
+def test_osrm_attempts_share_one_time_budget(monkeypatch):
+    now = [0.0]
+
+    def slow(_url, timeout):
+        now[0] += timeout
+        raise TimeoutError
+
+    monkeypatch.setattr(routing_infra.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(routing_infra, "_request_json", slow)
+    with pytest.raises(OsrmRouteError):
+        osrm_route(_three_stops())
+    assert now[0] <= routing_infra.OSRM_TOTAL_BUDGET_S

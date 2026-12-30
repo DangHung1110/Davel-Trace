@@ -37,6 +37,11 @@ def cookie_name(state: str) -> str:
     return "davel_google_" + secret_hash(state)[:16]
 
 
+def is_mobile_callback(origin: str | None, settings: Settings) -> bool:
+    target = (settings.mobile_google_redirect_uri or "").strip()
+    return bool(target) and bool(origin) and origin == target
+
+
 def exchange_google_code(settings: Settings, code: str, verifier: str) -> dict:
     """Exchange only with Google's fixed TLS endpoint; do not log raw responses."""
     request = urllib.request.Request(
@@ -95,13 +100,17 @@ class GoogleFlow:
     def start(self, origin: str, terms_accepted: bool, client: str) -> tuple[str, str, str]:
         if not self.settings.google_configured:
             raise IdentityError("GOOGLE_NOT_CONFIGURED", "Đăng nhập Google chưa được cấu hình.", 503)
-        if origin not in self.settings.cors_origins or len(origin) > 255:
-            raise IdentityError("ORIGIN_NOT_ALLOWED", "Địa chỉ ứng dụng chưa được cho phép.", 400)
-        parsed = urllib.parse.urlsplit(origin)
-        if parsed.path or parsed.query or parsed.fragment or parsed.username or parsed.password:
+        mobile = is_mobile_callback(origin, self.settings)
+        if not mobile:
+            if origin not in self.settings.cors_origins or len(origin) > 255:
+                raise IdentityError("ORIGIN_NOT_ALLOWED", "Địa chỉ ứng dụng chưa được cho phép.", 400)
+            parsed = urllib.parse.urlsplit(origin)
+            if parsed.path or parsed.query or parsed.fragment or parsed.username or parsed.password:
+                raise IdentityError("ORIGIN_NOT_ALLOWED", "Địa chỉ ứng dụng không hợp lệ.", 400)
+            if self.settings.app_mode.value == "production" and parsed.scheme != "https":
+                raise IdentityError("ORIGIN_NOT_ALLOWED", "Ứng dụng phải dùng HTTPS.", 400)
+        elif len(origin) > 255:
             raise IdentityError("ORIGIN_NOT_ALLOWED", "Địa chỉ ứng dụng không hợp lệ.", 400)
-        if self.settings.app_mode.value == "production" and parsed.scheme != "https":
-            raise IdentityError("ORIGIN_NOT_ALLOWED", "Ứng dụng phải dùng HTTPS.", 400)
         if not terms_accepted:
             raise IdentityError("TERMS_REQUIRED", "Bạn cần đồng ý điều khoản để tiếp tục bằng Google.", 422)
         _rate_limiter.require("google_start", client, 10, 15)
@@ -181,7 +190,13 @@ class GoogleFlow:
         except IntegrityError:
             raise IdentityError("ACCOUNT_LINK_REQUIRED", "Tài khoản đã thay đổi. Hãy đăng nhập lại bằng phương thức hiện có.", 409) from None
 
-    def exchange(self, handoff: str, origin: str, correlation_id: str) -> dict:
+    def exchange(
+        self,
+        handoff: str,
+        origin: str,
+        correlation_id: str,
+        client_ip: str | None = None,
+    ) -> dict:
         with session_scope(self.settings.database_url) as session:
             attempt = session.scalar(select(GoogleLoginAttemptModel).where(
                 GoogleLoginAttemptModel.handoff_hash == secret_hash(handoff)
@@ -194,9 +209,22 @@ class GoogleFlow:
             if not account or account.status != "active":
                 raise IdentityError("ACCOUNT_NOT_ELIGIBLE", "Tài khoản chưa sẵn sàng đăng nhập.", 403)
             attempt.exchanged_at = now_utc()
-            record, access, refresh = self.identity._new_session(session, account, "Google / Davel Web", "web")
+            mobile = is_mobile_callback(origin, self.settings)
+            record, access, refresh = self.identity._new_session(
+                session,
+                account,
+                "Google / Davel Mobile" if mobile else "Google / Davel Web",
+                "mobile" if mobile else "web",
+                client_ip=client_ip,
+                replace_same_device=True,
+            )
             self.identity._audit(session, "google_login", "success", correlation_id,
                                  account.account_id, record.session_id)
             return self.identity._session_payload(
-                account, IdentityRepository(session).roles(account.account_id), record, access, refresh,
+                account,
+                IdentityRepository(session).roles(account.account_id),
+                record,
+                access,
+                refresh,
+                google_linked=True,
             )

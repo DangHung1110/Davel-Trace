@@ -125,6 +125,7 @@ class _DavelTraceAppState extends State<DavelTraceApp> {
       final live = AppState(
         repository,
         planningRepository: HttpPlanningRepository(api),
+        autoArchiveOverdueTrips: true,
       );
       _liveState = live;
       _offlineAccountId = accountId;

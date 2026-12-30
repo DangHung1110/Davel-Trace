@@ -6,6 +6,7 @@ import 'package:pointer_interceptor/pointer_interceptor.dart';
 
 import '../../../app_state.dart';
 import '../../../core/networking/api_client.dart';
+import '../../../shared/widgets/ai_assistant_chat.dart';
 import '../../../shared/widgets/app_alerts.dart';
 import '../../../shared/widgets/mvp3_components.dart';
 import '../../../theme/app_theme.dart';
@@ -41,8 +42,37 @@ class _MainShellState extends State<MainShell> {
   int _tripCollectionRequest = 0;
   late final Set<int> _visited = {0, widget.initialTab};
   bool _showManualRoute = false;
+  bool _aiBubbleDismissed = false;
+  int? _focusedMapStopIndex;
+  int _focusedMapStopTrigger = 0;
   Set<String> _groupTripIds = const {};
+  bool _inGroupWorkspace = false;
+  bool _syncingPersonalSelection = false;
   String? _requestedRouteKey;
+
+  late final List<GlobalKey<NavigatorState>> _tabNavKeys = List.generate(
+    4,
+    (_) => GlobalKey<NavigatorState>(),
+  );
+  late final List<int> _tabDepth = List<int>.filled(4, 0);
+  late final List<_TabStackObserver> _tabObservers = List.generate(
+    4,
+    (index) => _TabStackObserver(
+      onDepthChanged: (depth) {
+        if (!mounted || _tabDepth[index] == depth) return;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _tabDepth[index] != depth) {
+            setState(() => _tabDepth[index] = depth);
+          }
+        });
+      },
+    ),
+  );
+
+  NavigatorState get _activeNavigator =>
+      _tabNavKeys[_selectedIndex].currentState ?? Navigator.of(context);
+
+  bool get _canPopActiveTab => _tabDepth[_selectedIndex] > 0;
 
   @override
   void initState() {
@@ -86,12 +116,39 @@ class _MainShellState extends State<MainShell> {
             if (group['trip_id'] case final String id) id,
         },
       );
+      await _ensurePersonalActiveTrip();
     } catch (_) {
       // The group workspace has its own error and retry states.
     }
   }
 
+  Future<void> _ensurePersonalActiveTrip() async {
+    if (!mounted || _inGroupWorkspace || _syncingPersonalSelection) return;
+    final state = widget.state;
+    final active = state.activeTrip;
+    if (active == null || !_groupTripIds.contains(active.id)) return;
+    final personal = state.trips
+        .where((trip) => !_groupTripIds.contains(trip.id))
+        .firstOrNull;
+    _syncingPersonalSelection = true;
+    try {
+      if (personal != null) {
+        await state.selectTrip(personal);
+      } else {
+        await state.clearActiveTrip();
+      }
+    } catch (_) {
+      // Keep UI responsive if switching active trip fails offline.
+    } finally {
+      _syncingPersonalSelection = false;
+    }
+  }
+
   void _select(int index, {bool manualRoute = false}) {
+    final alreadySelected = _selectedIndex == index;
+    if (alreadySelected) {
+      _tabNavKeys[index].currentState?.popUntil((route) => route.isFirst);
+    }
     setState(() {
       _selectedIndex = index;
       _visited.add(index);
@@ -102,14 +159,69 @@ class _MainShellState extends State<MainShell> {
     });
   }
 
+  void _openTripsCollection() {
+    _tabNavKeys[0].currentState?.popUntil((route) => route.isFirst);
+    _tripCollectionRequest++;
+    _select(0);
+  }
+
   void _openItineraryFromMap() {
+    if (widget.state.activeTrip == null) {
+      _openTripsCollection();
+      return;
+    }
+    _tabNavKeys[0].currentState?.popUntil((route) => route.isFirst);
     _tripDetailRequest++;
     _select(0);
   }
 
+  void _openMapAtStop(int stopIndex, {bool manualRoute = false}) {
+    _tabNavKeys[1].currentState?.popUntil((route) => route.isFirst);
+    setState(() {
+      _selectedIndex = 1;
+      _visited.add(1);
+      _showManualRoute = manualRoute;
+      _focusedMapStopIndex = stopIndex;
+      _focusedMapStopTrigger++;
+      _requestedRouteKey = null;
+    });
+  }
+
+  Future<void> _openCreateTrip() async {
+    final state = widget.state;
+    try {
+      final created = await TripsScreen.createTrip(context, state);
+      if (!mounted || created == null) return;
+      _tabNavKeys[0].currentState?.popUntil((route) => route.isFirst);
+      _tripDetailRequest++;
+      _select(0);
+      showAppSuccess(context, 'Đã tạo chuyến đi "${created.title}".');
+    } catch (_) {
+      if (mounted) {
+        showAppError(
+          context,
+          state.errorMessage ?? 'Không thể tạo chuyến đi. Hãy thử lại.',
+        );
+      }
+    }
+  }
+
   Future<void> _openQuickPlanning() async {
     final state = widget.state;
-    if (state.activeTrip == null) {
+    final active = state.activeTrip;
+    final activeIsGroup = active != null && _groupTripIds.contains(active.id);
+    if (active == null || activeIsGroup) {
+      final personalTrips = state.trips
+          .where((trip) => !_groupTripIds.contains(trip.id))
+          .toList();
+      if (personalTrips.isNotEmpty) {
+        _openTripsCollection();
+        showAppInfo(
+          context,
+          'Chọn một chuyến cá nhân trong danh sách để lập lịch.',
+        );
+        return;
+      }
       try {
         final created = await TripsScreen.createTrip(context, state);
         if (!mounted || created == null) return;
@@ -126,12 +238,38 @@ class _MainShellState extends State<MainShell> {
     if (!mounted) return;
     final tripId = state.activeTrip?.id;
     final isGroupTrip = tripId != null && _groupTripIds.contains(tripId);
-    await Navigator.of(context).push<void>(
+    // Switch to Lịch trình tab if currently on full-screen Map so bottom bar stays visible.
+    if (_selectedIndex == 1) {
+      _select(0);
+    }
+    final nav =
+        _tabNavKeys[_selectedIndex].currentState ?? Navigator.of(context);
+    await nav.push<void>(
       MaterialPageRoute(
         builder: (_) => PlanningScreen(
           state: state,
           groupApi: isGroupTrip ? widget.api : null,
+          onOpenMap: () => _select(1),
         ),
+      ),
+    );
+  }
+
+  void _openAiAssistant() {
+    final state = widget.state;
+    final tripId = state.activeTrip?.id;
+    final isGroupTrip = tripId != null && _groupTripIds.contains(tripId);
+    unawaited(
+      showAiAssistantChat(
+        context,
+        state: state,
+        isGroup: isGroupTrip,
+        onOpenPlanning: () {
+          if (mounted) unawaited(_openQuickPlanning());
+        },
+        onNeedTrip: () {
+          if (mounted) unawaited(TripsScreen.createTrip(context, state));
+        },
       ),
     );
   }
@@ -157,7 +295,7 @@ class _MainShellState extends State<MainShell> {
           ];
         },
       );
-      await Navigator.of(context).push<void>(
+      await _activeNavigator.push<void>(
         MaterialPageRoute(
           builder: (_) => GroupTripsScreen(
             api: ApiClient(client: sample, baseUrl: 'https://sample.invalid'),
@@ -167,7 +305,10 @@ class _MainShellState extends State<MainShell> {
             openPlanning: (_) async {},
             onSignIn: widget.auth?.status == AuthStatus.demo
                 ? () {
-                    Navigator.of(context).popUntil((route) => route.isFirst);
+                    Navigator.of(
+                      context,
+                      rootNavigator: true,
+                    ).popUntil((route) => route.isFirst);
                     widget.auth?.leaveDemo();
                   }
                 : null,
@@ -178,93 +319,123 @@ class _MainShellState extends State<MainShell> {
       return;
     }
     final state = widget.state;
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (routeContext) => AnimatedBuilder(
-          animation: state,
-          builder: (context, _) => GroupTripsScreen(
-            api: api,
-            ownedTrips: state.trips,
-            openExpensesOnSelection: expenses,
-            createTrip: () => TripsScreen.createTrip(context, state),
-            editTrip: (id) async {
-              try {
-                final (trip, _, _) = await state.repository.getTrip(id);
-                if (!routeContext.mounted) return;
-                await state.selectTrip(trip);
-                if (!routeContext.mounted || state.activeTrip?.id != id) return;
-                await ItineraryScreen(
-                  state: state,
-                  groupApi: api,
-                  onOpenMap: () => _select(1),
-                ).openTripEditor(routeContext, trip: state.activeTrip!);
-              } catch (_) {
-                if (routeContext.mounted) {
-                  showAppError(
-                    routeContext,
-                    state.errorMessage ?? 'Không thể mở thông tin chuyến đi.',
-                  );
+    _inGroupWorkspace = true;
+    try {
+      await _activeNavigator.push<void>(
+        MaterialPageRoute(
+          builder: (routeContext) => AnimatedBuilder(
+            animation: state,
+            builder: (context, _) => GroupTripsScreen(
+              api: api,
+              ownedTrips: state.trips,
+              openExpensesOnSelection: expenses,
+              createTrip: () =>
+                  TripsScreen.createTrip(context, state, isGroup: true),
+              onGroupEnabled: (id) {
+                if (mounted && !_groupTripIds.contains(id)) {
+                  setState(() => _groupTripIds = {..._groupTripIds, id});
                 }
-              }
-            },
-            openPlanning: (id) async {
-              try {
-                final trip =
-                    state.trips.where((trip) => trip.id == id).firstOrNull ??
-                    (await state.repository.getTrip(id)).$1;
-                if (!routeContext.mounted) return;
-                await state.selectTrip(trip);
-                if (!routeContext.mounted || state.activeTrip?.id != id) return;
-                await Navigator.of(routeContext).push<void>(
-                  MaterialPageRoute(
-                    builder: (_) => PlanningScreen(state: state, groupApi: api),
-                  ),
-                );
-              } catch (_) {
-                if (routeContext.mounted) {
-                  showAppError(
-                    routeContext,
-                    state.errorMessage ?? 'Không thể mở lập lịch cho nhóm.',
-                  );
+              },
+              onTripDeleted: (id) async {
+                if (mounted) {
+                  setState(() {
+                    _groupTripIds = {..._groupTripIds}..remove(id);
+                  });
                 }
-              }
-            },
-            openReplan: (id) async {
-              try {
-                final trip =
-                    state.trips.where((trip) => trip.id == id).firstOrNull ??
-                    (await state.repository.getTrip(id)).$1;
-                if (!routeContext.mounted) return;
-                await state.selectTrip(trip);
-                if (!routeContext.mounted || state.activeTrip?.id != id) return;
-                await Navigator.of(routeContext).push<void>(
-                  MaterialPageRoute(
-                    builder: (_) => GroupReplanScreen(
-                      state: state,
-                      api: api,
-                      trip: state.activeTrip!,
+                if (mounted &&
+                    identical(state, widget.state) &&
+                    widget.auth?.status == AuthStatus.authenticated) {
+                  await state.refresh();
+                }
+              },
+              editTrip: (id) async {
+                try {
+                  final (trip, _, _) = await state.repository.getTrip(id);
+                  if (!routeContext.mounted) return;
+                  await state.selectTrip(trip);
+                  if (!routeContext.mounted || state.activeTrip?.id != id) {
+                    return;
+                  }
+                  await ItineraryScreen(
+                    state: state,
+                    groupApi: api,
+                    onOpenMap: () => _select(1),
+                  ).openTripEditor(routeContext, trip: state.activeTrip!);
+                } catch (_) {
+                  if (routeContext.mounted) {
+                    showAppError(
+                      routeContext,
+                      state.errorMessage ?? 'Không thể mở thông tin chuyến đi.',
+                    );
+                  }
+                }
+              },
+              openPlanning: (id) async {
+                try {
+                  final trip =
+                      state.trips.where((trip) => trip.id == id).firstOrNull ??
+                      (await state.repository.getTrip(id)).$1;
+                  if (!routeContext.mounted) return;
+                  await state.selectTrip(trip);
+                  if (!routeContext.mounted || state.activeTrip?.id != id) {
+                    return;
+                  }
+                  await Navigator.of(routeContext).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          PlanningScreen(state: state, groupApi: api),
                     ),
-                  ),
-                );
-              } catch (_) {
-                if (routeContext.mounted) {
-                  showAppError(
-                    routeContext,
-                    state.errorMessage ?? 'Không thể mở lập lại lịch nhóm.',
                   );
+                } catch (_) {
+                  if (routeContext.mounted) {
+                    showAppError(
+                      routeContext,
+                      state.errorMessage ?? 'Không thể mở lập lịch cho nhóm.',
+                    );
+                  }
                 }
-              }
-            },
+              },
+              openReplan: (id) async {
+                try {
+                  final trip =
+                      state.trips.where((trip) => trip.id == id).firstOrNull ??
+                      (await state.repository.getTrip(id)).$1;
+                  if (!routeContext.mounted) return;
+                  await state.selectTrip(trip);
+                  if (!routeContext.mounted || state.activeTrip?.id != id) {
+                    return;
+                  }
+                  await Navigator.of(routeContext).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => GroupReplanScreen(
+                        state: state,
+                        api: api,
+                        trip: state.activeTrip!,
+                      ),
+                    ),
+                  );
+                } catch (_) {
+                  if (routeContext.mounted) {
+                    showAppError(
+                      routeContext,
+                      state.errorMessage ?? 'Không thể mở lập lại lịch nhóm.',
+                    );
+                  }
+                }
+              },
+            ),
           ),
         ),
-      ),
-    );
-    if (mounted) unawaited(_loadGroupTripIds());
+      );
+    } finally {
+      _inGroupWorkspace = false;
+    }
     if (mounted &&
         identical(state, widget.state) &&
         widget.auth?.status == AuthStatus.authenticated) {
       await state.refresh();
     }
+    if (mounted) await _loadGroupTripIds();
   }
 
   @override
@@ -277,16 +448,30 @@ class _MainShellState extends State<MainShell> {
     final t = context.mvp3;
     final state = widget.state;
     final savedPlan = state.savedPlanForSelectedDay;
-    final stops = state.activitiesForSelectedDay
-        .where((activity) => activity.poiId != null)
-        .map(
-          (activity) => MapStop.fromActivity(
-            activity,
-            place: state.mapPlaces[activity.poiId],
-          ),
-        )
-        .where((stop) => stop.hasLocation)
-        .toList();
+    final manualStopsWithPoi = <(String, MapStop)>[];
+    for (final activity in state.activitiesForSelectedDay) {
+      final poiId = activity.poiId;
+      if (poiId == null || poiId.isEmpty) continue;
+      final stop = MapStop.fromActivity(
+        activity,
+        place: state.mapPlaces[poiId],
+      );
+      if (stop.hasLocation) {
+        manualStopsWithPoi.add((poiId, stop));
+      }
+    }
+    final stops = manualStopsWithPoi.map((entry) => entry.$2).toList();
+    final selectedDayIndex =
+        state.activeTrip == null || state.selectedTripDate == null
+        ? 1
+        : (state.selectedTripDate!
+                      .difference(state.activeTrip!.startDate)
+                      .inDays +
+                  1)
+              .clamp(1, 14);
+    final manualSignature = manualStopsWithPoi
+        .map((entry) => '${entry.$1}:${entry.$2.time}')
+        .join(',');
     if (_selectedIndex == 1 &&
         (_showManualRoute || savedPlan == null) &&
         state.routePreview == null &&
@@ -309,56 +494,91 @@ class _MainShellState extends State<MainShell> {
     final pages = IndexedStack(
       index: _selectedIndex,
       children: [
-        TripsScreen(
-          state: state,
-          onOpenGroups:
-              widget.auth == null &&
-                  state.repository is! DemoManagementRepository
-              ? null
-              : _openGroups,
-          groupTripIds: _groupTripIds,
-          groupApi: widget.api,
-          onOpenMap: () => _select(1),
-          onOpenManualMap: () => _select(1, manualRoute: true),
-          detailRequest: _tripDetailRequest,
-          collectionRequest: _tripCollectionRequest,
+        _TabNavigator(
+          navigatorKey: _tabNavKeys[0],
+          observer: _tabObservers[0],
+          child: TripsScreen(
+            state: state,
+            onOpenGroups:
+                widget.auth == null &&
+                    state.repository is! DemoManagementRepository
+                ? null
+                : _openGroups,
+            groupTripIds: _groupTripIds,
+            groupApi: widget.api,
+            onOpenMap: () => _select(1),
+            onOpenManualMap: () => _select(1, manualRoute: true),
+            onFocusStopOnMap: _openMapAtStop,
+            onRefreshGroups: () => unawaited(_loadGroupTripIds()),
+            detailRequest: _tripDetailRequest,
+            collectionRequest: _tripCollectionRequest,
+          ),
         ),
-        if (_visited.contains(1) && savedPlan != null && !_showManualRoute)
-          PlannedRouteMap(
-            key: ValueKey((savedPlan.versionId, state.selectedTripDate)),
-            plan: savedPlan.plan,
-            tripId: savedPlan.tripId,
-            repository: state.repository,
-            resolvePlace: (id) async =>
-                state.mapPlaces[id] ?? await state.repository.getPoiDetails(id),
-            title: state.activeTrip!.title,
-            isActive: _selectedIndex == 1,
-            onBack: _openItineraryFromMap,
-          )
-        else if (_visited.contains(1))
-          MapScreen(
-            isActive: _selectedIndex == 1,
-            stops: stops,
-            planRevision: state.itinerary?.version ?? 0,
-            tripTitle: state.activeTrip?.title,
-            routePreview: state.routePreview,
-            onOpenItinerary: _openItineraryFromMap,
-          )
-        else
-          const SizedBox.shrink(),
-        ExpensesScreen(
-          state: state,
-          onOpenGroupExpenses:
-              widget.auth == null &&
-                  state.repository is! DemoManagementRepository
-              ? null
-              : () => _openGroups(expenses: true),
-          onOpenTrips: () {
-            _tripCollectionRequest++;
-            _select(0);
-          },
+        _TabNavigator(
+          navigatorKey: _tabNavKeys[1],
+          observer: _tabObservers[1],
+          child: _visited.contains(1) && savedPlan != null && !_showManualRoute
+              ? PlannedRouteMap(
+                  key: ValueKey((
+                    savedPlan.versionId,
+                    state.selectedTripDate,
+                    manualSignature,
+                  )),
+                  plan: savedPlan.plan,
+                  tripId: savedPlan.tripId,
+                  repository: state.repository,
+                  resolvePlace: (id) async =>
+                      state.mapPlaces[id] ??
+                      await state.repository.getPoiDetails(id),
+                  title: state.activeTrip!.title,
+                  initialDay: selectedDayIndex,
+                  extraStops: manualStopsWithPoi,
+                  extraStopsDay: selectedDayIndex,
+                  isActive: _selectedIndex == 1 && _tabDepth[1] == 0,
+                  hasFloatingDock: true,
+                  focusStopIndex: _focusedMapStopIndex,
+                  focusStopTrigger: _focusedMapStopTrigger,
+                  onBack: _openItineraryFromMap,
+                  onOpenTrips: _openTripsCollection,
+                )
+              : _visited.contains(1)
+              ? MapScreen(
+                  isActive: _selectedIndex == 1 && _tabDepth[1] == 0,
+                  stops: stops,
+                  planRevision: state.itinerary?.version ?? 0,
+                  tripTitle: state.activeTrip?.title,
+                  routePreview: state.routePreview,
+                  focusStopIndex: _focusedMapStopIndex,
+                  focusStopTrigger: _focusedMapStopTrigger,
+                  onOpenItinerary: _openItineraryFromMap,
+                  onOpenTrips: _openTripsCollection,
+                  onRetryRoute: () => unawaited(state.loadRoutePreview()),
+                )
+              : const SizedBox.shrink(),
         ),
-        AccountScreen(state: state, controller: widget.auth),
+        _TabNavigator(
+          navigatorKey: _tabNavKeys[2],
+          observer: _tabObservers[2],
+          child: ExpensesScreen(
+            state: state,
+            groupTripIds: _groupTripIds,
+            onOpenGroupExpenses:
+                widget.auth == null &&
+                    state.repository is! DemoManagementRepository
+                ? null
+                : () => _openGroups(expenses: true),
+            onOpenTrips: () {
+              _tabNavKeys[0].currentState?.popUntil((route) => route.isFirst);
+              _tripCollectionRequest++;
+              _select(0);
+            },
+          ),
+        ),
+        _TabNavigator(
+          navigatorKey: _tabNavKeys[3],
+          observer: _tabObservers[3],
+          child: AccountScreen(state: state, controller: widget.auth),
+        ),
       ],
     );
 
@@ -372,7 +592,7 @@ class _MainShellState extends State<MainShell> {
                 sync.conflictCount > 0 ||
                 sync.failedCount > 0)
           OfflineSyncBanner(state: state),
-        if (state.errorMessage != null)
+        if (state.errorMessage != null && !_canPopActiveTab)
           _StaleDataBanner(
             message: state.errorMessage!,
             onRetry: state.refresh,
@@ -394,66 +614,95 @@ class _MainShellState extends State<MainShell> {
                     ? Mvp3Spacing.desktopMapSectionWidth
                     : Mvp3Spacing.desktopSectionWidth)
               : null;
-          return Scaffold(
-            key: const Key('desktop-shell'),
-            backgroundColor: t.ground,
-            body: SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(Mvp3Spacing.desktopPadding),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+          return PopScope(
+            canPop: !_canPopActiveTab,
+            onPopInvokedWithResult: (didPop, _) {
+              if (!didPop && _canPopActiveTab) {
+                _tabNavKeys[_selectedIndex].currentState?.maybePop();
+              }
+            },
+            child: Scaffold(
+              key: const Key('desktop-shell'),
+              backgroundColor: t.ground,
+              body: SafeArea(
+                child: Stack(
                   children: [
-                    _DesktopSidebar(
-                      selectedIndex: _selectedIndex,
-                      hasGroups:
-                          widget.auth != null ||
-                          state.repository is DemoManagementRepository,
-                      onSelect: (index) {
-                        HapticFeedback.selectionClick();
-                        if (index == 0) _tripCollectionRequest++;
-                        _select(index);
-                      },
-                      onOpenPlanning: _openQuickPlanning,
-                      onOpenGroups: _openGroups,
-                    ),
-                    const SizedBox(width: Mvp3Spacing.desktopGap),
-                    if (mainWidth != null)
-                      SizedBox(
-                        width: mainWidth,
-                        child: _DesktopPanel(
-                          child: Column(
-                            children: [
-                              statusBanners,
-                              Expanded(child: pages),
-                            ],
-                          ),
-                        ),
-                      )
-                    else
-                      Expanded(
-                        child: _DesktopPanel(
-                          child: Column(
-                            children: [
-                              statusBanners,
-                              Expanded(child: pages),
-                            ],
-                          ),
-                        ),
-                      ),
-                    if (showThirdColumn) ...[
-                      const SizedBox(width: Mvp3Spacing.desktopGap),
-                      Expanded(
-                        child: _DesktopPanel(
-                          child: _DesktopContextPane(
+                    Padding(
+                      padding: const EdgeInsets.all(Mvp3Spacing.desktopPadding),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _DesktopSidebar(
                             selectedIndex: _selectedIndex,
-                            state: state,
-                            onOpenMap: () => _select(1),
-                            onOpenItinerary: _openItineraryFromMap,
+                            hasGroups:
+                                widget.auth != null ||
+                                state.repository is DemoManagementRepository,
+                            onSelect: (index) {
+                              HapticFeedback.selectionClick();
+                              if (index == 0) {
+                                _tabNavKeys[0].currentState?.popUntil(
+                                  (route) => route.isFirst,
+                                );
+                                _tripCollectionRequest++;
+                              }
+                              _select(index);
+                            },
                             onOpenPlanning: _openQuickPlanning,
+                            onOpenGroups: _openGroups,
                           ),
+                          const SizedBox(width: Mvp3Spacing.desktopGap),
+                          if (mainWidth != null)
+                            SizedBox(
+                              width: mainWidth,
+                              child: _DesktopPanel(
+                                child: Column(
+                                  children: [
+                                    statusBanners,
+                                    Expanded(child: pages),
+                                  ],
+                                ),
+                              ),
+                            )
+                          else
+                            Expanded(
+                              child: _DesktopPanel(
+                                child: Column(
+                                  children: [
+                                    statusBanners,
+                                    Expanded(child: pages),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          if (showThirdColumn) ...[
+                            const SizedBox(width: Mvp3Spacing.desktopGap),
+                            Expanded(
+                              child: _DesktopPanel(
+                                child: _DesktopContextPane(
+                                  selectedIndex: _selectedIndex,
+                                  state: state,
+                                  onOpenMap: () => _select(1),
+                                  onOpenItinerary: _openItineraryFromMap,
+                                  onOpenPlanning: _openQuickPlanning,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    if (!state.isDemoManagement &&
+                        _selectedIndex == 0 &&
+                        !_aiBubbleDismissed)
+                      Positioned.fill(
+                        child: AiAssistantFloatingBubble(
+                          state: state,
+                          bottomMargin: 24,
+                          onTap: _openAiAssistant,
+                          onDismiss: () =>
+                              setState(() => _aiBubbleDismissed = true),
                         ),
                       ),
-                    ],
                   ],
                 ),
               ),
@@ -461,50 +710,73 @@ class _MainShellState extends State<MainShell> {
           );
         }
 
-        // Phone / narrow viewport (< 960px): exact MVP 3 mobile chrome
-        // Keep a single Stack tree so switching to/from Map preserves
-        // IndexedStack state (e.g., TripsScreen._detail).
-        final isMap = _selectedIndex == 1;
-        return Scaffold(
-          key: const Key('phone-shell'),
-          backgroundColor: t.paper,
-          body: SafeArea(
-            child: Stack(
-              children: [
-                Column(
-                  children: [
-                    statusBanners,
-                    Expanded(child: pages),
-                    if (!isMap)
-                      _PhoneBottomBar(
-                        selectedIndex: _selectedIndex,
-                        onSelect: (index) {
-                          HapticFeedback.selectionClick();
-                          if (index == 0) _tripCollectionRequest++;
-                          _select(index);
-                        },
-                        onCenterAction: _openQuickPlanning,
-                      ),
-                  ],
-                ),
-                if (isMap)
-                  Positioned(
-                    left: 14,
-                    right: 14,
-                    bottom: 14,
-                    child: PointerInterceptor(
-                      child: _PhoneFloatingMapDock(
-                        selectedIndex: _selectedIndex,
-                        onSelect: (index) {
-                          HapticFeedback.selectionClick();
-                          if (index == 0) _tripCollectionRequest++;
-                          _select(index);
-                        },
-                        onCenterAction: _openQuickPlanning,
+        // Phone / narrow viewport (< 960px): persistent bottom navigation bar
+        // stays visible across every pushed sub-screen via nested tab navigators.
+        final isMapRoot = _selectedIndex == 1 && _tabDepth[1] == 0;
+        final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 120;
+        void handlePhoneTabTap(int index) {
+          HapticFeedback.selectionClick();
+          if (index == 0) {
+            _tabNavKeys[0].currentState?.popUntil((route) => route.isFirst);
+            _tripCollectionRequest++;
+          }
+          _select(index);
+        }
+
+        return PopScope(
+          canPop: !_canPopActiveTab,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop && _canPopActiveTab) {
+              _tabNavKeys[_selectedIndex].currentState?.maybePop();
+            }
+          },
+          child: Scaffold(
+            key: const Key('phone-shell'),
+            backgroundColor: t.paper,
+            body: SafeArea(
+              child: Stack(
+                children: [
+                  Column(
+                    children: [
+                      statusBanners,
+                      Expanded(child: pages),
+                      if (!isMapRoot && !keyboardOpen)
+                        _PhoneBottomBar(
+                          selectedIndex: _selectedIndex,
+                          onSelect: handlePhoneTabTap,
+                          onCenterAction: _openCreateTrip,
+                        ),
+                    ],
+                  ),
+                  if (isMapRoot && !keyboardOpen)
+                    Positioned(
+                      left: 14,
+                      right: 14,
+                      bottom: 14,
+                      child: PointerInterceptor(
+                        child: _PhoneFloatingMapDock(
+                          selectedIndex: _selectedIndex,
+                          onSelect: handlePhoneTabTap,
+                          onCenterAction: _openCreateTrip,
+                        ),
                       ),
                     ),
-                  ),
-              ],
+                  if (!state.isDemoManagement &&
+                      _selectedIndex == 0 &&
+                      !_aiBubbleDismissed &&
+                      !keyboardOpen &&
+                      !_canPopActiveTab)
+                    Positioned.fill(
+                      child: AiAssistantFloatingBubble(
+                        state: state,
+                        bottomMargin: 80,
+                        onTap: _openAiAssistant,
+                        onDismiss: () =>
+                            setState(() => _aiBubbleDismissed = true),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         );
@@ -601,8 +873,8 @@ class _DesktopSidebar extends StatelessWidget {
             ),
             _SidebarNavItem(
               key: const Key('quick-plan-tab'),
-              icon: Icons.auto_awesome_outlined,
-              selectedIcon: Icons.auto_awesome_rounded,
+              icon: Icons.explore_outlined,
+              selectedIcon: Icons.explore_rounded,
               label: 'Lập lịch',
               selected: false,
               onTap: onOpenPlanning,
@@ -850,7 +1122,8 @@ class _DesktopContextPane extends StatelessWidget {
             ),
             Mvp3ListRow(
               icon: Icons.calendar_today_outlined,
-              title: trip.startDate.month == trip.endDate.month &&
+              title:
+                  trip.startDate.month == trip.endDate.month &&
                       trip.startDate.year == trip.endDate.year
                   ? '${trip.startDate.day} – ${trip.endDate.day} tháng ${trip.endDate.month}'
                   : '${trip.startDate.day}/${trip.startDate.month} – ${trip.endDate.day}/${trip.endDate.month}',
@@ -885,8 +1158,7 @@ class _DesktopContextPane extends StatelessWidget {
               Mvp3StateNotice(
                 icon: Icons.explore_outlined,
                 message: 'Chưa có điểm dừng cho ngày này',
-                detail:
-                    'Tạo lịch trình AI hoặc thêm điểm dừng để xem tuyến đường trên bản đồ.',
+                detail: 'Tạo lịch trình AI hoặc thêm điểm dừng để xem tuyến đường trên bản đồ.',
                 actionLabel: 'Lập lịch AI',
                 onAction: onOpenPlanning,
               )
@@ -897,7 +1169,8 @@ class _DesktopContextPane extends StatelessWidget {
                   timeText: plannedStops[i]['start']?.toString() ?? '',
                   title:
                       plannedStops[i]['name']?.toString() ??
-                      state.mapPlaces[plannedStops[i]['poi_id']?.toString()]
+                      state
+                          .mapPlaces[plannedStops[i]['poi_id']?.toString()]
                           ?.name ??
                       'Điểm dừng ${i + 1}',
                   subtitle: [
@@ -992,7 +1265,7 @@ class _PhoneBottomBar extends StatelessWidget {
             onTap: () => onSelect(0),
           ),
           Tooltip(
-            message: 'Lập lịch AI',
+            message: 'Tạo chuyến đi',
             child: Material(
               key: const Key('quick-plan-tab'),
               color: t.accent,
@@ -1148,7 +1421,7 @@ class _PhoneFloatingMapDock extends StatelessWidget {
           Positioned(
             bottom: 8,
             child: Tooltip(
-              message: 'Lập lịch AI',
+              message: 'Tạo chuyến đi',
               child: Material(
                 key: const Key('quick-plan-tab'),
                 color: t.accent,
@@ -1313,7 +1586,8 @@ class OfflineSyncBanner extends StatelessWidget {
                                 'Có thay đổi cần bạn xem lại trước khi đồng bộ.',
                                 kind: AppAlertKind.warning,
                               );
-                            } else if (after != null && after.pendingCount > 0) {
+                            } else if (after != null &&
+                                after.pendingCount > 0) {
                               showAppError(
                                 context,
                                 'Chưa thể đồng bộ lúc này. Kiểm tra mạng rồi thử lại.',
@@ -1367,6 +1641,87 @@ class _StaleDataBanner extends StatelessWidget {
         actionKey: const Key('retry-stale-data-button'),
         onAction: onRetry,
         onDismiss: onDismiss,
+      ),
+    );
+  }
+}
+
+class _TabStackObserver extends NavigatorObserver {
+  _TabStackObserver({required this.onDepthChanged});
+
+  final ValueChanged<int> onDepthChanged;
+  int _depth = 0;
+
+  void _emit() => onDepthChanged(_depth);
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (previousRoute != null) {
+      _depth++;
+      _emit();
+    }
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (_depth > 0) {
+      _depth--;
+      _emit();
+    }
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (_depth > 0) {
+      _depth--;
+      _emit();
+    }
+  }
+}
+
+/// Nested Navigator per tab that keeps its root widget reactively synced with
+/// MainShell state updates while allowing pushed sub-screens to sit cleanly
+/// above the persistent bottom navigation bar.
+class _TabNavigator extends StatefulWidget {
+  const _TabNavigator({
+    required this.navigatorKey,
+    required this.observer,
+    required this.child,
+  });
+
+  final GlobalKey<NavigatorState> navigatorKey;
+  final NavigatorObserver observer;
+  final Widget child;
+
+  @override
+  State<_TabNavigator> createState() => _TabNavigatorState();
+}
+
+class _TabNavigatorState extends State<_TabNavigator> {
+  late final ValueNotifier<Widget> _root = ValueNotifier<Widget>(widget.child);
+
+  @override
+  void didUpdateWidget(covariant _TabNavigator oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _root.value = widget.child;
+  }
+
+  @override
+  void dispose() {
+    _root.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Navigator(
+      key: widget.navigatorKey,
+      observers: [widget.observer],
+      onGenerateRoute: (_) => MaterialPageRoute<void>(
+        builder: (_) => ValueListenableBuilder<Widget>(
+          valueListenable: _root,
+          builder: (_, child, _) => child,
+        ),
       ),
     );
   }

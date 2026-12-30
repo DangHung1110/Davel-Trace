@@ -138,6 +138,13 @@ class AiAssistanceService:
                     unresolved.append(value)
                     continue
                 candidates = resolve_name_candidates(catalog, value)
+                if not candidates and constraint == "must_visit":
+                    matched_areas = areas_in_text(value)
+                    if matched_areas:
+                        for area_code in matched_areas:
+                            if area_code not in areas:
+                                areas.append(area_code)
+                        continue
                 if len(candidates) != 1:
                     place_resolutions.append({
                         "constraint": constraint,

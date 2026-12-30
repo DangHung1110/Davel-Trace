@@ -14,7 +14,9 @@ from BE.app.modules.identity.service import IdentityError
 from BE.app.modules.routing.application import preview, preview_places
 
 router = APIRouter(tags=["routing"])
-MAP_ARCHIVE_PATH = Path(__file__).resolve().parents[4] / "data" / "danang.pmtiles"
+_REPO_ROOT = Path(__file__).resolve().parents[4]
+MAP_ARCHIVE_PATH = _REPO_ROOT / "data" / "danang.pmtiles"
+MAP_EMBED_PATH = _REPO_ROOT / "FE" / "web" / "map_embed.html"
 
 
 @router.get("/v1/maps/danang.pmtiles")
@@ -24,6 +26,18 @@ def map_archive():
         raise HTTPException(status_code=503, detail="Bản đồ tạm thời chưa khả dụng.")
     return FileResponse(MAP_ARCHIVE_PATH, media_type="application/vnd.pmtiles",
                         headers={"Cache-Control": "public, max-age=86400"})
+
+
+@router.get("/v1/maps/embed")
+def map_embed():
+    """Public 3D MapLibre + PMTiles embed page shared by mobile WebViews."""
+    if not MAP_EMBED_PATH.is_file():
+        raise HTTPException(status_code=503, detail="Bản đồ 3D tạm thời chưa khả dụng.")
+    return FileResponse(
+        MAP_EMBED_PATH,
+        media_type="text/html; charset=utf-8",
+        headers={"Cache-Control": "public, max-age=300"},
+    )
 
 
 class RoutePreviewBody(BaseModel):

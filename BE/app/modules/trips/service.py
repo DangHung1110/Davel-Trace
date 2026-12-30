@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select, text, update
 
 from BE.app.core.config import get_settings
 from BE.app.core.request_context import get_correlation_id
@@ -41,6 +41,19 @@ def overlap_warnings(activities) -> list[str]:
                 f"{previous.title} trùng thời gian với {current.title}."
             )
     return warnings
+
+
+def _detach_trip_group(session, trip_id) -> None:
+    """Detach group workspace linkage when an archived/deleted trip is restored or purged."""
+    try:
+        with session.begin_nested():
+            session.execute(
+                text("DELETE FROM trip_groups WHERE trip_id = :trip_id"),
+                {"trip_id": trip_id},
+            )
+    except Exception:
+        # Minimal unit databases without trip_groups can safely ignore this cleanup.
+        pass
 
 
 def mark_trip_needs_review(session, trip) -> None:
@@ -117,7 +130,10 @@ class TripService:
 
     def get(self, principal, trip_id, include_deleted=False):
         with session_scope(get_settings().database_url) as session:
-            return trip_public(session, owned_trip(session, principal.account_id, trip_id, include_deleted=include_deleted))
+            row = owned_trip(session, principal.account_id, trip_id, include_deleted=include_deleted)
+            if row.lifecycle_state == "purged":
+                raise IdentityError("NOT_FOUND", "Không tìm thấy chuyến đi.", 404)
+            return trip_public(session, row)
 
     def create(self, principal, data, key):
         try: validate_trip(data)
@@ -218,18 +234,25 @@ class TripService:
             now = datetime.now(timezone.utc)
             if ((action == "archive" and row.lifecycle_state == "archived") or
                     (action == "restore" and row.lifecycle_state == "available") or
-                    (action == "delete" and row.lifecycle_state == "deleted")) and expected_version in (row.version, row.version - 1):
+                    (action == "delete" and row.lifecycle_state == "deleted") or
+                    (action == "purge" and row.lifecycle_state == "purged")) and expected_version in (row.version, row.version - 1):
                 return trip_public(session, row)
             if row.version != expected_version: raise IdentityError("VERSION_CONFLICT", "Chuyến đi đã thay đổi.", 409)
             if action == "archive" and row.lifecycle_state == "available": row.lifecycle_state, row.archived_at = "archived", now
             elif action == "restore" and row.lifecycle_state in ("archived", "deleted"):
                 if row.lifecycle_state == "deleted" and row.purge_after and row.purge_after <= now: raise IdentityError("STATE_CONFLICT", "Đã hết thời gian khôi phục.", 409)
                 row.lifecycle_state, row.archived_at, row.deleted_at, row.purge_after = "available", None, None, None
+                _detach_trip_group(session, row.trip_id)
             elif action == "delete" and row.lifecycle_state in ("available", "archived"):
                 row.lifecycle_state, row.deleted_at, row.purge_after = "deleted", now, now + timedelta(days=30)
+            elif action == "purge" and row.lifecycle_state in ("archived", "deleted"):
+                row.lifecycle_state = "purged"
+                row.deleted_at = row.deleted_at or now
+                row.purge_after = now
+                _detach_trip_group(session, row.trip_id)
             else: raise IdentityError("STATE_CONFLICT", "Trạng thái chuyến đi không phù hợp.", 409)
             selection = session.get(ActiveTripSelectionModel, principal.account_id, with_for_update=True)
-            if selection and selection.trip_id == row.trip_id and action in ("archive", "delete"):
+            if selection and selection.trip_id == row.trip_id and action in ("archive", "delete", "purge"):
                 selection.trip_id = None; selection.version += 1
             row.version += 1; row.updated_at = now
             session.add(TripLifecycleEventModel(trip_id=row.trip_id, account_id=principal.account_id,

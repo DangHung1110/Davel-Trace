@@ -11,11 +11,13 @@ abstract interface class AuthRepository {
   Future<void> requestDeletionCancel(String email);
   Future<void> confirmDeletionCancel(String token);
   Future<void> resetPassword(String token, String password);
+  Future<void> changePassword(String currentPassword, String newPassword);
   Future<String> developmentToken(String email, String purpose);
   Future<AccountSummary> me();
   Future<List<IdentitySession>> sessions();
   Future<void> logout();
   Future<void> revokeSession(String id);
+  Future<void> revokeOtherSessions();
   Future<Map<String, dynamic>> createExport(String password);
   Future<void> deleteAccount(String password);
   void setAccessToken(String? value);

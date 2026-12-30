@@ -19,7 +19,8 @@ class OfflineManagementRepository
     implements
         LiveManagementRepository,
         OfflineSyncControl,
-        DraftRouteRepository {
+        DraftRouteRepository,
+        TripPurgeRepository {
   OfflineManagementRepository({
     required this.live,
     required this.persistence,
@@ -661,6 +662,29 @@ class OfflineManagementRepository
   Future<Trip> archiveTrip(Trip trip) => live.archiveTrip(trip);
   @override
   Future<Trip> restoreTrip(Trip trip) => live.restoreTrip(trip);
+
+  @override
+  Future<void> purgeTrip(Trip trip) async {
+    if (live is TripPurgeRepository) {
+      await (live as TripPurgeRepository).purgeTrip(trip);
+    } else {
+      await live.deleteTrip(trip);
+    }
+  }
+
+  @override
+  Future<(Trip, ItineraryData, ExpenseSummaryData)> getArchivedTrip(
+    String id, {
+    bool includeDeleted = false,
+  }) {
+    if (live is TripPurgeRepository) {
+      return (live as TripPurgeRepository).getArchivedTrip(
+        id,
+        includeDeleted: includeDeleted,
+      );
+    }
+    return live.getTrip(id);
+  }
   @override
   Future<ItineraryData> addActivity(String tripId, Map<String, dynamic> data) =>
       live.addActivity(tripId, data);

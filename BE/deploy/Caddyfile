@@ -1,0 +1,8 @@
+{$DOMAIN:localhost} {
+    encode zstd gzip
+
+    # Reverse-proxy REST API, WebSocket group chat, 3D map embed, and PMTiles byte-range requests.
+    reverse_proxy backend:8000 {
+        flush_interval -1
+    }
+}

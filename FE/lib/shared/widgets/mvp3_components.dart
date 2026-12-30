@@ -4,21 +4,33 @@ import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
 
-/// Davel Trace brand mark.
+/// Davel Trace brand mark — vibrant emerald-lagoon pin with golden route trace.
 class Mvp3BrandMark extends StatelessWidget {
-  const Mvp3BrandMark({super.key, this.size = 36});
+  const Mvp3BrandMark({super.key, this.size = 40});
   final double size;
 
   @override
   Widget build(BuildContext context) {
     final t = context.mvp3;
-    return SizedBox(
-      width: size,
-      height: size,
-      child: CustomPaint(
-        painter: _BrandMarkPainter(
-          background: t.isDark ? Mvp3Primitives.accentLight : t.accent,
-          highlight: const Color(0xFF95DCC6),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(size * 0.30),
+        boxShadow: [
+          BoxShadow(
+            color: (t.isDark ? const Color(0xFF14B8A6) : const Color(0xFF065F46))
+                .withValues(alpha: t.isDark ? 0.28 : 0.24),
+            blurRadius: size * 0.24,
+            offset: Offset(0, size * 0.08),
+          ),
+        ],
+      ),
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: CustomPaint(
+          painter: _BrandMarkPainter(
+            dark: t.isDark,
+          ),
         ),
       ),
     );
@@ -26,45 +38,108 @@ class Mvp3BrandMark extends StatelessWidget {
 }
 
 class _BrandMarkPainter extends CustomPainter {
-  const _BrandMarkPainter({
-    required this.background,
-    required this.highlight,
-  });
+  const _BrandMarkPainter({required this.dark});
 
-  final Color background;
-  final Color highlight;
+  final bool dark;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final sx = size.width / 40;
-    final sy = size.height / 40;
+    final w = size.width;
+    final h = size.height;
+    final sx = w / 48;
+    final sy = h / 48;
+
+    // 1. Rich emerald-to-lagoon squircle badge with subtle top sheen.
     final rrect = RRect.fromRectAndRadius(
       Offset.zero & size,
-      Radius.circular(13 * sx),
+      Radius.circular(14.5 * sx),
     );
-    canvas.drawRRect(rrect, Paint()..color = background);
+    final bgPaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: dark
+            ? const [Color(0xFF0F766E), Color(0xFF14B8A6), Color(0xFF2DD4BF)]
+            : const [Color(0xFF055945), Color(0xFF0B8063), Color(0xFF14B8A6)],
+      ).createShader(Offset.zero & size);
+    canvas.drawRRect(rrect, bgPaint);
 
-    final sail = Path()
-      ..moveTo(8 * sx, 29 * sy)
-      ..lineTo(17 * sx, 10 * sy)
-      ..quadraticBezierTo(19 * sx, 6 * sy, 22 * sx, 10 * sy)
-      ..lineTo(32 * sx, 29 * sy)
-      ..lineTo(20 * sx, 23 * sy)
+    // Subtle specular arc along top edge for depth.
+    canvas.save();
+    canvas.clipRRect(rrect);
+    canvas.drawCircle(
+      Offset(12 * sx, 4 * sy),
+      20 * sx,
+      Paint()..color = Colors.white.withValues(alpha: 0.14),
+    );
+    // Subtle ocean wave curve at bottom.
+    final wave = Path()
+      ..moveTo(-2 * sx, 40 * sy)
+      ..quadraticBezierTo(15 * sx, 34 * sy, 28 * sx, 39 * sy)
+      ..quadraticBezierTo(38 * sx, 43 * sy, 50 * sx, 37 * sy)
+      ..lineTo(50 * sx, 50 * sy)
+      ..lineTo(-2 * sx, 50 * sy)
       ..close();
-    canvas.drawPath(sail, Paint()..color = Colors.white);
+    canvas.drawPath(wave, Paint()..color = Colors.black.withValues(alpha: 0.12));
+    canvas.restore();
 
-    final shadow = Path()
-      ..moveTo(20 * sx, 23 * sy)
-      ..lineTo(22 * sx, 10 * sy)
-      ..lineTo(32 * sx, 29 * sy)
+    // 2. Bold sculpted white travel map-pin silhouette.
+    final pin = Path()
+      ..moveTo(24 * sx, 40.5 * sy)
+      ..cubicTo(17.5 * sx, 33.4 * sy, 11.5 * sx, 26.8 * sy, 11.5 * sx, 20.4 * sy)
+      ..cubicTo(11.5 * sx, 13.0 * sy, 17.1 * sx, 7.5 * sy, 24.0 * sx, 7.5 * sy)
+      ..cubicTo(30.9 * sx, 7.5 * sy, 36.5 * sx, 13.0 * sy, 36.5 * sx, 20.4 * sy)
+      ..cubicTo(36.5 * sx, 26.8 * sy, 30.5 * sx, 33.4 * sy, 24.0 * sx, 40.5 * sy)
       ..close();
-    canvas.drawPath(shadow, Paint()..color = highlight);
+    canvas.drawPath(pin, Paint()..color = Colors.white);
+
+    // 3. Inner emerald circular cutout with glowing golden route trace ("Trace").
+    canvas.drawCircle(
+      Offset(24 * sx, 20.2 * sy),
+      8.0 * sx,
+      Paint()
+        ..color = dark ? const Color(0xFF0B6A62) : const Color(0xFF076B53),
+    );
+
+    // Winding route curve inside the pin.
+    final trace = Path()
+      ..moveTo(19.6 * sx, 24.4 * sy)
+      ..cubicTo(19.8 * sx, 20.6 * sy, 27.6 * sx, 22.0 * sy, 27.8 * sx, 16.4 * sy);
+    canvas.drawPath(
+      trace,
+      Paint()
+        ..color = const Color(0xFFFCD34D)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.6 * sx
+        ..strokeCap = StrokeCap.round,
+    );
+
+    // Origin & destination dots on the route trace.
+    canvas.drawCircle(
+      Offset(19.6 * sx, 24.4 * sy),
+      1.9 * sx,
+      Paint()..color = Colors.white,
+    );
+    canvas.drawCircle(
+      Offset(27.8 * sx, 16.2 * sy),
+      2.3 * sx,
+      Paint()..color = const Color(0xFFFBBF24),
+    );
+
+    // Crisp golden compass sparkle at top-right corner of the badge.
+    final star = Path()
+      ..moveTo(39.0 * sx, 7.5 * sy)
+      ..quadraticBezierTo(39.0 * sx, 10.6 * sy, 42.0 * sx, 10.6 * sy)
+      ..quadraticBezierTo(39.0 * sx, 10.6 * sy, 39.0 * sx, 13.7 * sy)
+      ..quadraticBezierTo(39.0 * sx, 10.6 * sy, 36.0 * sx, 10.6 * sy)
+      ..quadraticBezierTo(39.0 * sx, 10.6 * sy, 39.0 * sx, 7.5 * sy)
+      ..close();
+    canvas.drawPath(star, Paint()..color = const Color(0xFFFDE68A));
   }
 
   @override
   bool shouldRepaint(covariant _BrandMarkPainter oldDelegate) =>
-      oldDelegate.background != background ||
-      oldDelegate.highlight != highlight;
+      oldDelegate.dark != dark;
 }
 
 /// Top page title bar.
@@ -759,26 +834,29 @@ class _Mvp3DaNangShowcaseBannerState extends State<Mvp3DaNangShowcaseBanner> {
                                   ),
                                 ],
                               ),
-                              Padding(
-                                padding: const EdgeInsets.only(right: 68),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 4),
+                                    child: Text(
                                       slide.title,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
                                         color: Colors.white,
-                                        fontSize: 22,
+                                        fontSize: 20,
                                         fontWeight: FontWeight.w700,
-                                        letterSpacing: -0.6,
+                                        letterSpacing: -0.4,
                                         height: 1.15,
                                       ),
                                     ),
-                                    const SizedBox(height: 4),
-                                    Text(
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 72),
+                                    child: Text(
                                       slide.tagline,
                                       maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
@@ -788,11 +866,11 @@ class _Mvp3DaNangShowcaseBannerState extends State<Mvp3DaNangShowcaseBanner> {
                                         ),
                                         fontSize: 12.5,
                                         fontWeight: FontWeight.w500,
-                                        height: 1.35,
+                                        height: 1.32,
                                       ),
                                     ),
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
@@ -1048,6 +1126,7 @@ class Mvp3BudgetCard extends StatelessWidget {
     required this.remainingText,
     required this.ratio,
     this.unit = 'đ',
+    this.footnote,
   });
 
   final String caption;
@@ -1055,6 +1134,7 @@ class Mvp3BudgetCard extends StatelessWidget {
   final String remainingText;
   final double ratio;
   final String unit;
+  final String? footnote;
 
   @override
   Widget build(BuildContext context) {
@@ -1143,6 +1223,18 @@ class Mvp3BudgetCard extends StatelessWidget {
               ),
             ],
           ),
+          if (footnote != null && footnote!.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              footnote!,
+              style: TextStyle(
+                color: (overBudget ? t.error : t.accent).withValues(alpha: 0.82),
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                height: 1.35,
+              ),
+            ),
+          ],
         ],
       ),
     );

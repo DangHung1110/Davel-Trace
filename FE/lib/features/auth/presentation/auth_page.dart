@@ -51,6 +51,9 @@ class AuthAlertBanner extends StatelessWidget {
     message: message,
     kind: isError ? AppAlertKind.error : AppAlertKind.info,
     onDismiss: onDismiss,
+    autoDismissAfter: onDismiss == null
+        ? null
+        : Duration(milliseconds: isError ? 5000 : 4000),
   );
 }
 Widget authWordmark(double size) => FittedBox(

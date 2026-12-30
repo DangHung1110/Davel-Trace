@@ -69,6 +69,8 @@ class Settings(BaseSettings):
     google_client_secret: str = Field(default="", repr=False)
     google_redirect_uri: str = "http://localhost:8000/v1/auth/google/callback"
     google_timeout_seconds: float = Field(default=10, ge=1, le=30)
+    mobile_google_redirect_uri: str = "daveltrace://auth/google"
+    planner_process_workers: int = Field(default=0, ge=0, le=8)
 
     @field_validator("shadow_judge_rate", mode="before")
     @classmethod
@@ -100,6 +102,19 @@ class Settings(BaseSettings):
                 raise ValueError("GOOGLE_REDIRECT_URI must be a valid HTTPS callback (HTTP localhost allowed)")
             if self.app_mode is AppMode.production and callback.scheme != "https":
                 raise ValueError("Production Google callback requires HTTPS")
+        if self.mobile_google_redirect_uri:
+            mobile_cb = urlsplit(self.mobile_google_redirect_uri)
+            forbidden_schemes = {"http", "https", "javascript", "data", "file", "vbscript"}
+            if (
+                not mobile_cb.scheme
+                or mobile_cb.scheme.lower() in forbidden_schemes
+                or not mobile_cb.netloc
+                or mobile_cb.username
+                or mobile_cb.password
+                or mobile_cb.query
+                or mobile_cb.fragment
+            ):
+                raise ValueError("MOBILE_GOOGLE_REDIRECT_URI must be a safe custom app URI")
         if not self.snapshot_name:
             self.snapshot_name = (
                 os.path.basename(self.snapshot_dir.rstrip("/\\")) or "danang-v2"

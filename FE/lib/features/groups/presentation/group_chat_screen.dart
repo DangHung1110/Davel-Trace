@@ -10,6 +10,7 @@ import '../../../shared/widgets/surface_card.dart';
 import '../../../theme/app_theme.dart';
 import '../../management/domain/models.dart';
 import '../../map/map.dart';
+import '../data/group_chat_socket.dart';
 import '../data/group_repository.dart';
 import 'group_shared.dart';
 
@@ -39,11 +40,49 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   String? _failure;
   PoiItem? _place;
   Json? _replyingTo;
+  GroupChatSocket? _socket;
 
   @override
   void initState() {
     super.initState();
     unawaited(_refresh());
+    _connectRealtime();
+  }
+
+  void _connectRealtime() {
+    if (group.detail?['sample'] == true) return;
+    final token = group.repository.accessToken;
+    if (token == null || token.isEmpty) return;
+    final socket = GroupChatSocket(
+      tripId: group.tripId,
+      tokenProvider: () => group.repository.accessToken,
+      baseUrl: group.repository.baseUrl,
+      onEvent: _onRealtimeEvent,
+    );
+    _socket = socket;
+    socket.start();
+  }
+
+  void _onRealtimeEvent(Map<String, dynamic> event) {
+    if (!mounted) return;
+    final type = event['type']?.toString();
+    if (type == 'message') {
+      final row = jsonObject(event['item']);
+      final id = textField(row, 'id');
+      if (id.isNotEmpty) {
+        setState(() {
+          _messages[id] = row;
+          _failure = null;
+        });
+      }
+    } else if (type == 'pinned_meeting') {
+      if (group.detail != null) {
+        group.update({
+          ...?group.detail,
+          'pinned_meeting': event['pinned_meeting'],
+        });
+      }
+    }
   }
 
   Future<void> _refresh({String? before}) async {
@@ -192,43 +231,68 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
     }
   }
 
-  Future<void> _openPlace(Json message) async {
-    if (_openingPlace || group.detail == null) return;
-    setState(() => _openingPlace = true);
-    try {
-      final place = await group.repository.place(textField(message, 'poi_id'));
-      if (!mounted || group.detail == null) return;
-      final color = Theme.of(context).colorScheme.primary;
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute(
-          builder: (context) => Scaffold(
-            body: SafeArea(
-              child: MapScreen(
-                stops: [
-                  MapStop(
-                    id: place.id,
-                    title: place.name,
-                    subtitle: 'Điểm hẹn',
-                    time: '',
-                    durationMinutes: 0,
-                    latitude: place.latitude,
-                    longitude: place.longitude,
-                    icon: Icons.flag_outlined,
-                    color: color,
-                  ),
-                ],
-                tripTitle: 'Điểm hẹn · ${place.name}',
-                planRevision: 0,
-                showBackButton: true,
-                hasFloatingDock: false,
-                onOpenItinerary: () => Navigator.pop(context),
-              ),
+  Future<void> _openPoiOnMap(PoiItem place) async {
+    if (!mounted) return;
+    if (!place.latitude.isFinite ||
+        !place.longitude.isFinite ||
+        (place.latitude == 0 && place.longitude == 0)) {
+      showAppError(
+        context,
+        'Địa điểm "${place.name}" chưa có tọa độ trên bản đồ.',
+      );
+      return;
+    }
+    final color = Theme.of(context).colorScheme.primary;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) => Scaffold(
+          body: SafeArea(
+            child: MapScreen(
+              stops: [
+                MapStop(
+                  id: place.id,
+                  title: place.name,
+                  subtitle: 'Điểm hẹn · ${poiTypeLabel(place.type)}',
+                  time: '',
+                  durationMinutes: 0,
+                  latitude: place.latitude,
+                  longitude: place.longitude,
+                  icon: Icons.flag_outlined,
+                  color: color,
+                ),
+              ],
+              tripTitle: 'Điểm hẹn · ${place.name}',
+              planRevision: 0,
+              showBackButton: true,
+              hasFloatingDock: false,
+              focusStopIndex: 0,
+              focusStopTrigger: 1,
+              onOpenItinerary: () => Navigator.pop(context),
             ),
           ),
         ),
-      );
+      ),
+    );
+  }
+
+  Future<void> _openPlace(Json message) async {
+    if (_openingPlace || group.detail == null) return;
+    final poiId = textField(message, 'poi_id');
+    if (poiId.isEmpty) {
+      showAppError(context, 'Điểm hẹn này chưa gắn vị trí trên bản đồ.');
+      return;
+    }
+    setState(() => _openingPlace = true);
+    try {
+      final place = await group.repository.place(poiId);
+      if (!mounted || group.detail == null) return;
+      await _openPoiOnMap(place);
     } catch (error) {
-      if (mounted) setState(() => _failure = groupError(error));
+      if (mounted) {
+        final msg = groupError(error);
+        setState(() => _failure = msg);
+        showAppError(context, msg);
+      }
     } finally {
       if (mounted) setState(() => _openingPlace = false);
     }
@@ -236,6 +300,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
 
   @override
   void dispose() {
+    _socket?.dispose();
     _draft.dispose();
     _draftFocus.dispose();
     _scroll.dispose();
@@ -243,14 +308,33 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => GroupPolling(
-    onRefresh: _refresh,
-    hasFailure: () => _failure != null || group.failure != null,
-    child: ListenableBuilder(
-      listenable: group,
-      builder: (context, _) => _content(),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final socket = _socket;
+    if (socket == null) {
+      return GroupPolling(
+        onRefresh: _refresh,
+        hasFailure: () => _failure != null || group.failure != null,
+        child: ListenableBuilder(
+          listenable: group,
+          builder: (context, _) => _content(),
+        ),
+      );
+    }
+    return ValueListenableBuilder<bool>(
+      valueListenable: socket.connected,
+      builder: (context, live, _) => GroupPolling(
+        onRefresh: _refresh,
+        interval: live
+            ? const Duration(seconds: 30)
+            : const Duration(seconds: 5),
+        hasFailure: () => _failure != null || group.failure != null,
+        child: ListenableBuilder(
+          listenable: group,
+          builder: (context, _) => _content(),
+        ),
+      ),
+    );
+  }
 
   Widget _content() {
     final rows = group.detail == null
@@ -460,22 +544,65 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                         ),
                       ),
                     if (_place case final place?)
-                      Container(
+                      Material(
                         color: AppColors.sand,
-                        padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
                         child: Row(
                           children: [
-                            const Icon(
-                              Icons.location_on_rounded,
-                              size: 18,
-                              color: AppColors.primary,
-                            ),
-                            const SizedBox(width: 8),
                             Expanded(
-                              child: Text(
-                                place.name,
-                                style: Theme.of(context).textTheme.labelMedium
-                                    ?.copyWith(color: AppColors.primaryDark),
+                              child: InkWell(
+                                key: const Key('draft-meeting-place-map'),
+                                onTap: _openingPlace
+                                    ? null
+                                    : () => _openPoiOnMap(place),
+                                child: Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    14,
+                                    10,
+                                    8,
+                                    10,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.location_on_rounded,
+                                        size: 18,
+                                        color: AppColors.primary,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          place.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .labelMedium
+                                              ?.copyWith(
+                                                color: AppColors.primaryDark,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        'Xem bản đồ',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .labelSmall
+                                            ?.copyWith(
+                                              color: AppColors.primary,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                      ),
+                                      const SizedBox(width: 2),
+                                      const Icon(
+                                        Icons.chevron_right_rounded,
+                                        size: 16,
+                                        color: AppColors.primary,
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ),
                             ),
                             IconButton(
@@ -660,7 +787,9 @@ class _ChatMessage extends StatelessWidget {
                     ?.copyWith(fontSize: 14.5, color: context.mvp3.ink),
               ),
             if (place.isNotEmpty) ...[
+              const SizedBox(height: 6),
               TextButton.icon(
+                key: ValueKey('chat-place-${item['id']}'),
                 style: TextButton.styleFrom(
                   backgroundColor: context.mvp3.paper,
                   foregroundColor: context.mvp3.accent,
@@ -672,8 +801,8 @@ class _ChatMessage extends StatelessWidget {
                   shape: const StadiumBorder(),
                 ),
                 onPressed: onOpenPlace,
-                icon: const Icon(Icons.place_rounded, size: 16),
-                label: Text(place),
+                icon: const Icon(Icons.map_rounded, size: 16),
+                label: Text('$place · Xem bản đồ'),
               ),
             ],
           ],

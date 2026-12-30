@@ -6,6 +6,7 @@ product platform's capabilities (feat/product-platform) are mounted after them
 in every mode.
 """
 
+from contextlib import asynccontextmanager
 import logging
 
 from fastapi import FastAPI, Request
@@ -100,8 +101,16 @@ def configure(app: FastAPI, settings: Settings) -> None:
         app.include_router(module.router)
 
 
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    yield
+    from BE.app.modules.planning_lifecycle.worker import shutdown_planner_pool
+
+    shutdown_planner_pool()
+
+
 configure_logging()
-app = FastAPI(title="Travel Agent BE")
+app = FastAPI(title="Travel Agent BE", lifespan=_lifespan)
 configure(app, get_settings())
 
 

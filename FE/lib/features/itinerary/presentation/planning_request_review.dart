@@ -227,20 +227,39 @@ class _PlanningRequestReviewState extends State<PlanningRequestReview> {
             if (resolution.candidates.isEmpty)
               FormField<String>(
                 validator: (_) =>
-                    'Bỏ yêu cầu này để tiếp tục hoặc quay lại sửa mong muốn.',
+                    'Bấm "Bỏ địa điểm này" để tiếp tục hoặc quay lại sửa mong muốn.',
                 builder: (field) => Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
                       'Chưa tìm thấy địa điểm đã xác minh trong dữ liệu.',
                     ),
-                    if (field.hasError)
+                    if (field.hasError) ...[
+                      const SizedBox(height: 4),
                       Text(
                         field.errorText!,
                         style: TextStyle(
                           color: Theme.of(context).colorScheme.error,
+                          fontSize: 12.5,
                         ),
                       ),
+                    ],
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        onPressed: () => setState(() {
+                          _removedResolutions.add(index);
+                          _choices.remove(index);
+                          _placeError = null;
+                        }),
+                        icon: const Icon(Icons.delete_outline_rounded, size: 17),
+                        label: const Text('Bỏ địa điểm này'),
+                      ),
+                    ),
                   ],
                 ),
               )

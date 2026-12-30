@@ -1,0 +1,64 @@
+# Production Docker Compose for AWS EC2 / Azure VM deployment.
+# Usage (with external Neon/Supabase Postgres):
+#   docker compose -f BE/deploy/docker-compose.prod.yml --env-file BE/.env up -d --build
+# Usage (with bundled local Postgres on the VM):
+#   docker compose -f BE/deploy/docker-compose.prod.yml --profile local-db --env-file BE/.env up -d --build
+services:
+  backend:
+    build:
+      context: ../..
+      dockerfile: BE/Dockerfile
+    restart: unless-stopped
+    env_file:
+      - path: ../.env
+        required: false
+    environment:
+      APP_MODE: ${APP_MODE:-production}
+      PORT: 8000
+      PLANNER_PROCESS_WORKERS: ${PLANNER_PROCESS_WORKERS:-2}
+      RUN_MIGRATIONS: ${RUN_MIGRATIONS:-true}
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/v1/ready"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  postgres:
+    image: postgres:16-alpine
+    profiles: ["local-db"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-davel_trace}
+      POSTGRES_USER: ${POSTGRES_USER:-davel}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_example_password}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-davel} -d ${POSTGRES_DB:-davel_trace}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  caddy_data:
+  caddy_config:
+  postgres_data:

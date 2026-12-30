@@ -15,6 +15,7 @@ import 'package:davel_trace/features/planning/data/planning_repository.dart';
 import 'package:davel_trace/features/planning/domain/models.dart';
 import 'package:davel_trace/features/planning/domain/plan_days.dart';
 import 'package:davel_trace/features/shell/presentation/main_shell.dart';
+import 'package:davel_trace/shared/widgets/ai_assistant_chat.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -306,12 +307,16 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final planning = _OffTopicPlanningRepository();
     final state = AppState(_HotelManagement(), planningRepository: planning);
-    addTearDown(state.dispose);
+    addTearDown(() {
+      AiChatHistory.instance.clearAll();
+      state.dispose();
+    });
     await state.initialize();
     await tester.pumpWidget(
       MaterialApp(home: PlanningScreen(state: state, startWithPrompt: true)),
     );
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('ai-assistant-chat-sheet')), findsOneWidget);
     await tester.enterText(
       find.byKey(const Key('planning-ai-prompt')),
       'Giải bài tập toán giúp tôi',
@@ -321,9 +326,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find.text('Mình chỉ hỗ trợ lên lịch và chỉnh chuyến du lịch Đà Nẵng.'),
-      findsOneWidget,
+      findsAtLeastNWidgets(1),
     );
     expect(find.byType(PlanningRequestReview), findsNothing);
+    // Close chat sheet and verify planning button remains usable.
+    await tester.tap(find.byTooltip('Đóng trợ lý AI'));
+    await tester.pumpAndSettle();
     expect(
       tester
           .widget<FilledButton>(
@@ -337,7 +345,7 @@ void main() {
   });
 
   testWidgets(
-    'the focused prompt closes safely and opens review after a retry',
+    'the unified AI chat sheet handles failure, retry, and detailed review cleanly',
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
@@ -345,30 +353,21 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       final planning = _PromptPlanningRepository();
       final state = AppState(_HotelManagement(), planningRepository: planning);
-      addTearDown(state.dispose);
+      addTearDown(() {
+        AiChatHistory.instance.clearAll();
+        state.dispose();
+      });
       await state.initialize();
       await tester.pumpWidget(
         MaterialApp(home: PlanningScreen(state: state, startWithPrompt: true)),
       );
       await tester.pumpAndSettle();
 
-      Future<void> submitPrompt({bool reopen = false}) async {
-        if (reopen) {
-          final open = find.byKey(const Key('request-ai-interpretation'));
-          await tester.ensureVisible(open);
-          await tester.tap(open);
-          await tester.pumpAndSettle();
-        }
-        final dialog = find.byType(AlertDialog);
-        final confirm = find.descendant(
-          of: dialog,
-          matching: find.byType(FilledButton),
-        );
+      Future<void> submitPrompt() async {
+        final sheet = find.byKey(const Key('ai-assistant-chat-sheet'));
+        expect(sheet, findsOneWidget);
+        final confirm = find.byKey(const Key('submit-planning-ai-prompt'));
         expect(confirm, findsOneWidget);
-        expect(
-          find.descendant(of: dialog, matching: find.byType(TextButton)),
-          findsNothing,
-        );
         expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
         await tester.enterText(
           find.byKey(const Key('planning-ai-prompt')),
@@ -381,9 +380,17 @@ void main() {
       }
 
       await submitPrompt();
-      expect(find.text('AI tạm thời chưa phản hồi.'), findsOneWidget);
+      expect(find.text('AI tạm thời chưa phản hồi.'), findsAtLeastNWidgets(1));
       expect(find.byType(PlanningRequestReview), findsNothing);
-      await submitPrompt(reopen: true);
+
+      // Retry right inside the same Messenger-style AI chat sheet
+      await submitPrompt();
+      final editBtn = find.byKey(const Key('edit-ai-proposal-chat'));
+      await tester.ensureVisible(editBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(editBtn);
+      await tester.pumpAndSettle();
+
       expect(find.byType(PlanningRequestReview), findsOneWidget);
       expect(find.byKey(const Key('review-traveler_count')), findsNothing);
       expect(
@@ -559,6 +566,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: PlanningScreen(state: state)));
     final area = find.byKey(const Key('planning-area-hoi_an'));
     await tester.ensureVisible(area);
+    await tester.pumpAndSettle();
     await tester.tap(area);
     await tester.pumpAndSettle();
     expect(state.activeTrip!.areas, ['hoi_an']);

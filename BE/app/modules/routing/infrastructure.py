@@ -3,15 +3,20 @@
 from __future__ import annotations
 
 import json
+import time
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 from BE.app.core.config import get_settings
-from BE.app.modules.routing.domain import RouteResult, Stop, valid_geometry
+from BE.app.modules.routing.domain import RouteResult, Stop, linear_interpolation, valid_geometry
 
 OSRM_DEFAULT = "https://router.project-osrm.org"
+OSRM_FALLBACK = "https://routing.openstreetmap.de/routed-car"
+# Cap on all OSRM attempts for one route; the app gives up on a request after 95 s
+# and may ask twice.
+OSRM_TOTAL_BUDGET_S = 25.0
 
 
 class OsrmRouteError(RuntimeError):
@@ -50,28 +55,101 @@ def route_url(stops: list[Stop], base_url: str) -> str:
             "?overview=full&geometries=geojson&steps=false")
 
 
-def osrm_route(stops: list[Stop], *, transport=None, timeout_s: float = 8.0) -> RouteResult:
-    settings = get_settings()
-    base = settings.osrm_base_url.strip() or OSRM_DEFAULT
-    request = transport or _request_json
-    try:
-        payload = request(route_url(stops, base), timeout_s)
-        routes = payload.get("routes") or []
-        if payload.get("code") != "Ok" or not routes:
-            raise OsrmRouteError("OSRM returned no route")
-        first = routes[0]
-        geometry = first.get("geometry") or {}
-        coordinates = geometry.get("coordinates") if isinstance(geometry, dict) else None
-        if geometry.get("type") != "LineString" or not valid_geometry(coordinates):
-            raise OsrmRouteError("OSRM returned invalid geometry")
+def _fetch_osrm_once(
+    stops: list[Stop], base: str, request, timeout_s: float
+) -> RouteResult:
+    payload = request(route_url(stops, base), timeout_s)
+    routes = payload.get("routes") or []
+    if payload.get("code") != "Ok" or not routes:
+        raise OsrmRouteError("OSRM returned no route")
+    first = routes[0]
+    geometry = first.get("geometry") or {}
+    coordinates = geometry.get("coordinates") if isinstance(geometry, dict) else None
+    if geometry.get("type") != "LineString" or not valid_geometry(coordinates):
+        raise OsrmRouteError("OSRM returned invalid geometry")
+    return RouteResult(
+        quality="road_route", source="osrm", is_real_route=True,
+        geometry={"type": "LineString", "coordinates": coordinates},
+        distance_m=max(0, round(float(first.get("distance", 0)))),
+        duration_s=max(0, round(float(first.get("duration", 0)))),
+    )
+
+
+def _stitch_legs(stops: list[Stop], bases: list[str], request, timeout_s: float,
+                 deadline: float) -> RouteResult | None:
+    """Fallback leg-by-leg road routing if one stop (e.g. island/cable car) breaks multi-stop OSRM.
+
+    A leg without a road is drawn straight, and then the whole result is labelled
+    as interpolated: only a route made entirely of road legs is a real route.
+    """
+    if len(stops) < 3:
+        return None
+    stitched: list[list[float]] = []
+    total_m = 0
+    total_s = 0
+    road_legs = 0
+    for start, end in zip(stops, stops[1:]):
+        leg: RouteResult | None = None
+        for base in bases:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            try:
+                leg = _fetch_osrm_once([start, end], base, request, min(timeout_s, remaining))
+                break
+            except Exception:
+                continue
+        if leg is None:
+            leg = linear_interpolation([start, end])
+        else:
+            road_legs += 1
+        coords = leg.geometry["coordinates"]
+        stitched.extend(coords[1:] if stitched and stitched[-1] == coords[0] else coords)
+        total_m += leg.distance_m
+        total_s += leg.duration_s
+    if road_legs == 0 or not valid_geometry(stitched):
+        return None
+    geometry = {"type": "LineString", "coordinates": stitched}
+    if road_legs == len(stops) - 1:
         return RouteResult(
             quality="road_route", source="osrm", is_real_route=True,
-            geometry={"type": "LineString", "coordinates": coordinates},
-            distance_m=max(0, round(float(first.get("distance", 0)))),
-            duration_s=max(0, round(float(first.get("duration", 0)))),
+            geometry=geometry, distance_m=total_m, duration_s=total_s,
         )
-    except Exception as exc:
-        raise OsrmRouteError("road route unavailable") from exc
+    return RouteResult(
+        quality="interpolated", source="osrm_partial", is_real_route=False,
+        geometry=geometry, distance_m=total_m, duration_s=0,
+        warning="Một số chặng chưa có tuyến đường thực tế nên được nối thẳng để minh họa.",
+    )
+
+
+def osrm_route(stops: list[Stop], *, transport=None, timeout_s: float = 10.0) -> RouteResult:
+    settings = get_settings()
+    base = settings.osrm_base_url.strip() or OSRM_DEFAULT
+    if transport is not None:
+        try:
+            return _fetch_osrm_once(stops, base, transport, timeout_s)
+        except Exception as exc:
+            raise OsrmRouteError("road route unavailable") from exc
+
+    bases = [base]
+    if base.rstrip("/") == OSRM_DEFAULT:
+        bases.append(OSRM_FALLBACK)
+    deadline = time.monotonic() + OSRM_TOTAL_BUDGET_S
+    # Try primary, then secondary FOSSGIS OSM router, then one quick retry on primary.
+    attempts = [*bases, base]
+    last_exc: Exception | None = None
+    for candidate in attempts:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            return _fetch_osrm_once(stops, candidate, _request_json, min(timeout_s, remaining))
+        except Exception as exc:
+            last_exc = exc
+    stitched = _stitch_legs(stops, bases, _request_json, min(timeout_s, 6.0), deadline)
+    if stitched is not None:
+        return stitched
+    raise OsrmRouteError("road route unavailable") from last_exc
 
 
 def matrix_estimate(stops: list[Stop], matrix: dict) -> RouteResult | None:

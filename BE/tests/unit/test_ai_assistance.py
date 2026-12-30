@@ -181,3 +181,27 @@ def test_interpretation_without_a_zone_proposes_no_area() -> None:
                  "không đi Hội An"):
         result = service.interpret(text, catalog=[], trip_context={})
         assert result["hard_constraints"]["areas"] == [], text
+
+
+def test_interpretation_treats_known_area_must_visit_as_area_without_not_found() -> None:
+    # When the LLM puts an area name like "Bán đảo Sơn Trà" into must_visit,
+    # resolution maps it to area son_tra_my_khe instead of emitting a blocking not_found error.
+    service = AiAssistanceService(
+        Settings(llm_provider="local", _env_file=None),
+        completer=lambda *args: {
+            "must_visit": ["Bán đảo Sơn Trà", "Cầu Rồng"],
+            "activities": ["buổi tối"],
+        },
+    )
+    catalog = [
+        {"poi_id": "cau-rong", "name": "Cầu Rồng", "verified": True},
+    ]
+    result = service.interpret(
+        "Bán đảo Sơn Trà & Cầu Rồng buổi tối",
+        catalog=catalog,
+        trip_context={},
+    )
+    assert "son_tra_my_khe" in result["hard_constraints"]["areas"]
+    assert "cau-rong" in result["hard_constraints"]["must_visit"]
+    assert result["place_resolutions"] == []
+    assert "Bán đảo Sơn Trà" not in result["unresolved"]

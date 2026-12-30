@@ -37,6 +37,33 @@ def test_api_returns_full_options_instead_of_padding_with_partial(diverse):
     assert all(p['activity_match'][0]['status'] == 'met' for p in body['plans'])
 
 
+def test_interactive_app_planning_preserves_all_three_structural_profiles():
+    # In the interactive app flow, both direct and AI-guided planning return all 3
+    # structural profiles (savings/balanced/experience) whenever each passes the gate.
+    def builder(**kwargs):
+        prof = kwargs['profile']
+        if prof == 'savings':
+            return _plan(prof, ['cafe1', 'lm1'], False, quality=0.85)
+        if prof == 'balanced':
+            return _plan(prof, ['beach1', 'rest1'], True, quality=1.0)
+        return _plan(prof, ['beach1', 'mus1'], True, quality=0.95)
+
+    fixed_build = trip_ctx.build
+    with patch.object(api.retrieval_svc, 'load_pois_json', return_value=POIS), \
+         patch.object(api.matrix_svc, 'load_cells', return_value=CELLS), \
+         patch.object(api, 'build_plan', side_effect=builder), \
+         patch.object(api.select_svc, 'register'), \
+         patch.object(trip_ctx, 'build', side_effect=lambda t, p, **kw:
+                      fixed_build(t, p, fetch_weather=False)):
+        body = api.plan_itinerary(
+            api.ItineraryIn(trip=_trip(activities=['tắm biển'])),
+            diverse=False,
+            interactive=True,
+        )
+    assert len(body['plans']) == 3
+    assert [p['profile'] for p in body['plans']] == ['savings', 'balanced', 'experience']
+
+
 def test_diversity_cannot_replace_a_full_plan_with_a_partial_one():
     first = _plan('balanced', ['a', 'b'], True, 1)
     second = _plan('experience', ['a', 'b'], True, .9)

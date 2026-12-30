@@ -44,7 +44,6 @@ class AccountScreen extends StatelessWidget {
           const AppHeader(
             section: 'Hồ sơ',
             compact: true,
-            showThemeToggle: true,
           ),
           Expanded(
             child: ListView(

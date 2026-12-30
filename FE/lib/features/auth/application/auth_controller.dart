@@ -35,6 +35,7 @@ class AuthController extends ChangeNotifier {
   bool googleAvailable = false;
   bool developmentInboxEnabled = false;
   String? googleAuthorizationOrigin;
+  String? googleMobileRedirectUri;
   AuthStatus status = AuthStatus.initializing;
   AccountSummary? account;
   String? pendingEmail;
@@ -42,26 +43,72 @@ class AuthController extends ChangeNotifier {
   String? errorMessage;
   bool busy = false;
   Future<String?>? _refreshInFlight;
+  Future<void>? _capabilitiesInFlight;
   int _authEpoch = 0;
 
   bool _isAuthRejection(Object error) =>
       error is ApiException &&
       (error.statusCode == 401 || error.statusCode == 403);
 
-  Future<void> initialize() async {
+  Future<void> _fetchCapabilities({bool retryTransient = false}) async {
+    Future<Map<String, dynamic>> loadCapabilities() async {
+      try {
+        return await repository.capabilities();
+      } on ApiException catch (error) {
+        if (retryTransient &&
+            (error.statusCode == 502 || error.statusCode == 503)) {
+          // Hosted backend (e.g. Render Free) may return a brief 502 while waking up.
+          await Future<void>.delayed(const Duration(seconds: 2));
+          return await repository.capabilities();
+        }
+        rethrow;
+      }
+    }
+
     try {
-      final capabilities = await repository.capabilities();
+      final capabilities = await loadCapabilities();
       googleAvailable =
           _googlePlatformAvailable && capabilities['google_sign_in'] == true;
       googleAuthorizationOrigin =
           capabilities['google_authorization_origin'] as String?;
+      googleMobileRedirectUri =
+          capabilities['google_mobile_redirect_uri'] as String?;
       developmentInboxEnabled = capabilities['development_inbox'] == true;
     } catch (_) {
       googleAvailable = false;
       developmentInboxEnabled = false;
     }
+  }
+
+  /// Re-checks backend auth capabilities (e.g. after a hosted cold start or reconnect).
+  Future<void> refreshCapabilities() {
+    if (_capabilitiesInFlight != null) return _capabilitiesInFlight!;
+    final previousGoogle = googleAvailable;
+    final previousInbox = developmentInboxEnabled;
+    final previousOrigin = googleAuthorizationOrigin;
+    final previousMobileRedirect = googleMobileRedirectUri;
+    final task = () async {
+      await _fetchCapabilities();
+      if (googleAvailable != previousGoogle ||
+          developmentInboxEnabled != previousInbox ||
+          googleAuthorizationOrigin != previousOrigin ||
+          googleMobileRedirectUri != previousMobileRedirect) {
+        notifyListeners();
+      }
+    }();
+    _capabilitiesInFlight = task.whenComplete(() => _capabilitiesInFlight = null);
+    return _capabilitiesInFlight!;
+  }
+
+  Future<void> initialize() async {
+    await _fetchCapabilities(retryTransient: true);
     repository.setRefreshHandler(_refreshAfterUnauthorized);
-    final token = await sessionStore.readRefreshToken();
+    String? token;
+    try {
+      token = await sessionStore.readRefreshToken();
+    } catch (_) {
+      token = null;
+    }
     if (token == null) {
       status = AuthStatus.signedOut;
       notifyListeners();
@@ -199,6 +246,7 @@ class AuthController extends ChangeNotifier {
       await (_googleSignIn?.call() ??
           google.signInWithGoogle(
             authorizationOrigin: googleAuthorizationOrigin,
+            mobileRedirectUri: googleMobileRedirectUri,
           )),
     );
   });
@@ -255,6 +303,19 @@ class AuthController extends ChangeNotifier {
     }
   });
 
+  Future<bool> changePassword(
+    String currentPassword,
+    String newPassword,
+  ) async {
+    var ok = false;
+    await _run(() async {
+      await repository.changePassword(currentPassword, newPassword);
+      ok = true;
+      message = 'Đã cập nhật mật khẩu thành công.';
+    });
+    return ok;
+  }
+
   Future<Map<String, dynamic>?> createExport(String password) async {
     Map<String, dynamic>? result;
     await _run(() async => result = await repository.createExport(password));
@@ -268,7 +329,6 @@ class AuthController extends ChangeNotifier {
     repository.setAccessToken(null);
     account = null;
     status = AuthStatus.signedOut;
-    message =
-        'Tài khoản đang chờ xóa trong 30 ngày. Bạn đã được đăng xuất khỏi tất cả thiết bị.';
+    message = 'Tài khoản đang chờ xóa trong 30 ngày. Bạn đã được đăng xuất khỏi tất cả thiết bị.';
   });
 }

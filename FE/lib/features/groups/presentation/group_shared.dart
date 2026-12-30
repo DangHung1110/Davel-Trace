@@ -149,11 +149,13 @@ class GroupPolling extends StatefulWidget {
     super.key,
     required this.onRefresh,
     this.hasFailure,
+    this.interval = const Duration(seconds: 5),
     required this.child,
   });
 
   final Future<void> Function() onRefresh;
   final bool Function()? hasFailure;
+  final Duration interval;
   final Widget child;
 
   @override
@@ -174,13 +176,26 @@ class _GroupPollingState extends State<GroupPolling>
     _start();
   }
 
+  @override
+  void didUpdateWidget(covariant GroupPolling oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.interval != widget.interval) {
+      _timer?.cancel();
+      _timer = null;
+      _start();
+    }
+  }
+
   void _start() {
     if (_timer != null || !_foreground || !mounted) return;
-    _timer = Timer(Duration(seconds: 5 * (1 << _failures)), () async {
-      _timer = null;
-      await _refresh();
-      _start();
-    });
+    _timer = Timer(
+      Duration(seconds: widget.interval.inSeconds * (1 << _failures)),
+      () async {
+        _timer = null;
+        await _refresh();
+        _start();
+      },
+    );
   }
 
   Future<void> _refresh() async {
@@ -263,11 +278,7 @@ class GroupProblem extends StatelessWidget {
                 children: [
                   Text(
                     message,
-                    style: TextStyle(
-                      color: t.ink,
-                      fontSize: 13.5,
-                      height: 1.4,
-                    ),
+                    style: TextStyle(color: t.ink, fontSize: 13.5, height: 1.4),
                   ),
                   TextButton(
                     onPressed: onRetry,
@@ -378,9 +389,19 @@ class GroupPlacePicker extends StatefulWidget {
 
 class _GroupPlacePickerState extends State<GroupPlacePicker> {
   final _query = TextEditingController();
-  late Future<List<PoiItem>>? _result = widget.showAll
-      ? _fetch('')
-      : null;
+  Timer? _debounce;
+  int _searchGeneration = 0;
+  List<PoiItem>? _items;
+  bool _loading = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.showAll) {
+      unawaited(_runSearch('', dismissKeyboard: false));
+    }
+  }
 
   Future<List<PoiItem>> _fetch(String query) async {
     final items = await widget.repository.places(query);
@@ -389,18 +410,73 @@ class _GroupPlacePickerState extends State<GroupPlacePicker> {
     return verified.isNotEmpty ? verified : items;
   }
 
-  void _search() {
-    final query = _query.text.trim();
-    if (query.isEmpty && !widget.showAll) return;
-    FocusScope.of(context).unfocus();
-    final result = _fetch(query);
-    setState(() {
-      _result = result;
-    });
+  Future<void> _runSearch(
+    String rawQuery, {
+    required bool dismissKeyboard,
+  }) async {
+    final query = rawQuery.trim();
+    if (query.isEmpty && !widget.showAll) {
+      if (mounted) {
+        setState(() {
+          _items = null;
+          _loading = false;
+          _error = null;
+        });
+      }
+      return;
+    }
+    if (dismissKeyboard) FocusScope.of(context).unfocus();
+    final generation = ++_searchGeneration;
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+    try {
+      final result = await _fetch(query);
+      if (!mounted || generation != _searchGeneration) return;
+      setState(() {
+        _items = result;
+        _loading = false;
+        _error = null;
+      });
+    } catch (_) {
+      if (!mounted || generation != _searchGeneration) return;
+      setState(() {
+        _loading = false;
+        _error = 'Chưa tải được địa điểm.';
+      });
+    }
+  }
+
+  void _onQueryChanged(String value) {
+    _debounce?.cancel();
+    final trimmed = value.trim();
+    if (trimmed.isEmpty && !widget.showAll) {
+      _searchGeneration++;
+      setState(() {
+        _items = null;
+        _loading = false;
+        _error = null;
+      });
+      return;
+    }
+    if (mounted) setState(() {});
+    _debounce = Timer(
+      const Duration(milliseconds: 260),
+      () => unawaited(_runSearch(trimmed, dismissKeyboard: false)),
+    );
+  }
+
+  void _searchNow() {
+    _debounce?.cancel();
+    unawaited(_runSearch(_query.text, dismissKeyboard: true));
   }
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _query.dispose();
     super.dispose();
   }
@@ -409,65 +485,80 @@ class _GroupPlacePickerState extends State<GroupPlacePicker> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(widget.title)),
     body: SafeArea(
-      child: FutureBuilder<List<PoiItem>>(
-        future: _result,
-        builder: (context, snapshot) => ListView(
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: TextField(
-                key: const Key('group-place-search'),
-                controller: _query,
-                maxLength: 120,
-                autofocus: true,
-                textInputAction: TextInputAction.search,
-                onSubmitted: (_) => _search(),
-                decoration: InputDecoration(
-                  labelText: 'Tên địa điểm',
-                  hintText: 'Ví dụ: Bảo tàng Chăm',
-                  counterText: '',
-                  suffixIcon: IconButton(
-                    onPressed: _search,
-                    tooltip: 'Tìm địa điểm',
-                    icon: const Icon(Icons.search),
-                  ),
-                ),
+      child: ListView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+            child: TextField(
+              key: const Key('group-place-search'),
+              controller: _query,
+              maxLength: 120,
+              autofocus: true,
+              textInputAction: TextInputAction.search,
+              onChanged: _onQueryChanged,
+              onSubmitted: (_) => _searchNow(),
+              decoration: InputDecoration(
+                labelText: 'Tên địa điểm',
+                hintText: 'Nhập tên địa điểm (ví dụ: Cầu Rồng, Mỹ Khê)…',
+                counterText: '',
+                prefixIcon: const Icon(Icons.search_rounded),
+                suffixIcon: _query.text.isNotEmpty
+                    ? IconButton(
+                        onPressed: () {
+                          _query.clear();
+                          _onQueryChanged('');
+                        },
+                        tooltip: 'Xóa từ khóa',
+                        icon: const Icon(Icons.close_rounded),
+                      )
+                    : IconButton(
+                        onPressed: _searchNow,
+                        tooltip: 'Tìm địa điểm',
+                        icon: const Icon(Icons.search),
+                      ),
               ),
             ),
-            if (_result == null)
-              const Padding(
-                padding: EdgeInsets.all(20),
-                child: Text('Tìm và chọn đúng địa điểm ở Đà Nẵng.'),
-              )
-            else if (snapshot.connectionState == ConnectionState.waiting)
-              const Center(child: CircularProgressIndicator())
-            else if (snapshot.hasError)
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: GroupProblem(
-                  message: 'Chưa tải được địa điểm.',
-                  onRetry: _search,
+          ),
+          if (_loading)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16),
+              child: LinearProgressIndicator(minHeight: 2),
+            ),
+          if (_error case final err?)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: GroupProblem(message: err, onRetry: _searchNow),
+            )
+          else if (_items == null && !_loading)
+            const Padding(
+              padding: EdgeInsets.all(20),
+              child: Text(
+                'Gõ tên địa điểm ở Đà Nẵng — gợi ý sẽ tự động hiện ngay khi bạn nhập.',
+              ),
+            )
+          else if (_items != null && _items!.isEmpty && !_loading)
+            const Padding(
+              padding: EdgeInsets.all(20),
+              child: Text('Chưa tìm thấy. Hãy thử tên khác.'),
+            )
+          else if (_items != null)
+            for (final place in _items!) ...[
+              ListTile(
+                key: ValueKey('group-place-${place.id}'),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                leading: const Icon(Icons.place_outlined),
+                title: Text(place.name),
+                subtitle: Text(
+                  poiTypeLabel(place.type),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-              )
-            else if (snapshot.data?.isEmpty ?? true)
-              const Padding(
-                padding: EdgeInsets.all(20),
-                child: Text('Chưa tìm thấy. Hãy thử tên khác.'),
-              )
-            else
-              for (final place in snapshot.data!) ...[
-                ListTile(
-                  key: ValueKey('group-place-${place.id}'),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                  leading: const Icon(Icons.place_outlined),
-                  title: Text(place.name),
-                  onTap: () => Navigator.pop(context, place),
-                ),
-                const Divider(height: 1),
-              ],
-          ],
-        ),
+                onTap: () => Navigator.pop(context, place),
+              ),
+              const Divider(height: 1),
+            ],
+        ],
       ),
     ),
   );

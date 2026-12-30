@@ -51,6 +51,35 @@ class TestWeather(unittest.TestCase):
             fetch_forecast(transport=down_transport,
                            cache_path=os.path.join(self.cache + ".missing"))
 
+    def test_live_falls_back_to_met_no_when_open_meteo_rate_limited(self):
+        from unittest.mock import patch
+        from BE.app.services import weather as weather_mod
+
+        weather_mod.clear_memo()
+        met_payload = {
+            "properties": {
+                "timeseries": [
+                    {
+                        "time": "2026-12-29T14:00:00Z",
+                        "data": {
+                            "instant": {"details": {"air_temperature": 21.5}},
+                            "next_1_hours": {"details": {"precipitation_amount": 0.4}},
+                        },
+                    }
+                ]
+            }
+        }
+        with patch.object(
+            weather_mod, "_urllib_transport", side_effect=RuntimeError("HTTP 429")
+        ), patch.object(weather_mod, "fetch_json", return_value=met_payload):
+            snap = fetch_forecast(cache_path=self.cache)
+        self.assertEqual(snap["source"], "met-no")
+        self.assertFalse(snap["stale"])
+        self.assertEqual(len(snap["hourly"]), 1)
+        self.assertEqual(snap["hourly"][0]["at"], "2026-12-29T21:00")
+        self.assertEqual(snap["hourly"][0]["temp_c"], 21.5)
+        self.assertEqual(snap["hourly"][0]["rain_prob"], 0.65)
+
 
 if __name__ == "__main__":
     unittest.main()

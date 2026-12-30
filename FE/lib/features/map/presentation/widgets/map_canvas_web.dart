@@ -31,13 +31,22 @@ class MapCanvas extends StatefulWidget {
     this.onMapReady,
     this.onCoverageChanged,
     this.mapTone = 'a',
+    this.manualTone,
     this.rain = false,
     this.tilt3d = true,
+    this.playbackSpeed = 1.0,
     this.zoomInRequest = 0,
     this.zoomOutRequest = 0,
     this.focusStopRequest = 0,
     this.focusedStop,
+    this.focusedStopIndex,
+    this.continueRequest = 0,
+    this.extendStopRequest = 0,
     this.onPlaybackFinished,
+    this.onStopSelected,
+    this.onStopArrived,
+    this.onStopReadyToDepart,
+    this.onSimulationTick,
   });
 
   final List<MapStop> stops;
@@ -46,20 +55,50 @@ class MapCanvas extends StatefulWidget {
       pauseRequest,
       resetRequest,
       locateRequest,
-      reloadRequest;
+      reloadRequest,
+      continueRequest,
+      extendStopRequest;
   final MapLocation? userLocation;
   final RoutePreviewData? routePreview;
   final bool followUser;
   final VoidCallback? onUserPan, onMapReady, onPlaybackFinished;
+  final ValueChanged<int>? onStopSelected;
   final ValueChanged<String>? onMapError;
   final ValueChanged<bool>? onCoverageChanged;
+  final void Function(
+    int stopIndex,
+    String title,
+    int simMinutes,
+    int durationMinutes,
+  )?
+  onStopArrived;
+  final void Function(
+    int stopIndex,
+    String title,
+    String nextTitle,
+    int departMinutes,
+    int flexWindowMinutes,
+    bool isLastStop,
+  )?
+  onStopReadyToDepart;
+  final void Function(
+    int stopIndex,
+    String phase,
+    int simMinutes,
+    String tone,
+    double progress,
+  )?
+  onSimulationTick;
   final String mapTone;
+  final bool? manualTone;
   final bool rain;
   final bool tilt3d;
+  final double playbackSpeed;
   final int zoomInRequest;
   final int zoomOutRequest;
   final int focusStopRequest;
   final MapStop? focusedStop;
+  final int? focusedStopIndex;
 
   @override
   State<MapCanvas> createState() => _MapCanvasState();
@@ -79,7 +118,7 @@ class _MapCanvasState extends State<MapCanvas> {
       'api': ApiConfig.baseUrl,
       'tone': widget.mapTone,
       'rain': widget.rain ? '1' : '0',
-      'v': '5',
+      'v': '10',
       if (retry > 0) 'retry': '$retry',
     },
   ).toString();
@@ -113,7 +152,11 @@ class _MapCanvasState extends State<MapCanvas> {
         web.window.location.origin.toJS,
       );
     });
-    _bridge.updateAtmosphere(tone: widget.mapTone, rain: widget.rain);
+    _bridge.updateAtmosphere(
+      tone: widget.mapTone,
+      rain: widget.rain,
+      manual: widget.manualTone,
+    );
     _bridge.updateTilt(widget.tilt3d);
     _bridge.updateTrip(widget.stops, widget.routeRevision, widget.routePreview);
     _bridge.updateLocation(
@@ -135,7 +178,22 @@ class _MapCanvasState extends State<MapCanvas> {
           case 'mapReady':
             _loadTimeout?.cancel();
             _bridge.markReady();
+            _bridge.setPlaybackSpeed(widget.playbackSpeed);
+            if (widget.focusStopRequest > 0) {
+              final stop = widget.focusedStop;
+              if (stop != null && stop.hasLocation) {
+                _bridge.focusStop(
+                  stop.latitude,
+                  stop.longitude,
+                  stopIndex: widget.focusedStopIndex,
+                );
+              }
+            }
             widget.onMapReady?.call();
+          case 'stopSelected':
+            widget.onStopSelected?.call(
+              (data['stopIndex'] as num?)?.toInt() ?? 0,
+            );
           case 'mapError':
             _loadTimeout?.cancel();
             widget.onMapError?.call(
@@ -145,6 +203,30 @@ class _MapCanvasState extends State<MapCanvas> {
             widget.onCoverageChanged?.call(data['inside'] == true);
           case 'mapUserPan':
             widget.onUserPan?.call();
+          case 'routeStopArrived':
+            widget.onStopArrived?.call(
+              (data['stopIndex'] as num?)?.toInt() ?? 0,
+              data['title']?.toString() ?? '',
+              (data['simMinutes'] as num?)?.round() ?? 480,
+              (data['durationMinutes'] as num?)?.round() ?? 0,
+            );
+          case 'routeStopReadyToDepart':
+            widget.onStopReadyToDepart?.call(
+              (data['stopIndex'] as num?)?.toInt() ?? 0,
+              data['title']?.toString() ?? '',
+              data['nextTitle']?.toString() ?? '',
+              (data['departMinutes'] as num?)?.round() ?? 480,
+              (data['flexWindowMinutes'] as num?)?.round() ?? 20,
+              data['isLastStop'] == true,
+            );
+          case 'routeTick':
+            widget.onSimulationTick?.call(
+              (data['stopIndex'] as num?)?.toInt() ?? 0,
+              data['phase']?.toString() ?? 'travel',
+              (data['simMinutes'] as num?)?.round() ?? 480,
+              data['tone']?.toString() ?? 'a',
+              (data['progress'] as num?)?.toDouble() ?? 0.0,
+            );
           case 'routeFinished':
             widget.onPlaybackFinished?.call();
         }
@@ -165,11 +247,24 @@ class _MapCanvasState extends State<MapCanvas> {
       _iframe.src = _frameUrl(widget.reloadRequest);
       _watchLoading();
     }
-    _bridge.updateAtmosphere(tone: widget.mapTone, rain: widget.rain);
+    _bridge.updateAtmosphere(
+      tone: widget.mapTone,
+      rain: widget.rain,
+      manual: widget.manualTone,
+    );
     _bridge.updateTilt(widget.tilt3d);
+    if (widget.playbackSpeed != oldWidget.playbackSpeed) {
+      _bridge.setPlaybackSpeed(widget.playbackSpeed);
+    }
     _bridge.updateTrip(widget.stops, widget.routeRevision, widget.routePreview);
     if (widget.playRequest != oldWidget.playRequest) {
       _bridge.command('playRoute');
+    }
+    if (widget.continueRequest != oldWidget.continueRequest) {
+      _bridge.command('continueRoute');
+    }
+    if (widget.extendStopRequest != oldWidget.extendStopRequest) {
+      _bridge.command('extendStop');
     }
     if (widget.pauseRequest != oldWidget.pauseRequest) {
       _bridge.command('pauseRoute');
@@ -186,7 +281,11 @@ class _MapCanvasState extends State<MapCanvas> {
     if (widget.focusStopRequest != oldWidget.focusStopRequest) {
       final stop = widget.focusedStop;
       if (stop != null && stop.hasLocation) {
-        _bridge.focusStop(stop.latitude, stop.longitude);
+        _bridge.focusStop(
+          stop.latitude,
+          stop.longitude,
+          stopIndex: widget.focusedStopIndex,
+        );
       }
     }
     if (widget.locateRequest != oldWidget.locateRequest ||

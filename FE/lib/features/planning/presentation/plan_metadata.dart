@@ -56,9 +56,7 @@ class PlanMetadata extends StatelessWidget {
         ? ' (cách khoảng ${anchorDistance.round()} m)'
         : '';
 
-    final warnBg = t.isDark
-        ? const Color(0xFF282218)
-        : const Color(0xFFFAF6EC);
+    final warnBg = t.isDark ? const Color(0xFF282218) : const Color(0xFFFAF6EC);
     final warnFg = t.isDark ? const Color(0xFFF3C669) : const Color(0xFF9A6700);
 
     final children = <Widget>[
@@ -291,10 +289,8 @@ class _MetaSection extends StatelessWidget {
               Expanded(
                 child: Text(
                   title,
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    fontSize: 12.5,
-                    color: t.ink,
-                  ),
+                  style: Theme.of(context).textTheme.labelLarge
+                      ?.copyWith(fontSize: 12.5, color: t.ink),
                 ),
               ),
             ],
@@ -319,7 +315,7 @@ String? friendlyPlanWarning(String raw) {
       : trimmed;
   if (text.isEmpty) return null;
   final lower = text.toLowerCase();
-  // Hide purely internal solver/data-pipeline notes from end users.
+  // Hide purely internal solver/data-pipeline/fallback notes from end users.
   if (lower.contains('snapshot') ||
       lower.contains('lane a') ||
       lower.contains('noi long bo dem') ||
@@ -330,6 +326,12 @@ String? friendlyPlanWarning(String raw) {
       lower.contains('khong loc theo khu vuc') ||
       lower.contains('du lieu nay chua chia khu vuc') ||
       lower.contains('plan_polish_fallback') ||
+      lower.contains('khong lay duoc du bao thoi tiet') ||
+      lower.contains('nhiet do gia dinh') ||
+      lower.contains('mua coi nhu 0%') ||
+      lower.contains('chua co du bao thoi tiet') ||
+      lower.contains('cache cu') ||
+      RegExp(r'chi tra \d+ phuong an dap ung du yeu cau').hasMatch(lower) ||
       RegExp(r'^template\s+.+:\s*khong co ung vien').hasMatch(lower)) {
     return null;
   }
@@ -406,13 +408,6 @@ String? friendlyPlanWarning(String raw) {
   if (blockedAct != null) {
     return 'Hoạt động "${blockedAct[1]}" chưa phù hợp với hồ sơ sức khỏe hoặc sở thích của bạn.';
   }
-  final exactMatch = RegExp(
-    r'chi tra (\d+) phuong an dap ung du yeu cau',
-    caseSensitive: false,
-  ).firstMatch(lower);
-  if (exactMatch != null) {
-    return 'Tìm thấy ${exactMatch[1]} phương án đáp ứng đầy đủ yêu cầu của bạn.';
-  }
   if (lower.startsWith('phuong an chua dap ung diem bat buoc:')) {
     final rest = text.substring(text.indexOf(':') + 1).trim();
     return 'Chưa kịp xếp điểm bắt buộc: $rest';
@@ -459,8 +454,7 @@ String? friendlyPlanWarning(String raw) {
   if (lower.startsWith('khong tim duoc lich')) {
     return 'Chưa tìm được lịch phù hợp với toàn bộ điều kiện hiện tại; bạn có thể thử nới nhẹ ngân sách hoặc khung giờ.';
   }
-  if (lower.contains('khong dung diem xuat phat') ||
-      lower.contains('gps')) {
+  if (lower.contains('khong dung diem xuat phat') || lower.contains('gps')) {
     return 'Không dùng được vị trí hiện tại; lộ trình dùng điểm xuất phát dự phòng.';
   }
   if (lower.contains('must_visit') || lower.contains('khong xep duoc')) {

@@ -39,8 +39,8 @@ class AppHeader extends StatelessWidget {
       child: Row(
         children: [
           if (isBrand) ...[
-            const Mvp3BrandMark(size: 32),
-            const SizedBox(width: 10),
+            const Mvp3BrandMark(size: 40),
+            const SizedBox(width: 11),
           ],
           Expanded(
             child: Text(

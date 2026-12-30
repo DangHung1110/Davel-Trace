@@ -19,7 +19,10 @@ bool isGooglePopupMessage(
     event.origin == origin &&
     event.source.strictEquals(popup).toDart;
 
-Future<AuthTokens> signInWithGoogle({String? authorizationOrigin}) async {
+Future<AuthTokens> signInWithGoogle({
+  String? authorizationOrigin,
+  String? mobileRedirectUri,
+}) async {
   // Begin on the callback host, even if ordinary API calls use 127.0.0.1.
   // Otherwise a localhost callback cannot receive a 127.0.0.1 state cookie.
   final apiOrigin = Uri.parse(authorizationOrigin ?? ApiConfig.baseUrl).origin;

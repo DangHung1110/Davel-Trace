@@ -5,7 +5,7 @@ from __future__ import annotations
 from uuid import UUID
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, Header, Query
+from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -13,7 +13,7 @@ from BE.app.core.config import AppMode, get_settings
 from BE.app.core.request_context import get_correlation_id
 from BE.app.modules.identity.service import IdentityError, IdentityService, now_utc
 from BE.app.modules.identity.delivery import development_outbox
-from BE.app.modules.identity.domain import Principal
+from BE.app.modules.identity.domain import Principal, normalize_client_ip
 from BE.app.modules.identity.dependencies import current_principal
 from BE.app.modules.identity.security import normalize_email
 
@@ -60,6 +60,11 @@ class ExportBody(BaseModel):
     confirmation: str = Field(min_length=1, max_length=64)
 
 
+class ChangePasswordBody(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=10, max_length=128)
+
+
 def service() -> IdentityService:
     return IdentityService(get_settings())
 
@@ -83,6 +88,7 @@ def capabilities():
     development = settings.app_mode in {AppMode.demo, AppMode.test} and settings.identity_dev_outbox_enabled
     return {"google_sign_in": settings.google_configured,
             "google_authorization_origin": f"{urlsplit(settings.google_redirect_uri).scheme}://{urlsplit(settings.google_redirect_uri).netloc}",
+            "google_mobile_redirect_uri": settings.mobile_google_redirect_uri,
             "development_inbox": development,
             "email_delivery": "development" if development else "smtp" if settings.smtp_configured else "unavailable"}
 
@@ -97,12 +103,31 @@ def verify(body: TokenBody):
     return service().confirm_verification(body.token, get_correlation_id())
 
 
+def extract_client_ip(request: Request) -> str | None:
+    return (
+        normalize_client_ip(request.headers.get("x-forwarded-for"))
+        or normalize_client_ip(request.headers.get("x-real-ip"))
+        or normalize_client_ip(request.client.host if request.client else None)
+    )
+
+
 @router.post("/v1/auth/login")
-def login(body: LoginBody, idempotency_key: str | None = Header(default=None, alias="Idempotency-Key")):
+def login(
+    request: Request,
+    body: LoginBody,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+):
     if idempotency_key is not None and not (8 <= len(idempotency_key) <= 128):
         raise IdentityError("VALIDATION_ERROR", "Idempotency-Key phải dài 8-128 ký tự.", 422)
-    return service().login(body.email, body.password, body.device_label,
-                           body.client_kind, get_correlation_id(), idempotency_key)
+    return service().login(
+        body.email,
+        body.password,
+        body.device_label,
+        body.client_kind,
+        get_correlation_id(),
+        idempotency_key,
+        client_ip=extract_client_ip(request),
+    )
 
 
 @router.post("/v1/auth/refresh")
@@ -185,6 +210,11 @@ def download_export(export_id: UUID, current: Principal = Depends(principal)):
         record["payload"],
         headers={"Content-Disposition": f'attachment; filename="davel-trace-{export_id}.json"'},
     )
+
+
+@router.post("/v1/account/password", status_code=204)
+def change_password(body: ChangePasswordBody, current: Principal = Depends(principal)):
+    service().change_password(current, body.current_password, body.new_password)
 
 
 @router.post("/v1/account/deletion", status_code=204)

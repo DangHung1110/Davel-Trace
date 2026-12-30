@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import '../../../shared/widgets/ai_assistant_chat.dart';
 import '../../../shared/widgets/app_alerts.dart';
 import '../../../shared/widgets/mvp3_components.dart';
 
@@ -28,6 +29,8 @@ class GroupTripsScreen extends StatefulWidget {
     this.openReplan,
     this.createTrip,
     this.editTrip,
+    this.onGroupEnabled,
+    this.onTripDeleted,
     this.openExpensesOnSelection = false,
     this.sample = false,
     this.onSignIn,
@@ -39,6 +42,8 @@ class GroupTripsScreen extends StatefulWidget {
   final Future<void> Function(String tripId)? openReplan;
   final Future<Trip?> Function()? createTrip;
   final Future<void> Function(String tripId)? editTrip;
+  final void Function(String tripId)? onGroupEnabled;
+  final Future<void> Function(String tripId)? onTripDeleted;
   final bool openExpensesOnSelection;
   final bool sample;
   final VoidCallback? onSignIn;
@@ -81,6 +86,9 @@ class _GroupTripsScreenState extends State<GroupTripsScreen> {
           onEditTrip: widget.editTrip == null
               ? null
               : () => widget.editTrip!(tripId),
+          onTripDeleted: widget.onTripDeleted == null
+              ? null
+              : () => widget.onTripDeleted!(tripId),
         ),
       ),
     );
@@ -101,6 +109,7 @@ class _GroupTripsScreenState extends State<GroupTripsScreen> {
 
   Future<void> _enable(Trip trip) async {
     final group = await _repository.enable(trip.id);
+    widget.onGroupEnabled?.call(trip.id);
     if (mounted) {
       showAppSuccess(context, 'Đã bật không gian nhóm cho "${trip.title}".');
       await _open(trip.id, group);
@@ -265,12 +274,17 @@ class _GroupTripsScreenState extends State<GroupTripsScreen> {
                     onPressed: _opening ? null : () => _openGuarded(_join),
                     child: const Text('Nhập mã tham gia'),
                   ),
-                  if (canCreate && widget.ownedTrips.isNotEmpty)
+                  if (canCreate &&
+                      widget.ownedTrips.any(
+                        (trip) =>
+                            trip.status == 'available' &&
+                            !groups.any((g) => g['trip_id'] == trip.id),
+                      ))
                     TextButton(
                       onPressed: _opening
                           ? null
                           : () => _openGuarded(() => _convert(groups)),
-                      child: const Text('Dùng chuyến đã tạo'),
+                      child: const Text('Dùng chuyến cá nhân đã tạo'),
                     ),
                 ],
               ),
@@ -386,6 +400,7 @@ class GroupTripScreen extends StatefulWidget {
     required this.onOpenPlanning,
     this.onOpenReplan,
     this.onEditTrip,
+    this.onTripDeleted,
     this.initial,
     this.onSignIn,
     this.openExpensesOnStart = false,
@@ -396,6 +411,7 @@ class GroupTripScreen extends StatefulWidget {
   final Future<void> Function() onOpenPlanning;
   final Future<void> Function()? onOpenReplan;
   final Future<void> Function()? onEditTrip;
+  final Future<void> Function()? onTripDeleted;
   final Json? initial;
   final VoidCallback? onSignIn;
   final bool openExpensesOnStart;
@@ -415,6 +431,7 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
   bool _childOpen = false;
   bool _chatPlansOpen = false;
   bool _plansFailed = false;
+  bool _mutatingLifecycle = false;
 
   @override
   void initState() {
@@ -428,7 +445,7 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
   }
 
   Future<void> _refresh() async {
-    if (_readingPlans) return;
+    if (_readingPlans || _mutatingLifecycle) return;
     _readingPlans = true;
     try {
       await _group.refresh();
@@ -503,7 +520,7 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
   }
 
   Future<void> _editTrip() async {
-    if (_childOpen) return;
+    if (_childOpen || _mutatingLifecycle) return;
     _childOpen = true;
     try {
       await widget.onEditTrip?.call();
@@ -512,6 +529,74 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
       if (mounted) showAppError(context, groupError(error));
     } finally {
       _childOpen = false;
+    }
+  }
+
+  Future<void> _deleteGroup() async {
+    final detail = _group.detail;
+    if (_mutatingLifecycle ||
+        _childOpen ||
+        detail == null ||
+        !_group.isLeader ||
+        detail['sample'] == true) {
+      return;
+    }
+    final title = textField(detail, 'title');
+    final confirmed = await confirmGroupAction(
+      context,
+      title: 'Xóa chuyến nhóm?',
+      description:
+          'Chuyến "${title.isEmpty ? 'nhóm này' : title}" sẽ biến mất khỏi danh sách của tất cả thành viên và chuyển vào Kho lưu trữ của bạn (có thể khôi phục thành chuyến cá nhân trong 30 ngày hoặc xóa vĩnh viễn). Khi khôi phục, thành viên, tin nhắn, quỹ và chi tiêu chung của nhóm sẽ không còn.',
+      action: 'Xóa chuyến nhóm',
+      destructive: true,
+    );
+    if (!confirmed || !mounted) return;
+    setState(() => _mutatingLifecycle = true);
+    try {
+      await widget.repository.deleteGroup(widget.tripId);
+      AiChatHistory.instance.clear(widget.tripId);
+      await widget.onTripDeleted?.call();
+      if (!mounted) return;
+      showAppSuccess(context, 'Đã xóa chuyến nhóm và chuyển vào Kho lưu trữ.');
+      Navigator.pop(context);
+    } catch (error) {
+      if (mounted) {
+        setState(() => _mutatingLifecycle = false);
+        showAppError(context, groupError(error));
+      }
+    }
+  }
+
+  Future<void> _leaveGroup() async {
+    final detail = _group.detail;
+    final memberId = _group.memberId;
+    if (_mutatingLifecycle ||
+        _childOpen ||
+        detail == null ||
+        _group.isLeader ||
+        memberId.isEmpty ||
+        detail['sample'] == true) {
+      return;
+    }
+    final confirmed = await confirmGroupAction(
+      context,
+      title: 'Rời khỏi nhóm?',
+      description: 'Bạn sẽ không còn xem được lịch trình, trò chuyện và không gian của nhóm này. Các khoản chia chi phí đã ghi vẫn được giữ nguyên.',
+      action: 'Rời nhóm',
+      destructive: true,
+    );
+    if (!confirmed || !mounted) return;
+    setState(() => _mutatingLifecycle = true);
+    try {
+      await widget.repository.delete(widget.tripId, '/members/$memberId');
+      if (!mounted) return;
+      showAppSuccess(context, 'Bạn đã rời khỏi chuyến nhóm.');
+      Navigator.pop(context);
+    } catch (error) {
+      if (mounted) {
+        setState(() => _mutatingLifecycle = false);
+        showAppError(context, groupError(error));
+      }
     }
   }
 
@@ -542,11 +627,74 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
                   onPressed: widget.onSignIn,
                   child: const Text('Đăng nhập'),
                 ),
-              IconButton(
-                onPressed: _refresh,
-                tooltip: 'Cập nhật chuyến nhóm',
-                icon: const Icon(Icons.refresh),
-              ),
+              if (detail != null &&
+                  detail['sample'] != true &&
+                  (_group.isLeader || _group.memberId.isNotEmpty))
+                PopupMenuButton<String>(
+                  key: const Key('group-trip-menu'),
+                  enabled: !_mutatingLifecycle,
+                  tooltip: 'Tùy chọn chuyến nhóm',
+                  onSelected: (value) {
+                    if (value == 'edit') {
+                      unawaited(_editTrip());
+                    } else if (value == 'delete') {
+                      unawaited(_deleteGroup());
+                    } else if (value == 'leave') {
+                      unawaited(_leaveGroup());
+                    }
+                  },
+                  itemBuilder: (context) => [
+                    if (_group.isLeader &&
+                        _group.canEdit &&
+                        widget.onEditTrip != null)
+                      const PopupMenuItem(
+                        value: 'edit',
+                        child: Row(
+                          children: [
+                            Icon(Icons.settings_outlined, size: 18),
+                            SizedBox(width: 10),
+                            Text('Cài đặt chuyến đi'),
+                          ],
+                        ),
+                      ),
+                    if (_group.isLeader)
+                      PopupMenuItem(
+                        value: 'delete',
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.delete_outline_rounded,
+                              size: 18,
+                              color: context.mvp3.error,
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              'Xóa chuyến nhóm',
+                              style: TextStyle(color: context.mvp3.error),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      PopupMenuItem(
+                        value: 'leave',
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.exit_to_app_rounded,
+                              size: 18,
+                              color: context.mvp3.error,
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              'Rời nhóm',
+                              style: TextStyle(color: context.mvp3.error),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
             ],
           ),
           body: SafeArea(
@@ -570,8 +718,7 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
                           GroupProblem(message: failure, onRetry: _refresh),
                         if (_plansFailed && _group.failure == null)
                           GroupProblem(
-                            message:
-                                'Chưa tải được lịch và bình chọn của nhóm. Hãy thử lại.',
+                            message: 'Chưa tải được lịch và bình chọn của nhóm. Hãy thử lại.',
                             onRetry: _refresh,
                           ),
                         if (detail != null) ...[
@@ -708,6 +855,50 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
                               ),
                             ],
                           ),
+                          if (detail['sample'] != true &&
+                              (_group.isLeader ||
+                                  _group.memberId.isNotEmpty)) ...[
+                            const SizedBox(height: 18),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                key: ValueKey(
+                                  _group.isLeader
+                                      ? 'delete-group-trip'
+                                      : 'leave-group-trip',
+                                ),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: context.mvp3.error,
+                                  side: BorderSide(
+                                    color: context.mvp3.error.withValues(
+                                      alpha: 0.35,
+                                    ),
+                                  ),
+                                  backgroundColor: context.mvp3.paper,
+                                ),
+                                onPressed: _mutatingLifecycle
+                                    ? null
+                                    : _group.isLeader
+                                    ? _deleteGroup
+                                    : _leaveGroup,
+                                icon: Icon(
+                                  _group.isLeader
+                                      ? Icons.delete_outline_rounded
+                                      : Icons.exit_to_app_rounded,
+                                  size: 19,
+                                ),
+                                label: Text(
+                                  _group.isLeader
+                                      ? (_mutatingLifecycle
+                                            ? 'Đang xóa chuyến…'
+                                            : 'Xóa chuyến nhóm')
+                                      : (_mutatingLifecycle
+                                            ? 'Đang rời nhóm…'
+                                            : 'Rời nhóm'),
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
                       ],
                     ),

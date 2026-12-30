@@ -15,6 +15,9 @@ class GroupRepository {
 
   final ApiClient api;
 
+  String? get accessToken => api.accessToken;
+  String get baseUrl => api.baseUrl;
+
   static const _base = '/v1/trip-groups';
 
   Future<List<Json>> list() async =>
@@ -146,6 +149,10 @@ class GroupRepository {
 
   Future<Json> delete(String trip, String path) async =>
       jsonObject(await api.delete('$_base/$trip$path'));
+
+  Future<void> deleteGroup(String trip) async {
+    await api.delete('$_base/$trip');
+  }
 
   Future<Json> chat(String trip, {String? before}) async => jsonObject(
     await api.get(

@@ -195,7 +195,7 @@ abstract final class AppTheme {
         scrolledUnderElevation: 0,
         elevation: 0,
         centerTitle: false,
-        titleSpacing: 4,
+        titleSpacing: 16,
         shape: Border(bottom: BorderSide(color: t.line)),
         titleTextStyle: TextStyle(
           fontFamily: 'Be Vietnam Pro',

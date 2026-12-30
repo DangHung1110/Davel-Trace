@@ -20,6 +20,8 @@ class TripsScreen extends StatefulWidget {
     this.groupTripIds = const {},
     this.groupApi,
     this.onOpenManualMap,
+    this.onFocusStopOnMap,
+    this.onRefreshGroups,
     this.detailRequest = 0,
     this.collectionRequest = 0,
   });
@@ -29,14 +31,21 @@ class TripsScreen extends StatefulWidget {
   final Set<String> groupTripIds;
   final ApiClient? groupApi;
   final VoidCallback? onOpenManualMap;
+  final void Function(int stopIndex, {bool manualRoute})? onFocusStopOnMap;
+  final VoidCallback? onRefreshGroups;
   final int detailRequest;
   final int collectionRequest;
 
-  static Future<Trip?> createTrip(BuildContext context, AppState state) async {
+  static Future<Trip?> createTrip(
+    BuildContext context,
+    AppState state, {
+    bool isGroup = false,
+  }) async {
     if (state.isMutating || state.isPlanning) return null;
     if (state.activeProfile == null) {
       final profile = await showModalBottomSheet<Map<String, dynamic>>(
         context: context,
+        useRootNavigator: true,
         isScrollControlled: true,
         useSafeArea: true,
         showDragHandle: true,
@@ -47,7 +56,7 @@ class TripsScreen extends StatefulWidget {
     }
     if (!context.mounted) return null;
     final data = await Navigator.of(context).push<Map<String, dynamic>>(
-      MaterialPageRoute(builder: (_) => const TripEditor()),
+      MaterialPageRoute(builder: (_) => TripEditor(isGroupTrip: isGroup)),
     );
     if (data == null || !context.mounted) return null;
     final previous = state.activeTrip?.id;
@@ -127,11 +136,16 @@ class _TripsScreenState extends State<TripsScreen> {
   @override
   Widget build(BuildContext context) {
     final state = widget.state;
-    if (state.activeTrip == null && _detail) {
+    final personalTrips = state.trips
+        .where((trip) => !widget.groupTripIds.contains(trip.id))
+        .toList();
+    final activeTrip = state.activeTrip;
+    final activeIsGroup =
+        activeTrip != null && widget.groupTripIds.contains(activeTrip.id);
+    if ((activeTrip == null || activeIsGroup) && _detail) {
       _detail = false;
     }
-    if (_detail && state.activeTrip != null) {
-      final activeId = state.activeTrip!.id;
+    if (_detail && activeTrip != null && !activeIsGroup) {
       return PopScope(
         canPop: false,
         onPopInvokedWithResult: (didPop, _) {
@@ -139,27 +153,29 @@ class _TripsScreenState extends State<TripsScreen> {
         },
         child: ItineraryScreen(
           state: state,
-          groupApi: widget.groupTripIds.contains(activeId)
-              ? widget.groupApi
-              : null,
+          groupApi: null,
           onOpenMap: widget.onOpenMap,
           onOpenManualMap: widget.onOpenManualMap,
+          onFocusStopOnMap: widget.onFocusStopOnMap,
           onBack: () => setState(() => _detail = false),
         ),
       );
     }
     final t = context.mvp3;
     final text = Theme.of(context).textTheme;
-    final filteredTrips = _filteredTrips(state.trips);
+    final filteredTrips = _filteredTrips(personalTrips);
     final savedTrips = filteredTrips;
     return ColoredBox(
       color: t.paper,
       child: Column(
         children: [
-          const AppHeader(section: 'Davel Trace', showThemeToggle: true),
+          const AppHeader(section: 'Davel Trace'),
           Expanded(
             child: RefreshIndicator(
-              onRefresh: state.refresh,
+              onRefresh: () async {
+                await state.refresh();
+                widget.onRefreshGroups?.call();
+              },
               child: CustomScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 slivers: [
@@ -178,15 +194,15 @@ class _TripsScreenState extends State<TripsScreen> {
                                   style: text.headlineMedium,
                                 ),
                               ),
-                              if (state.trips.isNotEmpty)
+                              if (personalTrips.isNotEmpty)
                                 StatusPill(
-                                  label: '${state.trips.length} chuyến',
+                                  label: '${personalTrips.length} chuyến',
                                   background: t.ground,
                                   foreground: t.muted,
                                 ),
                             ],
                           ),
-                          if (state.trips.isNotEmpty) ...[
+                          if (personalTrips.isNotEmpty) ...[
                             const SizedBox(height: 12),
                             Mvp3ChoiceChipRow(
                               items: const ['Tất cả', 'Sắp tới', 'Đã đi'],
@@ -239,21 +255,30 @@ class _TripsScreenState extends State<TripsScreen> {
                           ),
                           if (widget.onOpenGroups != null) ...[
                             const SizedBox(height: 16),
-                            _GroupEntry(onTap: widget.onOpenGroups!),
+                            _GroupEntry(
+                              onTap: widget.onOpenGroups!,
+                              groupCount: widget.groupTripIds.length,
+                            ),
                           ],
                           if (savedTrips.isNotEmpty) ...[
                             const SizedBox(height: 18),
                             Mvp3SectionHeading(
-                              title: 'Lịch đã lưu',
+                              title: 'Lịch cá nhân đã lưu',
                               trailingText: '${savedTrips.length} lịch',
                             ),
-                            for (var index = 0; index < savedTrips.length; index++) ...[
+                            for (
+                              var index = 0;
+                              index < savedTrips.length;
+                              index++
+                            ) ...[
                               () {
                                 final trip = savedTrips[index];
                                 final isActiveTrip =
                                     trip.id == state.activeTrip?.id;
                                 final savedCount = isActiveTrip
-                                    ? (state.savedPlanForSelectedDay?.plan
+                                    ? (state
+                                              .savedPlanForSelectedDay
+                                              ?.plan
                                               .activities
                                               .length ??
                                           0)
@@ -270,8 +295,6 @@ class _TripsScreenState extends State<TripsScreen> {
                                     '$stopCount điểm'
                                   else
                                     '${trip.travelers} người',
-                                  if (widget.groupTripIds.contains(trip.id))
-                                    'Nhóm',
                                 ];
                                 return Mvp3ListRow(
                                   key: Key('open-trip-${trip.id}'),
@@ -291,135 +314,206 @@ class _TripsScreenState extends State<TripsScreen> {
                       ),
                     ),
                   ),
-                if (state.trips.isEmpty)
-                  SliverPadding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    sliver: SliverToBoxAdapter(
-                      child: SurfaceCard(
-                        padding: const EdgeInsets.all(22),
-                        child: Column(
-                          children: [
-                            const IconBadge(
-                              icon: Icons.luggage_rounded,
-                              size: 52,
-                              iconSize: 26,
-                              radius: 15,
-                            ),
-                            const SizedBox(height: 14),
-                            Text(
-                              widget.onOpenGroups == null
-                                  ? 'Chưa có chuyến đi'
-                                  : 'Bạn chưa tạo chuyến nào',
-                              style: text.titleMedium,
-                              textAlign: TextAlign.center,
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'Tạo chuyến để chọn ngày đi và lên lịch khám phá.',
+                  if (personalTrips.isEmpty)
+                    SliverPadding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      sliver: SliverToBoxAdapter(
+                        child: SurfaceCard(
+                          padding: const EdgeInsets.fromLTRB(22, 24, 22, 24),
+                          child: Column(
+                            children: [
+                              const IconBadge(
+                                icon: Icons.luggage_rounded,
+                                size: 54,
+                                iconSize: 27,
+                                radius: 16,
+                              ),
+                              const SizedBox(height: 14),
+                              Text(
+                                widget.onOpenGroups == null
+                                    ? 'Chưa có chuyến đi'
+                                    : 'Bạn chưa có chuyến cá nhân nào',
+                                style: text.titleMedium,
+                                textAlign: TextAlign.center,
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Tạo chuyến để chọn ngày đi và lên lịch khám phá Đà Nẵng.',
+                                style: text.bodyMedium,
+                                textAlign: TextAlign.center,
+                              ),
+                              const SizedBox(height: 18),
+                              FilledButton.icon(
+                                key: const Key('create-trip-button'),
+                                style: FilledButton.styleFrom(
+                                  minimumSize: const Size(0, 46),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 22,
+                                    vertical: 12,
+                                  ),
+                                  shape: const StadiumBorder(),
+                                ),
+                                onPressed: state.isMutating || state.isPlanning
+                                    ? null
+                                    : _create,
+                                icon: const Icon(
+                                  Icons.add_location_alt_outlined,
+                                  size: 19,
+                                ),
+                                label: const Text('Tạo chuyến đi'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    )
+                  else ...[
+                    if (savedTrips.isEmpty)
+                      SliverPadding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        sliver: SliverToBoxAdapter(
+                          child: SurfaceCard(
+                            padding: const EdgeInsets.all(18),
+                            child: Text(
+                              'Chưa có chuyến nào trong mục này.',
                               style: text.bodyMedium,
-                              textAlign: TextAlign.center,
                             ),
-                          ],
+                          ),
+                        ),
+                      ),
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
+                      sliver: SliverToBoxAdapter(
+                        child: Center(
+                          child: FilledButton.icon(
+                            key: const Key('create-trip-button'),
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(0, 46),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 22,
+                                vertical: 12,
+                              ),
+                              shape: const StadiumBorder(),
+                            ),
+                            onPressed: state.isMutating || state.isPlanning
+                                ? null
+                                : _create,
+                            icon: const Icon(
+                              Icons.add_location_alt_outlined,
+                              size: 19,
+                            ),
+                            label: const Text('Tạo chuyến đi'),
+                          ),
                         ),
                       ),
                     ),
-                  )
-                else if (savedTrips.isEmpty)
-                  SliverPadding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    sliver: SliverToBoxAdapter(
-                      child: SurfaceCard(
-                        padding: const EdgeInsets.all(18),
-                        child: Text(
-                          'Chưa có chuyến nào trong mục này.',
-                          style: text.bodyMedium,
+                  ],
+                  if (state.archivedTrips.isNotEmpty ||
+                      state.deletedTrips.isNotEmpty)
+                    SliverPadding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 8,
+                      ),
+                      sliver: SliverToBoxAdapter(
+                        child: TripArchiveButton(
+                          state: state,
+                          groupTripIds: widget.groupTripIds,
+                          onRestored: () {
+                            widget.onRefreshGroups?.call();
+                            if (mounted) setState(() => _detail = true);
+                          },
                         ),
                       ),
                     ),
-                  ),
-                if (state.archivedTrips.isNotEmpty ||
-                    state.deletedTrips.isNotEmpty)
-                  SliverPadding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
-                    sliver: SliverToBoxAdapter(
-                      child: TripArchiveButton(state: state),
-                    ),
-                  ),
-                const SliverToBoxAdapter(child: SizedBox(height: 16)),
-              ],
+                  const SliverToBoxAdapter(child: SizedBox(height: 88)),
+                ],
+              ),
             ),
           ),
-        ),
-        StickyBottomBar(
-          child: SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              key: const Key('create-trip-button'),
-              onPressed: state.isMutating || state.isPlanning ? null : _create,
-              icon: const Icon(Icons.add_rounded, size: 20),
-              label: const Text('Tạo chuyến đi'),
-            ),
-          ),
-        ),
-      ],
-    ),
+        ],
+      ),
     );
   }
 }
 
 class _GroupEntry extends StatelessWidget {
-  const _GroupEntry({required this.onTap});
+  const _GroupEntry({required this.onTap, this.groupCount = 0});
   final VoidCallback onTap;
+  final int groupCount;
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final t=context.mvp3; return SurfaceCard(color:t.soft,borderColor:Colors.transparent,
+    final t = context.mvp3;
+    return SurfaceCard(
+      color: t.soft,
+      borderColor: t.accent.withValues(alpha: 0.14),
       padding: EdgeInsets.zero,
-      radius: 18,
+      radius: 16,
       child: Material(
         color: Colors.transparent,
         child: InkWell(
           key: const Key('open-group-trips'),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             child: Row(
               children: [
                 Container(
                   width: 44,
                   height: 44,
                   decoration: BoxDecoration(
-                    color: t.accent.withValues(alpha: .10),
+                    color: t.accent.withValues(alpha: .12),
                     borderRadius: BorderRadius.circular(13),
                   ),
                   alignment: Alignment.center,
-                  child: Icon(
-                    Icons.groups_rounded,
-                    color: t.accent,
-                    size: 23,
-                  ),
+                  child: Icon(Icons.groups_rounded, color: t.accent, size: 23),
                 ),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        'Chuyến đi nhóm',
-                        style: text.titleMedium?.copyWith(
-                          color: t.accent,
-                          fontWeight: FontWeight.w700,
-                        ),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              'Chuyến đi nhóm',
+                              style: text.titleMedium?.copyWith(
+                                color: t.accent,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          if (groupCount > 0) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              key: const Key('group-trips-count-badge'),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: t.accent.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                '$groupCount nhóm',
+                                style: text.labelSmall?.copyWith(
+                                  color: t.accent,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                       const SizedBox(height: 2),
                       Text(
                         'Cùng chọn lịch, trò chuyện và chia chi phí',
                         style: text.bodySmall?.copyWith(
-                          color: t.accent,
+                          color: t.ink.withValues(alpha: 0.72),
                         ),
                       ),
                     ],
@@ -430,7 +524,7 @@ class _GroupEntry extends StatelessWidget {
                   width: 34,
                   height: 34,
                   decoration: BoxDecoration(
-                    color: t.accent.withValues(alpha: .10),
+                    color: t.accent.withValues(alpha: .12),
                     shape: BoxShape.circle,
                   ),
                   alignment: Alignment.center,

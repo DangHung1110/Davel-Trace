@@ -57,6 +57,8 @@ void main() {
       ),
     );
     await tester.pump();
+    await tester.tap(find.byKey(const Key('map-hud-toggle')));
+    await tester.pumpAndSettle();
     expect(find.text('Tuyến đường · 1.2 km'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('play-car-button')));

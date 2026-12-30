@@ -106,8 +106,12 @@ def set_active(body: ActiveBody, current: Principal = Depends(current_principal)
 
 
 @router.get("/v1/trips/{trip_id}")
-def get_trip(trip_id: UUID, current: Principal = Depends(current_principal)):
-    return TripService().get(current, trip_id)
+def get_trip(
+    trip_id: UUID,
+    include_deleted: bool = Query(default=False),
+    current: Principal = Depends(current_principal),
+):
+    return TripService().get(current, trip_id, include_deleted=include_deleted)
 
 
 @router.patch("/v1/trips/{trip_id}")
@@ -129,6 +133,12 @@ def restore(trip_id: UUID, body: VersionBody, current: Principal = Depends(curre
 @router.post("/v1/trips/{trip_id}/deletion", status_code=204)
 def delete_trip(trip_id: UUID, body: VersionBody, current: Principal = Depends(current_principal)):
     TripService().lifecycle(current, trip_id, "delete", body.expected_version)
+    return Response(status_code=204)
+
+
+@router.post("/v1/trips/{trip_id}/purge", status_code=204)
+def purge_trip(trip_id: UUID, body: VersionBody, current: Principal = Depends(current_principal)):
+    TripService().lifecycle(current, trip_id, "purge", body.expected_version)
     return Response(status_code=204)
 
 

@@ -36,7 +36,13 @@ function fixture() {
     easeTo(camera) { this.cameras.push(camera); if (camera.zoom !== undefined) this.zoom = camera.zoom; }
   }
   class Marker {
-    constructor() { markers.push(this); this.removed = false; this.rotation = 0; }
+    constructor(options = {}) {
+      markers.push(this);
+      this.options = options;
+      this.element = options.element;
+      this.removed = false;
+      this.rotation = 0;
+    }
     setLngLat(point) { this.point = [...point]; return this; }
     setRotation(angle) { this.rotation = angle; return this; }
     addTo() { return this; }
@@ -45,6 +51,31 @@ function fixture() {
   class LngLatBounds {
     extend() { return this; }
   }
+  function makeElement() {
+    const classes = new Set();
+    const handlers = {};
+    const children = [];
+    return {
+      style: {},
+      children,
+      classList: {
+        toggle(name, force) {
+          if (force === undefined) {
+            if (classes.has(name)) { classes.delete(name); return false; }
+            classes.add(name); return true;
+          }
+          if (force) classes.add(name); else classes.delete(name);
+          return Boolean(force);
+        },
+        contains(name) { return classes.has(name); },
+      },
+      addEventListener(event, fn) { (handlers[event] ??= []).push(fn); },
+      trigger(event, payload = { stopPropagation() {} }) {
+        for (const fn of handlers[event] ?? []) fn(payload);
+      },
+      append(...nodes) { children.push(...nodes); },
+    };
+  }
   const parent = { postMessage: message => messages.push(JSON.parse(message)) };
   const window = { location: { origin: 'http://localhost:5501', search: '' }, parent,
     addEventListener: (event, handler) => { listeners[event] = handler; } };
@@ -52,7 +83,8 @@ function fixture() {
     baseURI: 'http://localhost:5501/map_embed.html',
     documentElement: { classList: { toggle() {} } },
     body: { style: {} },
-    getElementById: () => ({ style: {}, hidden: false }), createElement: () => ({ style: {}, append() {} }),
+    getElementById: () => ({ style: {}, hidden: false }),
+    createElement: () => makeElement(),
   }, maplibregl: { Map, Marker, LngLatBounds, addProtocol() {}, NavigationControl: class {}, FullscreenControl: class {} },
   pmtiles: { Protocol: class { tile() {} } }, basemaps: { layers: () => [], namedFlavor: () => ({}) },
   URL, URLSearchParams, performance: { now: () => now }, cancelAnimationFrame() {},
@@ -174,5 +206,249 @@ test('3D buildings use valid vector source at minzoom 12 and route draws beneath
   f.send({ type: 'focusStop', latitude: 16.0610, longitude: 108.2470 });
   assert.deepEqual([...f.map.cameras.at(-1).center], [108.2470, 16.0610]);
   assert.ok(f.map.cameras.at(-1).zoom >= 16);
+  assert.deepEqual(f.errors, []);
+});
+
+test('native mobile WebView bridge emits via DavelMapNative and receives via __davelMapReceive', () => {
+  const nativeMessages = [];
+  const maps = [], markers = [];
+  class Map {
+    constructor(options = {}) { this.options = options; this.handlers = {}; this.cameras = []; this.zoom = 15.5; maps.push(this); }
+    on(event, handler) { (this.handlers[event] ??= []).push(handler); }
+    emit(event, payload = {}) { for (const handler of this.handlers[event] ?? []) handler(payload); }
+    getLayer() { return false; }
+    getSource() { return null; }
+    addSource() {}
+    addLayer() {}
+    setPaintProperty() {}
+    setLayoutProperty() {}
+    setLight() {}
+    getZoom() { return this.zoom; }
+    fitBounds() {}
+    easeTo(camera) { this.cameras.push(camera); }
+  }
+  class Marker {
+    constructor() { markers.push(this); }
+    setLngLat(point) { this.point = [...point]; return this; }
+    addTo() { return this; }
+    remove() {}
+  }
+  const window = {
+    location: { origin: 'https://api.example.com', search: '' },
+    parent: null,
+    DavelMapNative: { postMessage: payload => nativeMessages.push(JSON.parse(payload)) },
+    addEventListener() {},
+  };
+  window.parent = window;
+  const context = vm.createContext({
+    window,
+    document: {
+      baseURI: 'https://api.example.com/v1/maps/embed',
+      documentElement: { classList: { toggle() {} } },
+      body: { style: {} },
+      getElementById: () => ({ style: {}, hidden: false }),
+      createElement: () => ({ style: {}, append() {} }),
+    },
+    maplibregl: { Map, Marker, LngLatBounds: class { extend() { return this; } }, addProtocol() {} },
+    pmtiles: { Protocol: class { tile() {} } },
+    URL, URLSearchParams, performance: { now: () => 0 }, cancelAnimationFrame() {},
+    requestAnimationFrame: () => 1,
+    console: { error() {} },
+  });
+  vm.runInContext(script, context);
+  assert.equal(
+    maps[0].options.style.sources.protomaps.url,
+    'pmtiles://https://api.example.com/v1/maps/danang.pmtiles',
+  );
+  maps[0].emit('load');
+  assert.equal(nativeMessages.at(-1).type, 'mapReady');
+
+  window.__davelMapReceive(JSON.stringify({
+    type: 'setUserLocation',
+    latitude: 16.061,
+    longitude: 108.227,
+    follow: true,
+    recenter: true,
+  }));
+  assert.deepEqual(markers[0].point, [108.227, 16.061]);
+  maps[0].emit('dragstart', { originalEvent: {} });
+  assert.equal(nativeMessages.at(-1).type, 'mapUserPan');
+});
+
+test('timed route playback pauses at scheduled stops, awaits departure confirmation (+20m flex), and shifts lighting from morning to night', () => {
+  const f = fixture();
+  f.map.emit('load');
+  f.send({
+    type: 'setRoute',
+    stops: [
+      { id: 's1', title: 'Bãi biển Mỹ Khê', time: '08:00', durationMinutes: 90, latitude: 16.0595, longitude: 108.2468 },
+      { id: 's2', title: 'Cầu Rồng', time: '16:30', durationMinutes: 60, latitude: 16.0611, longitude: 108.2274 },
+      { id: 's3', title: 'Chợ đêm Sơn Trà', time: '19:30', durationMinutes: 60, latitude: 16.0622, longitude: 108.2345 },
+    ],
+    route: {
+      quality: 'road_route',
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          [108.2468, 16.0595],
+          [108.2370, 16.0605],
+          [108.2274, 16.0611],
+          [108.2345, 16.0622],
+        ],
+      },
+    },
+  });
+  f.send({ type: 'playRoute' });
+  let clockMs = 0;
+  const runUntil = (predicate, maxSteps = 80) => {
+    for (let i = 0; i < maxSteps; i++) {
+      if (predicate()) return true;
+      clockMs += 500;
+      f.advanceTo(clockMs);
+    }
+    return predicate();
+  };
+
+  // Stop 1 arrives and waits for confirmation instead of auto-departing
+  assert.ok(runUntil(() => f.messages.some(m => m.type === 'routeStopReadyToDepart' && m.stopIndex === 0)));
+  const firstPrompt = f.messages.find(m => m.type === 'routeStopReadyToDepart' && m.stopIndex === 0);
+  assert.equal(firstPrompt.title, 'Bãi biển Mỹ Khê');
+  assert.equal(firstPrompt.nextTitle, 'Cầu Rồng');
+  assert.equal(firstPrompt.flexWindowMinutes, 20);
+  assert.equal(firstPrompt.isLastStop, false);
+
+  // User taps "Ở lại +20 phút", clock shifts by +20m and prompts again
+  f.send({ type: 'extendStop' });
+  assert.ok(runUntil(() => f.messages.filter(m => m.type === 'routeStopReadyToDepart' && m.stopIndex === 0).length === 2));
+  const extendedPrompt = f.messages.filter(m => m.type === 'routeStopReadyToDepart' && m.stopIndex === 0)[1];
+  assert.equal(extendedPrompt.departMinutes, firstPrompt.departMinutes + 20);
+
+  // User confirms departure -> drives calmly to Stop 2 -> waits for confirmation
+  f.send({ type: 'continueRoute' });
+  assert.ok(runUntil(() => f.messages.some(m => m.type === 'routeStopReadyToDepart' && m.stopIndex === 1)));
+
+  // Confirm Stop 2 -> drives calmly to Stop 3 (last stop) -> waits for final confirmation
+  f.send({ type: 'continueRoute' });
+  assert.ok(runUntil(() => f.messages.some(m => m.type === 'routeStopReadyToDepart' && m.stopIndex === 2 && m.isLastStop === true)));
+
+  // Confirm Stop 3 -> finishes cleanly
+  f.send({ type: 'continueRoute' });
+  assert.equal(f.messages.at(-1).type, 'routeFinished');
+
+  const arrivals = f.messages.filter(m => m.type === 'routeStopArrived');
+  assert.equal(arrivals.length, 3);
+  const tones = new Set(f.messages.filter(m => m.type === 'routeTick').map(m => m.tone));
+  assert.ok(tones.has('a') || tones.has('noon'), 'expected daytime tone');
+  assert.ok(tones.has('dusk') || tones.has('b'), 'expected dusk/night tone');
+  assert.deepEqual(f.errors, []);
+});
+
+test('overview shows all stops without route line; active playback shows only current 2-stop leg and restores all stops when finished', () => {
+  const f = fixture();
+  f.map.emit('load');
+  f.send({
+    type: 'setRoute',
+    stops: [
+      { id: 's1', title: 'Mỹ Khê', time: '08:00', durationMinutes: 60, latitude: 16.0595, longitude: 108.2468 },
+      { id: 's2', title: 'Cầu Rồng', time: '10:00', durationMinutes: 60, latitude: 16.0611, longitude: 108.2274 },
+      { id: 's3', title: 'Chợ Hàn', time: '12:00', durationMinutes: 60, latitude: 16.0680, longitude: 108.2242 },
+    ],
+    route: {
+      quality: 'road_route',
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          [108.2468, 16.0595],
+          [108.2370, 16.0605],
+          [108.2274, 16.0611],
+          [108.2258, 16.0645],
+          [108.2242, 16.0680],
+        ],
+      },
+    },
+  });
+
+  // Idle overview: all 3 stop markers visible, route line hidden, no demo car.
+  const idleActiveMarkers = f.markers.filter(m => !m.removed);
+  assert.equal(idleActiveMarkers.length, 3);
+  assert.equal(f.map.sources['demo-route'].data.geometry.coordinates.length, 0);
+
+  // Start playback: shows ONLY 2 consecutive leg stops (1 -> 2) + car marker + active leg route!
+  f.send({ type: 'playRoute' });
+  const leg1Markers = f.markers.filter(m => !m.removed);
+  assert.equal(leg1Markers.length, 3); // 2 leg stops + 1 car marker
+  assert.ok(f.map.sources['demo-route'].data.geometry.coordinates.length >= 2);
+
+  let clockMs = 0;
+  const runUntil = (predicate, maxSteps = 90) => {
+    for (let i = 0; i < maxSteps; i++) {
+      if (predicate()) return true;
+      clockMs += 500;
+      f.advanceTo(clockMs);
+    }
+    return predicate();
+  };
+
+  // Finish stop 1 -> confirm -> reach stop 2: stop 1 dropped, now only stops 2 -> 3 + car!
+  assert.ok(runUntil(() => f.messages.some(m => m.type === 'routeStopReadyToDepart' && m.stopIndex === 0)));
+  f.send({ type: 'continueRoute' });
+  assert.ok(runUntil(() => f.messages.some(m => m.type === 'routeStopReadyToDepart' && m.stopIndex === 1)));
+  const leg2Markers = f.markers.filter(m => !m.removed);
+  assert.equal(leg2Markers.length, 3); // stops 2 & 3 + car (stop 1 removed!)
+  assert.ok(!leg2Markers.some(m => Math.abs(m.point[0] - 108.2468) < 1e-4 && Math.abs(m.point[1] - 16.0595) < 1e-4));
+
+  // Finish stop 2 -> stop 3 -> confirm finish: restores all 3 stop markers & clears route line!
+  f.send({ type: 'continueRoute' });
+  assert.ok(runUntil(() => f.messages.some(m => m.type === 'routeStopReadyToDepart' && m.stopIndex === 2)));
+  f.send({ type: 'continueRoute' });
+  assert.equal(f.messages.at(-1).type, 'routeFinished');
+  const finishedMarkers = f.markers.filter(m => !m.removed);
+  assert.equal(finishedMarkers.length, 3); // all 3 stops restored, car removed
+  assert.equal(f.map.sources['demo-route'].data.geometry.coordinates.length, 0);
+  assert.deepEqual(f.errors, []);
+});
+
+test('stop and car marker roots never override MapLibre positioning, support single-stop trips, and click-to-focus emits stopSelected', () => {
+  // CSS guard: .stop-marker-root and .car-marker-root must not declare position:relative or transform
+  const styleBlock = html.match(/<style>([\s\S]*?)<\/style>/)[1];
+  const rootRule = styleBlock.match(/\.stop-marker-root\s*\{([^}]*)\}/)[1];
+  const carRootRule = styleBlock.match(/\.car-marker-root\s*\{([^}]*)\}/)[1];
+  assert.ok(!/position\s*:/.test(rootRule), '.stop-marker-root must not set CSS position');
+  assert.ok(!/transform\s*:/.test(rootRule), '.stop-marker-root must not set CSS transform');
+  assert.ok(!/position\s*:/.test(carRootRule), '.car-marker-root must not set CSS position');
+  assert.ok(!/transform\s*:/.test(carRootRule), '.car-marker-root must not set CSS transform');
+
+  const f = fixture();
+  f.map.emit('load');
+  // Single-stop trip renders its marker and centers cleanly on that exact coordinate
+  f.send({
+    type: 'setRoute',
+    stops: [
+      { id: 'only', title: 'Cầu Rồng', time: '09:00', durationMinutes: 45, latitude: 16.0611, longitude: 108.2274 },
+    ],
+    route: null,
+  });
+  let active = f.markers.filter(m => !m.removed);
+  assert.equal(active.length, 1);
+  assert.equal(active[0].element.className, 'stop-marker-root');
+  assert.deepEqual(active[0].point, [108.2274, 16.0611]);
+  assert.deepEqual([...f.map.cameras.at(-1).center], [108.2274, 16.0611]);
+
+  // Multi-stop trip: clicking marker 2 focuses exact coordinate and emits stopSelected(1)
+  f.send({
+    type: 'setRoute',
+    stops: [
+      { id: 's1', title: 'Bãi biển Mỹ Khê', time: '08:00', latitude: 16.0595, longitude: 108.2468 },
+      { id: 's2', title: 'Chợ Hàn', time: '11:00', latitude: 16.0680, longitude: 108.2242 },
+    ],
+    route: null,
+  });
+  active = f.markers.filter(m => !m.removed);
+  assert.equal(active.length, 2);
+  active[1].element.trigger('click');
+  assert.equal(active[1].element.classList.contains('is-selected'), true);
+  assert.equal(active[0].element.classList.contains('is-selected'), false);
+  assert.deepEqual([...f.map.cameras.at(-1).center], [108.2242, 16.0680]);
+  assert.deepEqual(f.messages.at(-1), { type: 'stopSelected', stopIndex: 1 });
   assert.deepEqual(f.errors, []);
 });

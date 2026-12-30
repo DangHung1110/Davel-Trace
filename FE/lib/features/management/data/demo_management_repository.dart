@@ -90,7 +90,7 @@ Future<RoutePreviewData?> fetchDemoRoadRoute(
 /// Device-local management kit used by the laptop demo. Planner intelligence
 /// still comes from FastAPI; these CRUD objects keep the UI usable offline.
 class DemoManagementRepository
-    implements ManagementRepository, DraftRouteRepository {
+    implements ManagementRepository, DraftRouteRepository, TripPurgeRepository {
   DemoManagementRepository({this.roadRouteFetcher}) {
     profiles.add(_profile('profile-demo', 'Đặng Hùng'));
     trips.add(_trip('trip-demo', 'profile-demo', 'Một ngày Đà Nẵng'));
@@ -189,7 +189,7 @@ class DemoManagementRepository
 
   ItineraryData get itinerary => ItineraryData(
     id: 'it-demo',
-    tripId: trips.first.id,
+    tripId: trips.isEmpty ? 'trip-demo' : trips.first.id,
     version: itineraryVersion,
     activities: [...activities],
     warnings: const [],
@@ -336,6 +336,24 @@ class DemoManagementRepository
     archivedTrips.remove(trip);
     trips.add(trip);
     return trip;
+  }
+
+  @override
+  Future<void> purgeTrip(Trip trip) async {
+    archivedTrips.removeWhere((item) => item.id == trip.id);
+    trips.removeWhere((item) => item.id == trip.id);
+  }
+
+  @override
+  Future<(Trip, ItineraryData, ExpenseSummaryData)> getArchivedTrip(
+    String id, {
+    bool includeDeleted = false,
+  }) async {
+    final trip = [
+      ...trips,
+      ...archivedTrips,
+    ].firstWhere((item) => item.id == id);
+    return (trip, itinerary, _summaryFor(id));
   }
 
   @override

@@ -81,62 +81,167 @@
         display: none;
       }
 
-      .stop-marker {
-        display: grid;
-        place-items: center;
-        width: 30px;
-        height: 30px;
-        border: 3px solid white;
-        border-radius: 50% 50% 50% 10%;
-        background: #246bfd;
-        color: white;
-        box-shadow: 0 5px 14px rgba(22, 32, 51, 0.32);
-        font-size: 11px;
-        font-weight: 900;
-        transform: rotate(-45deg);
+      /* MapLibre marker roots MUST NOT set position:relative or CSS transform,
+         otherwise they override MapLibre's absolute translate(x,y) positioning. */
+      .stop-marker-root {
+        width: 40px;
+        height: 44px;
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+        padding-bottom: 5px;
+        cursor: pointer;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent;
       }
 
-      .stop-marker span {
+      .stop-marker-root.is-selected {
+        z-index: 6;
+      }
+
+      .stop-pin-badge {
+        position: absolute;
+        bottom: 46px;
+        left: 50%;
+        transform: translateX(-50%);
+        max-width: 196px;
+        padding: 5px 10px;
+        border-radius: 999px;
+        background: rgba(12, 39, 55, 0.94);
+        color: #ffffff;
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        box-shadow: 0 8px 18px rgba(6, 24, 34, 0.34);
+        font-size: 11.5px;
+        font-weight: 700;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 150ms ease;
+      }
+
+      .stop-marker-root.is-selected .stop-pin-badge {
+        opacity: 1;
+      }
+
+      .stop-pin {
+        position: relative;
+        display: grid;
+        place-items: center;
+        width: 32px;
+        height: 32px;
+        border: 3px solid #ffffff;
+        border-radius: 50% 50% 50% 10%;
+        background: linear-gradient(145deg, #0d9488, #065f46);
+        color: #ffffff;
+        box-shadow: 0 6px 16px rgba(6, 78, 59, 0.36);
+        font-size: 12px;
+        font-weight: 900;
+        transform: rotate(-45deg);
+        transform-origin: center center;
+        transition: transform 150ms ease, box-shadow 150ms ease;
+      }
+
+      .stop-pin span {
+        display: block;
+        line-height: 1;
         transform: rotate(45deg);
       }
 
-      .stop-marker.origin {
-        background: #ff625f;
+      .stop-pin.selected {
+        transform: rotate(-45deg) scale(1.16);
+        background: linear-gradient(145deg, #0f766e, #047857);
+        box-shadow: 0 0 0 6px rgba(20, 184, 166, 0.32), 0 10px 20px rgba(6, 78, 59, 0.48);
+      }
+
+      .stop-pin.origin,
+      .stop-pin.leg-from {
+        background: linear-gradient(145deg, #14b8a6, #047857);
+        box-shadow: 0 6px 16px rgba(13, 148, 136, 0.44);
+      }
+
+      .stop-pin.leg-to {
+        width: 36px;
+        height: 36px;
+        background: linear-gradient(145deg, #fbbf24, #ea580c);
+        box-shadow: 0 0 0 6px rgba(251, 191, 36, 0.28), 0 8px 18px rgba(234, 88, 12, 0.45);
+        font-size: 12.5px;
+      }
+
+      .stop-pin.leg-to::after {
+        content: "";
+        position: absolute;
+        inset: -8px;
+        border-radius: 50%;
+        border: 2px solid rgba(245, 158, 11, 0.58);
+        animation: dest-pulse 1.8s ease-out infinite;
+        pointer-events: none;
+      }
+
+      @keyframes dest-pulse {
+        0% {
+          transform: scale(0.82);
+          opacity: 0.9;
+        }
+        100% {
+          transform: scale(1.45);
+          opacity: 0;
+        }
+      }
+
+      .car-marker-root {
+        width: 44px;
+        height: 44px;
+        pointer-events: none;
       }
 
       .car-marker {
         position: relative;
-        width: 22px;
-        height: 42px;
-        border: 2px solid rgba(255, 255, 255, 0.95);
-        border-radius: 8px 8px 6px 6px;
-        background: linear-gradient(90deg, #1662dd, #4c9bff 48%, #1760d9);
-        box-shadow: 0 5px 13px rgba(13, 42, 90, 0.45);
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.97);
+        border: 2.5px solid #0d9488;
+        box-shadow: 0 8px 22px rgba(6, 78, 59, 0.42), 0 0 0 5px rgba(20, 184, 166, 0.22);
+        display: grid;
+        place-items: center;
         transform-origin: 50% 50%;
       }
 
       .car-marker::before {
         content: "";
         position: absolute;
-        top: 7px;
-        left: 3px;
-        right: 3px;
-        height: 9px;
-        border-radius: 3px;
-        background: linear-gradient(#c5ebff, #5791be);
-        box-shadow: 0 17px 0 #96c8e9;
+        inset: -9px;
+        border-radius: 50%;
+        background: radial-gradient(circle, rgba(20, 184, 166, 0.34), rgba(20, 184, 166, 0));
+        animation: car-pulse 1.6s ease-out infinite;
+        pointer-events: none;
       }
 
-      .car-marker::after {
-        content: "";
-        position: absolute;
-        top: -2px;
-        left: 3px;
-        width: 4px;
-        height: 3px;
-        border-radius: 2px;
-        background: #fff7bb;
-        box-shadow: 10px 0 0 #fff7bb;
+      .car-marker svg {
+        width: 28px;
+        height: 28px;
+        display: block;
+        filter: drop-shadow(0 2px 3px rgba(6, 78, 59, 0.32));
+      }
+
+      @keyframes car-pulse {
+        0% {
+          transform: scale(0.75);
+          opacity: 0.9;
+        }
+        100% {
+          transform: scale(1.55);
+          opacity: 0;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .stop-pin.leg-to::after,
+        .car-marker::before {
+          animation: none;
+        }
       }
 
       .user-marker {
@@ -168,13 +273,33 @@
       const statusElement = document.getElementById("status");
       let map;
       let routeCoordinates = [];
+      let routeStops = [];
+      let routeIsFallback = false;
+      let playbackActive = false;
+      let activeLegKey = "";
+      let lastRouteSliceAt = 0;
       let stopMarkers = [];
+      let stopMarkerEntries = [];
+      let selectedStopIndex = -1;
       let carMarker;
       let userMarker;
       let animationId;
-      let animationStartedAt = 0;
-      let animationProgress = 0;
-      let animationDuration = 26000;
+      let animationLastNow = 0;
+      let playbackElapsedMs = 0;
+      let playbackSpeed = 1.0;
+      let playbackTimeline = null;
+      let lastArrivedStopIndex = -1;
+      let awaitingConfirmPhaseIndex = -1;
+      let confirmedDwellPhases = new Set();
+      let clockShiftMinutes = 0;
+      let extraDwellPhaseIndex = -1;
+      let extraDwellRemainingMs = 0;
+      let extraDwellTotalMs = 0;
+      let extraDwellStartClock = 0;
+      let lastTickEmitAt = 0;
+      let lastClockApplyAt = 0;
+      let lastEmittedTone = "";
+      let manualToneLocked = false;
       let lastCameraUpdate = 0;
       let mapReady = false;
       let mapLoadFailed = false;
@@ -262,16 +387,137 @@
         };
       }
 
+      const BUILDING_SHADES = {
+        a: ["#efeae0", "#dfd7c7", "#c6bba7"],
+        noon: ["#f7f0db", "#e6dcbf", "#cbbd99"],
+        dusk: ["#f5d5b4", "#dfb896", "#c49678"],
+        b: ["#3a5a64", "#4d727e", "#638d9a"],
+      };
+
       function buildingColorExpression(key) {
-        const shades = {
-          a: ["#efeae0", "#dfd7c7", "#c6bba7"],
-          noon: ["#f7f0db", "#e6dcbf", "#cbbd99"],
-          dusk: ["#f5d5b4", "#dfb896", "#c49678"],
-          b: ["#3a5a64", "#4d727e", "#638d9a"],
-        };
-        const [low, mid, high] = shades[key] || shades.a;
+        const [low, mid, high] = BUILDING_SHADES[key] || BUILDING_SHADES.a;
         const height = ["max", ["to-number", ["get", "height"], 0], 9];
         return ["interpolate", ["linear"], height, 8, low, 28, mid, 80, high];
+      }
+
+      function hexToRgb(hex) {
+        const clean = String(hex || "#ffffff").replace("#", "");
+        const n = parseInt(clean.length === 3
+          ? clean.split("").map((c) => c + c).join("")
+          : clean.slice(0, 6), 16);
+        return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+      }
+
+      function lerpColor(hexA, hexB, t) {
+        const clamped = Math.max(0, Math.min(1, t));
+        const [r1, g1, b1] = hexToRgb(hexA);
+        const [r2, g2, b2] = hexToRgb(hexB);
+        const toHex = (v) => Math.round(v).toString(16).padStart(2, "0");
+        return (
+          "#" +
+          toHex(r1 + (r2 - r1) * clamped) +
+          toHex(g1 + (g2 - g1) * clamped) +
+          toHex(b1 + (b2 - b1) * clamped)
+        );
+      }
+
+      function toneForMinutes(minutes) {
+        const m = ((Number(minutes) || 480) % 1440 + 1440) % 1440;
+        if (m < 330) return "b";     // 00:00 - 05:30 night
+        if (m < 630) return "a";     // 05:30 - 10:30 morning
+        if (m < 870) return "noon";  // 10:30 - 14:30 noon
+        if (m < 1065) return "dusk"; // 14:30 - 17:45 dusk
+        return "b";                  // 17:45 - 24:00 evening/night
+      }
+
+      function applyClockAtmosphere(minutes, rain) {
+        if (!map || !mapReady || typeof map.setPaintProperty !== "function") return;
+        const m = ((Number(minutes) || 480) % 1440 + 1440) % 1440;
+        // Keyframes across the day for seamless continuous day-to-night blending:
+        const stops = [
+          { min: 0, key: "b", az: 225, pol: 52, lCol: "#b3e6ff", lit: 0.38, lamp: 1.0 },
+          { min: 345, key: "b", az: 225, pol: 52, lCol: "#b3e6ff", lit: 0.34, lamp: 0.85 },
+          { min: 450, key: "a", az: 85, pol: 50, lCol: "#fffdf6", lit: 0.0, lamp: 0.0 },
+          { min: 660, key: "noon", az: 165, pol: 22, lCol: "#fffdf6", lit: 0.0, lamp: 0.0 },
+          { min: 855, key: "noon", az: 195, pol: 26, lCol: "#fff9e8", lit: 0.0, lamp: 0.0 },
+          { min: 1005, key: "dusk", az: 258, pol: 52, lCol: "#ffcc94", lit: 0.28, lamp: 0.65 },
+          { min: 1125, key: "b", az: 225, pol: 54, lCol: "#b3e6ff", lit: 0.38, lamp: 1.0 },
+          { min: 1440, key: "b", az: 225, pol: 54, lCol: "#b3e6ff", lit: 0.38, lamp: 1.0 },
+        ];
+        let a = stops[0];
+        let b = stops[stops.length - 1];
+        for (let i = 0; i < stops.length - 1; i++) {
+          if (m >= stops[i].min && m <= stops[i + 1].min) {
+            a = stops[i];
+            b = stops[i + 1];
+            break;
+          }
+        }
+        const span = Math.max(1, b.min - a.min);
+        const f = Math.max(0, Math.min(1, (m - a.min) / span));
+        const palA = PALETTES[a.key];
+        const palB = PALETTES[b.key];
+        const land = lerpColor(palA[0], palB[0], f);
+        const water = lerpColor(palA[1], palB[1], f);
+        const park = lerpColor(palA[2], palB[2], f);
+        const street = lerpColor(palA[3], palB[3], f);
+        const road = lerpColor(palA[4], palB[4], f);
+        const ink = lerpColor(palA[6], palB[6], f);
+        const halo = lerpColor(palA[7], palB[7], f);
+        const shA = BUILDING_SHADES[a.key];
+        const shB = BUILDING_SHADES[b.key];
+        const bLow = lerpColor(shA[0], shB[0], f);
+        const bMid = lerpColor(shA[1], shB[1], f);
+        const bHigh = lerpColor(shA[2], shB[2], f);
+        const litOpacity = a.lit + (b.lit - a.lit) * f;
+        const lampOpacity = a.lamp + (b.lamp - a.lamp) * f;
+        const az = a.az + (b.az - a.az) * f;
+        const pol = a.pol + (b.pol - a.pol) * f;
+
+        currentTone = toneForMinutes(m);
+        if (document.body?.style) document.body.style.background = land;
+        if (typeof map.setLight === "function") {
+          map.setLight({
+            anchor: "map",
+            position: [1.5, az, pol],
+            color: rain ? "#d0e5f1" : lerpColor(a.lCol, b.lCol, f),
+            intensity: rain ? 0.23 : 0.39,
+          });
+        }
+        if (map.getLayer("ground")) map.setPaintProperty("ground", "background-color", land);
+        if (map.getLayer("garden")) map.setPaintProperty("garden", "fill-color", park);
+        if (map.getLayer("water")) map.setPaintProperty("water", "fill-color", water);
+        if (map.getLayer("streets")) map.setPaintProperty("streets", "line-color", street);
+        if (map.getLayer("roads")) map.setPaintProperty("roads", "line-color", road);
+        if (map.getLayer("lit-roads")) map.setPaintProperty("lit-roads", "line-opacity", litOpacity);
+        if (map.getLayer("lights")) {
+          map.setPaintProperty("lights", "icon-opacity", lampOpacity);
+          if (typeof map.setLayoutProperty === "function") {
+            map.setLayoutProperty("lights", "visibility", lampOpacity > 0.04 ? "visible" : "none");
+          }
+        }
+        if (map.getLayer("buildings")) {
+          const height = ["max", ["to-number", ["get", "height"], 0], 9];
+          map.setPaintProperty("buildings", "fill-extrusion-color", [
+            "interpolate",
+            ["linear"],
+            height,
+            8,
+            bLow,
+            28,
+            bMid,
+            80,
+            bHigh,
+          ]);
+        }
+        if (map.getLayer("street-names")) {
+          map.setPaintProperty("street-names", "text-color", ink);
+          map.setPaintProperty("street-names", "text-halo-color", halo);
+        }
+        if (map.getLayer("places")) {
+          map.setPaintProperty("places", "text-color", ink);
+          map.setPaintProperty("places", "text-halo-color", halo);
+        }
       }
 
       function buildStyle(archiveUrl, key, rain) {
@@ -511,7 +757,12 @@
       }
 
       function notifyParent(type, values = {}) {
-        window.parent.postMessage(JSON.stringify({ type, ...values }), window.location.origin);
+        const payload = JSON.stringify({ type, ...values });
+        if (window.DavelMapNative && typeof window.DavelMapNative.postMessage === "function") {
+          window.DavelMapNative.postMessage(payload);
+        } else {
+          window.parent.postMessage(payload, window.location.origin);
+        }
       }
 
       function showError(message) {
@@ -535,7 +786,14 @@
       }
 
       function drawRoute(coordinates, isFallback = false) {
-        const dash = isFallback ? [2, 1.25] : null;
+        routeIsFallback = Boolean(isFallback);
+        const dash = isFallback ? [2, 1.3] : null;
+        const primaryColor = isFallback
+          ? "#f59e0b"
+          : currentTone === "b"
+            ? "#2dd4bf"
+            : "#0d9488";
+        const glowColor = isFallback ? "#fbbf24" : "#14b8a6";
         const data = {
           type: "Feature",
           properties: {},
@@ -544,13 +802,19 @@
 
         if (map.getSource("demo-route")) {
           map.getSource("demo-route").setData(data);
-          map.setPaintProperty(
-            "demo-route-line",
-            "line-color",
-            isFallback ? "#f09b32" : "#246bfd",
-          );
+          if (map.getLayer("demo-route-glow")) {
+            map.setPaintProperty("demo-route-glow", "line-color", glowColor);
+          }
+          map.setPaintProperty("demo-route-line", "line-color", primaryColor);
           map.setPaintProperty("demo-route-line", "line-dasharray", dash);
           map.setPaintProperty("demo-route-casing", "line-dasharray", dash);
+          if (map.getLayer("demo-route-dots")) {
+            map.setPaintProperty(
+              "demo-route-dots",
+              "line-opacity",
+              isFallback ? 0 : 0.85,
+            );
+          }
           return;
         }
 
@@ -558,13 +822,28 @@
         map.addSource("demo-route", { type: "geojson", data });
         map.addLayer(
           {
+            id: "demo-route-glow",
+            type: "line",
+            source: "demo-route",
+            layout: { "line-join": "round", "line-cap": "round" },
+            paint: {
+              "line-color": glowColor,
+              "line-width": 18,
+              "line-blur": 7,
+              "line-opacity": 0.34,
+            },
+          },
+          beforeId,
+        );
+        map.addLayer(
+          {
             id: "demo-route-casing",
             type: "line",
             source: "demo-route",
             layout: { "line-join": "round", "line-cap": "round" },
             paint: {
-              "line-color": "rgba(255,255,255,.94)",
-              "line-width": 10,
+              "line-color": "rgba(255,255,255,.96)",
+              "line-width": 10.5,
               ...(dash ? { "line-dasharray": dash } : {}),
             },
           },
@@ -577,35 +856,157 @@
             source: "demo-route",
             layout: { "line-join": "round", "line-cap": "round" },
             paint: {
-              "line-color": isFallback ? "#f09b32" : "#246bfd",
+              "line-color": primaryColor,
               "line-width": 6,
-              "line-opacity": 0.96,
+              "line-opacity": 0.98,
               ...(dash ? { "line-dasharray": dash } : {}),
+            },
+          },
+          beforeId,
+        );
+        map.addLayer(
+          {
+            id: "demo-route-dots",
+            type: "line",
+            source: "demo-route",
+            layout: { "line-join": "round", "line-cap": "round" },
+            paint: {
+              "line-color": "rgba(255,255,255,.85)",
+              "line-width": 2.2,
+              "line-dasharray": [0.35, 2.8],
+              "line-opacity": isFallback ? 0 : 0.85,
             },
           },
           beforeId,
         );
       }
 
+      function clearRouteLine() {
+        if (map && map.getSource("demo-route")) {
+          map.getSource("demo-route").setData({
+            type: "Feature",
+            properties: {},
+            geometry: { type: "LineString", coordinates: [] },
+          });
+        }
+      }
+
+      function highlightSelectedStop() {
+        for (const entry of stopMarkerEntries) {
+          const isSelected = !playbackActive && entry.index === selectedStopIndex;
+          entry.root.classList.toggle("is-selected", isSelected);
+          entry.pin.classList.toggle("selected", isSelected);
+        }
+      }
+
+      function selectStop(index, { pan = true, notify = true } = {}) {
+        if (!Number.isInteger(index) || index < 0 || index >= routeStops.length) return;
+        selectedStopIndex = index;
+        highlightSelectedStop();
+        const stop = routeStops[index];
+        if (pan && stop) {
+          focusStop(stop.latitude, stop.longitude, index);
+        }
+        if (notify) {
+          notifyParent("stopSelected", { stopIndex: index });
+        }
+      }
+
+      function createStopMarker(stop, index, extraClass = "") {
+        const root = document.createElement("div");
+        root.className = "stop-marker-root";
+        const badge = document.createElement("div");
+        badge.className = "stop-pin-badge";
+        badge.textContent = `${index + 1}. ${stop.title || `Điểm ${index + 1}`}`;
+        const pin = document.createElement("div");
+        pin.className = `stop-pin ${extraClass}`.trim();
+        const label = document.createElement("span");
+        label.textContent = String(index + 1);
+        pin.append(label);
+        root.append(badge, pin);
+        root.title = [stop.title || `Điểm ${index + 1}`, stop.subtitle]
+          .filter(Boolean)
+          .join(" · ");
+        root.addEventListener("click", (event) => {
+          event.stopPropagation();
+          selectStop(index, { pan: true, notify: true });
+        });
+        const marker = new maplibregl.Marker({ element: root, anchor: "bottom" })
+          .setLngLat([stop.longitude, stop.latitude])
+          .addTo(map);
+        return { index, root, pin, marker };
+      }
+
       function showStops(stops) {
         stopMarkers.forEach((marker) => marker.remove());
-        stopMarkers = stops.map((stop, index) => {
-          const element = document.createElement("div");
-          element.className = `stop-marker ${index === 0 ? "origin" : ""}`;
-          const label = document.createElement("span");
-          label.textContent = String(index + 1);
-          element.append(label);
-          element.title = [stop.title || `Điểm ${index + 1}`, stop.subtitle]
-            .filter(Boolean)
-            .join(" · ");
-          return new maplibregl.Marker({ element, anchor: "bottom" })
-            .setLngLat([stop.longitude, stop.latitude])
-            .addTo(map);
-        });
+        stopMarkerEntries = stops.map((stop, index) =>
+          createStopMarker(stop, index, index === 0 ? "origin" : ""),
+        );
+        stopMarkers = stopMarkerEntries.map((entry) => entry.marker);
+        highlightSelectedStop();
+      }
+
+      function showActiveLegStops(fromIndex, toIndex) {
+        stopMarkers.forEach((marker) => marker.remove());
+        const indices = [];
+        if (fromIndex >= 0 && fromIndex < routeStops.length) {
+          indices.push({ idx: fromIndex, role: "leg-from" });
+        }
+        if (
+          toIndex >= 0 &&
+          toIndex < routeStops.length &&
+          toIndex !== fromIndex
+        ) {
+          indices.push({ idx: toIndex, role: "leg-to" });
+        }
+        stopMarkerEntries = indices.map(({ idx, role }) =>
+          createStopMarker(routeStops[idx], idx, role),
+        );
+        stopMarkers = stopMarkerEntries.map((entry) => entry.marker);
+        highlightSelectedStop();
+      }
+
+      function showOverviewStopsOnly() {
+        playbackActive = false;
+        activeLegKey = "";
+        showStops(routeStops);
+        clearRouteLine();
+        if (carMarker) {
+          carMarker.remove();
+          carMarker = undefined;
+        }
+        if (!followUserLocation && routeStops.length) {
+          fitRoute(routeStops.map((stop) => [stop.longitude, stop.latitude]));
+        }
+      }
+
+      function sliceRouteByDistance(coordinates, lengths, startDist, endDist) {
+        if (!coordinates || coordinates.length < 2) return [];
+        const total = lengths[lengths.length - 1] || 0;
+        const from = Math.max(0, Math.min(total, startDist));
+        const to = Math.max(from, Math.min(total, endDist));
+        if (to - from < 0.5) return [];
+        const out = [pointAtDistance(coordinates, lengths, from).point];
+        for (let i = 1; i < coordinates.length - 1; i++) {
+          if (lengths[i] > from + 0.5 && lengths[i] < to - 0.5) {
+            out.push(coordinates[i]);
+          }
+        }
+        out.push(pointAtDistance(coordinates, lengths, to).point);
+        return out;
       }
 
       function fitRoute(coordinates) {
         if (!coordinates.length) return;
+        if (coordinates.length === 1) {
+          map.easeTo({
+            center: coordinates[0],
+            zoom: 15.8,
+            pitch: currentTilt3d ? 55 : 0,
+            duration: 700,
+          });
+          return;
+        }
         const bounds = coordinates.reduce(
           (current, coordinate) => current.extend(coordinate),
           new maplibregl.LngLatBounds(coordinates[0], coordinates[0]),
@@ -621,10 +1022,26 @@
 
       function createCar(coordinate, angle = 0) {
         if (!carMarker) {
-          const element = document.createElement("div");
-          element.className = "car-marker";
+          const root = document.createElement("div");
+          root.className = "car-marker-root";
+          const body = document.createElement("div");
+          body.className = "car-marker";
+          body.innerHTML =
+            '<svg viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg">' +
+            '<defs><linearGradient id="davelCarBody" x1="0" y1="0" x2="0" y2="1">' +
+            '<stop offset="0%" stop-color="#14b8a6"/><stop offset="100%" stop-color="#065f46"/>' +
+            '</linearGradient></defs>' +
+            '<rect x="9" y="4" width="18" height="28" rx="7.5" fill="url(#davelCarBody)" stroke="#ffffff" stroke-width="1.4"/>' +
+            '<path d="M12.2 12.2 C14.5 9.8 21.5 9.8 23.8 12.2 L22.6 17.4 L13.4 17.4 Z" fill="#cffafe" opacity="0.92"/>' +
+            '<rect x="13.5" y="23.5" width="9" height="4.2" rx="1.8" fill="#99f6e4" opacity="0.82"/>' +
+            '<rect x="11.2" y="4.2" width="4.2" height="2.4" rx="1.2" fill="#fef08a"/>' +
+            '<rect x="20.6" y="4.2" width="4.2" height="2.4" rx="1.2" fill="#fef08a"/>' +
+            '<rect x="11.4" y="29.6" width="4" height="1.8" rx="0.9" fill="#fb7185"/>' +
+            '<rect x="20.6" y="29.6" width="4" height="1.8" rx="0.9" fill="#fb7185"/>' +
+            '</svg>';
+          root.append(body);
           carMarker = new maplibregl.Marker({
-            element,
+            element: root,
             rotationAlignment: "map",
             pitchAlignment: "map",
           })
@@ -739,9 +1156,281 @@
         return { point: current.point, angle };
       }
 
-      function routeAnimationDuration(lengths) {
+      function parseClockMinutes(raw) {
+        if (typeof raw !== "string") return null;
+        const match = raw.trim().match(/^(\d{1,2}):(\d{2})/);
+        if (!match) return null;
+        const h = Number(match[1]);
+        const m = Number(match[2]);
+        if (!Number.isFinite(h) || !Number.isFinite(m) || h < 0 || h > 23 || m < 0 || m > 59) {
+          return null;
+        }
+        return h * 60 + m;
+      }
+
+      function nearestMonotonicDistance(coordinates, lengths, stop, minDistance) {
+        const target = [stop.longitude, stop.latitude];
+        let bestDist = minDistance;
+        let bestErr = Infinity;
+        for (let i = 0; i < coordinates.length; i++) {
+          if (lengths[i] < minDistance - 1) continue;
+          const err = haversine(coordinates[i], target);
+          if (err < bestErr) {
+            bestErr = err;
+            bestDist = lengths[i];
+          }
+        }
+        return bestDist;
+      }
+
+      function buildPlaybackTimeline(stops, coordinates, lengths) {
         const totalMeters = lengths[lengths.length - 1] || 0;
-        return Math.min(38000, Math.max(12000, Math.round(totalMeters * 2.2)));
+        const validStops = Array.isArray(stops) ? stops : [];
+        const hasSchedule = validStops.some(
+          (s) => parseClockMinutes(s?.time) !== null || (Number(s?.durationMinutes) || 0) > 0,
+        );
+
+        // Compute monotonic distance along the route for each stop.
+        const stopDistances = [];
+        let cursorDist = 0;
+        for (let i = 0; i < validStops.length; i++) {
+          if (i === 0) {
+            stopDistances.push(0);
+          } else if (i === validStops.length - 1) {
+            stopDistances.push(totalMeters);
+          } else {
+            const d = nearestMonotonicDistance(coordinates, lengths, validStops[i], cursorDist);
+            cursorDist = Math.max(cursorDist, Math.min(totalMeters, d));
+            stopDistances.push(cursorDist);
+          }
+        }
+
+        // Compute scheduled start/end minutes for each stop (defaulting to a full day 08:00 -> 20:00 if missing).
+        const startMins = [];
+        const dwellMins = [];
+        let rollingMin = 8 * 60;
+        for (let i = 0; i < validStops.length; i++) {
+          const parsed = parseClockMinutes(validStops[i]?.time);
+          const rawDur = Number(validStops[i]?.durationMinutes);
+          const dur = Number.isFinite(rawDur) && rawDur > 0 ? Math.round(rawDur) : 60;
+          const sMin = parsed !== null ? parsed : rollingMin;
+          startMins.push(sMin);
+          dwellMins.push(dur);
+          rollingMin = sMin + dur + 25;
+        }
+
+        const phases = [];
+        let tCursor = 0;
+
+        if (validStops.length < 2) {
+          const travelMs = Math.min(34000, Math.max(14000, Math.round(totalMeters * 3.0)));
+          phases.push({
+            type: "travel",
+            stopIndex: 0,
+            startMs: 0,
+            endMs: travelMs,
+            fromDist: 0,
+            toDist: totalMeters,
+            clockStart: 8 * 60,
+            clockEnd: 19 * 60,
+          });
+          tCursor = travelMs;
+        } else if (!hasSchedule) {
+          // Stops without schedule metadata: slower cruising + brief pause, kept under 36s for compatibility.
+          const totalTravelBudget = Math.min(28000, Math.max(12000, Math.round(totalMeters * 2.8)));
+          const dwellEach = Math.min(2000, Math.floor(6000 / validStops.length));
+          for (let i = 0; i < validStops.length; i++) {
+            if (i > 0) {
+              const legMeters = Math.max(0, stopDistances[i] - stopDistances[i - 1]);
+              const legMs = Math.max(
+                1800,
+                totalMeters > 0
+                  ? Math.round((legMeters / totalMeters) * totalTravelBudget)
+                  : Math.round(totalTravelBudget / (validStops.length - 1)),
+              );
+              const c0 = startMins[i - 1] + dwellMins[i - 1];
+              const c1 = Math.max(c0 + 10, startMins[i]);
+              phases.push({
+                type: "travel",
+                stopIndex: i - 1,
+                startMs: tCursor,
+                endMs: tCursor + legMs,
+                fromDist: stopDistances[i - 1],
+                toDist: stopDistances[i],
+                clockStart: c0,
+                clockEnd: c1,
+              });
+              tCursor += legMs;
+            }
+            phases.push({
+              type: "dwell",
+              stopIndex: i,
+              startMs: tCursor,
+              endMs: tCursor + dwellEach,
+              fromDist: stopDistances[i],
+              toDist: stopDistances[i],
+              clockStart: startMins[i],
+              clockEnd: startMins[i] + dwellMins[i],
+              stop: validStops[i],
+              durationMinutes: dwellMins[i],
+            });
+            tCursor += dwellEach;
+          }
+        } else {
+          // Scheduled itinerary simulation: calm scenic road speed + proportional pause at every stop
+          // + continuous day-to-night lighting progression synced to itinerary clock!
+          for (let i = 0; i < validStops.length; i++) {
+            if (i > 0) {
+              const legMeters = Math.max(0, stopDistances[i] - stopDistances[i - 1]);
+              // Calm, realistic cruising speed along roads: ~7.0s to 18.0s per leg
+              const legMs = Math.round(Math.min(18000, Math.max(7000, legMeters * 6.5)));
+              const prevEnd = startMins[i - 1] + dwellMins[i - 1];
+              const nextStart = Math.max(prevEnd + 5, startMins[i]);
+              phases.push({
+                type: "travel",
+                stopIndex: i - 1,
+                startMs: tCursor,
+                endMs: tCursor + legMs,
+                fromDist: stopDistances[i - 1],
+                toDist: stopDistances[i],
+                clockStart: prevEnd,
+                clockEnd: nextStart,
+              });
+              tCursor += legMs;
+            }
+            // Scaled dwell pause proportional to scheduled stay (3.0s – 5.5s)
+            const dwellMs = Math.round(Math.min(5500, Math.max(3000, dwellMins[i] * 48)));
+            phases.push({
+              type: "dwell",
+              stopIndex: i,
+              startMs: tCursor,
+              endMs: tCursor + dwellMs,
+              fromDist: stopDistances[i],
+              toDist: stopDistances[i],
+              clockStart: startMins[i],
+              clockEnd: startMins[i] + dwellMins[i],
+              stop: validStops[i],
+              durationMinutes: dwellMins[i],
+            });
+            tCursor += dwellMs;
+          }
+        }
+
+        return {
+          phases,
+          stopDistances,
+          totalMs: Math.max(1, tCursor),
+          totalMeters,
+          hasSchedule,
+        };
+      }
+
+      function sampleTimeline(timeline, elapsedMs, coordinates, lengths) {
+        const clamped = Math.max(0, Math.min(timeline.totalMs, elapsedMs));
+        let phaseIndex = timeline.phases.length - 1;
+        let phase = timeline.phases[phaseIndex];
+        for (let idx = 0; idx < timeline.phases.length; idx++) {
+          if (clamped <= timeline.phases[idx].endMs) {
+            phaseIndex = idx;
+            phase = timeline.phases[idx];
+            break;
+          }
+        }
+        const span = Math.max(1, phase.endMs - phase.startMs);
+        const ratio = Math.max(0, Math.min(1, (clamped - phase.startMs) / span));
+        const dist = phase.fromDist + (phase.toDist - phase.fromDist) * ratio;
+        const simMinutes =
+          Math.round(phase.clockStart + (phase.clockEnd - phase.clockStart) * ratio) +
+          clockShiftMinutes;
+        const progress = timeline.totalMeters > 0 ? dist / timeline.totalMeters : 0;
+        const pose = pointAtProgress(coordinates, lengths, progress);
+        return {
+          phaseIndex,
+          phase,
+          ratio,
+          dist,
+          simMinutes,
+          progress: clamped / timeline.totalMs,
+          point: pose.point,
+          angle: pose.angle,
+        };
+      }
+
+      function syncSimulationLegVisuals(sample, lengths, forceRoute = false) {
+        if (!playbackActive || !playbackTimeline || routeStops.length < 2) return;
+        const lastIdx = routeStops.length - 1;
+        let legFrom = Math.max(0, Math.min(lastIdx, sample.phase.stopIndex));
+        let legTo = legFrom;
+        let segStart = sample.dist;
+        let segEnd = sample.dist;
+
+        if (sample.phase.type === "travel") {
+          legTo = Math.min(lastIdx, legFrom + 1);
+          segStart = sample.dist;
+          segEnd = sample.phase.toDist;
+        } else {
+          // Dwelling or awaiting confirmation at stop `legFrom`:
+          // display the current stop and the next consecutive destination + road ahead.
+          if (legFrom < lastIdx) {
+            legTo = legFrom + 1;
+            const sd = playbackTimeline.stopDistances || [];
+            segStart = Number.isFinite(sd[legFrom]) ? sd[legFrom] : sample.dist;
+            segEnd = Number.isFinite(sd[legTo]) ? sd[legTo] : playbackTimeline.totalMeters;
+          } else {
+            legTo = lastIdx;
+            segStart = sample.dist;
+            segEnd = sample.dist;
+          }
+        }
+
+        const key = `${legFrom}->${legTo}`;
+        if (key !== activeLegKey) {
+          activeLegKey = key;
+          showActiveLegStops(legFrom, legTo);
+          forceRoute = true;
+        }
+
+        const nowMs = performance.now();
+        if (forceRoute || nowMs - lastRouteSliceAt >= 48) {
+          lastRouteSliceAt = nowMs;
+          const remainingSeg = sliceRouteByDistance(
+            routeCoordinates,
+            lengths,
+            segStart,
+            segEnd,
+          );
+          if (remainingSeg.length >= 2) {
+            drawRoute(remainingSeg, routeIsFallback);
+          } else {
+            clearRouteLine();
+          }
+        }
+      }
+
+      function emitDeparturePrompt(phaseIndex, phase) {
+        awaitingConfirmPhaseIndex = phaseIndex;
+        followRouteCamera = false;
+        const nextStop = routeStops[phase.stopIndex + 1] || null;
+        const departMinutes = phase.clockEnd + clockShiftMinutes;
+        const currentSimTone = toneForMinutes(departMinutes);
+        if (!manualToneLocked && playbackTimeline?.hasSchedule) {
+          applyClockAtmosphere(departMinutes, currentRain);
+        }
+        notifyParent("routeTick", {
+          stopIndex: phase.stopIndex,
+          phase: "awaiting_confirm",
+          simMinutes: departMinutes,
+          tone: currentSimTone,
+          progress: playbackTimeline ? playbackElapsedMs / playbackTimeline.totalMs : 0,
+        });
+        notifyParent("routeStopReadyToDepart", {
+          stopIndex: phase.stopIndex,
+          title: phase.stop?.title || `Điểm ${phase.stopIndex + 1}`,
+          nextTitle: nextStop?.title || "",
+          departMinutes,
+          flexWindowMinutes: 20,
+          isLastStop: phase.stopIndex >= routeStops.length - 1,
+        });
       }
 
       function playRoute() {
@@ -749,16 +1438,53 @@
           notifyParent("routeFinished");
           return;
         }
+        if (awaitingConfirmPhaseIndex >= 0 && extraDwellPhaseIndex < 0) {
+          // Already waiting for user departure confirmation at current stop.
+          return;
+        }
         cancelAnimationFrame(animationId);
-        if (animationProgress >= 1) animationProgress = 0;
         const lengths = routeLengths(routeCoordinates);
-        animationDuration = routeAnimationDuration(lengths);
-        animationStartedAt = performance.now() - animationProgress * animationDuration;
+        if (!playbackTimeline) {
+          playbackTimeline = buildPlaybackTimeline(routeStops, routeCoordinates, lengths);
+        }
+        if (playbackElapsedMs >= playbackTimeline.totalMs && extraDwellPhaseIndex < 0) {
+          playbackElapsedMs = 0;
+          lastArrivedStopIndex = -1;
+          awaitingConfirmPhaseIndex = -1;
+          confirmedDwellPhases = new Set();
+          clockShiftMinutes = 0;
+          manualToneLocked = false;
+        }
+        animationLastNow = performance.now();
         lastCameraUpdate = 0;
+        lastTickEmitAt = 0;
+        lastClockApplyAt = 0;
         followRouteCamera = !followUserLocation;
+        playbackActive = true;
+        activeLegKey = "";
+        lastRouteSliceAt = 0;
 
-        const initial = pointAtProgress(routeCoordinates, lengths, animationProgress);
+        const initial = sampleTimeline(playbackTimeline, playbackElapsedMs, routeCoordinates, lengths);
         createCar(initial.point, initial.angle);
+        syncSimulationLegVisuals(initial, lengths, true);
+        if (!manualToneLocked && playbackTimeline.hasSchedule) {
+          applyClockAtmosphere(initial.simMinutes, currentRain);
+        }
+        if (
+          extraDwellPhaseIndex < 0 &&
+          initial.phase.type === "dwell" &&
+          initial.phase.stopIndex !== lastArrivedStopIndex
+        ) {
+          lastArrivedStopIndex = initial.phase.stopIndex;
+          notifyParent("routeStopArrived", {
+            stopIndex: initial.phase.stopIndex,
+            title: initial.phase.stop?.title || `Điểm ${initial.phase.stopIndex + 1}`,
+            time: initial.phase.stop?.time || "",
+            durationMinutes: initial.phase.durationMinutes || 0,
+            simMinutes: initial.simMinutes,
+            tone: toneForMinutes(initial.simMinutes),
+          });
+        }
         if (followRouteCamera) {
           const currentZoom = typeof map.getZoom === "function" ? map.getZoom() : 16;
           map.easeTo({
@@ -771,31 +1497,169 @@
         }
 
         function frame(now) {
-          const progress = Math.min(
-            1,
-            (now - animationStartedAt) / animationDuration,
-          );
-          animationProgress = progress;
-          const current = pointAtProgress(routeCoordinates, lengths, progress);
-          carMarker.setLngLat(current.point);
-          if (typeof carMarker.setRotation === "function") {
-            carMarker.setRotation(current.angle);
+          const dt = Math.max(0, now - animationLastNow);
+          animationLastNow = now;
+
+          // Handle "+20 minutes extra stay" extension smoothly at the current stop.
+          if (extraDwellPhaseIndex >= 0 && playbackTimeline) {
+            const phase = playbackTimeline.phases[extraDwellPhaseIndex];
+            extraDwellRemainingMs = Math.max(0, extraDwellRemainingMs - dt * playbackSpeed);
+            const ratio = extraDwellTotalMs > 0 ? 1 - extraDwellRemainingMs / extraDwellTotalMs : 1;
+            const simMinutes = Math.round(extraDwellStartClock + 20 * ratio);
+            if (!manualToneLocked && now - lastClockApplyAt > 180) {
+              applyClockAtmosphere(simMinutes, currentRain);
+              lastClockApplyAt = now;
+            }
+            const currentSimTone = toneForMinutes(simMinutes);
+            if (now - lastTickEmitAt > 200 || currentSimTone !== lastEmittedTone) {
+              lastTickEmitAt = now;
+              lastEmittedTone = currentSimTone;
+              notifyParent("routeTick", {
+                stopIndex: phase.stopIndex,
+                phase: "dwell",
+                simMinutes,
+                tone: currentSimTone,
+                progress: playbackElapsedMs / playbackTimeline.totalMs,
+              });
+            }
+            if (extraDwellRemainingMs <= 0) {
+              const finishedIdx = extraDwellPhaseIndex;
+              extraDwellPhaseIndex = -1;
+              clockShiftMinutes += 20;
+              emitDeparturePrompt(finishedIdx, phase);
+              return;
+            }
+            animationId = requestAnimationFrame(frame);
+            return;
           }
 
-          if (followRouteCamera && !followUserLocation && now - lastCameraUpdate > 180) {
-            map.easeTo({ center: current.point, duration: 240 });
+          const nextElapsed = Math.min(
+            playbackTimeline.totalMs,
+            playbackElapsedMs + dt * playbackSpeed,
+          );
+
+          // For scheduled trips, pause at the end of each stop's dwell until user confirms departure.
+          if (playbackTimeline.hasSchedule) {
+            for (let idx = 0; idx < playbackTimeline.phases.length; idx++) {
+              const p = playbackTimeline.phases[idx];
+              if (
+                p.type === "dwell" &&
+                !confirmedDwellPhases.has(idx) &&
+                nextElapsed >= p.endMs
+              ) {
+                playbackElapsedMs = p.endMs;
+                const stopSample = sampleTimeline(
+                  playbackTimeline,
+                  playbackElapsedMs,
+                  routeCoordinates,
+                  lengths,
+                );
+                carMarker.setLngLat(stopSample.point);
+                if (typeof carMarker.setRotation === "function") {
+                  carMarker.setRotation(stopSample.angle);
+                }
+                syncSimulationLegVisuals(stopSample, lengths, true);
+                if (p.stopIndex !== lastArrivedStopIndex) {
+                  lastArrivedStopIndex = p.stopIndex;
+                  notifyParent("routeStopArrived", {
+                    stopIndex: p.stopIndex,
+                    title: p.stop?.title || `Điểm ${p.stopIndex + 1}`,
+                    time: p.stop?.time || "",
+                    durationMinutes: p.durationMinutes || 0,
+                    simMinutes: p.clockStart + clockShiftMinutes,
+                    tone: toneForMinutes(p.clockStart + clockShiftMinutes),
+                  });
+                }
+                emitDeparturePrompt(idx, p);
+                return;
+              }
+            }
+          }
+
+          playbackElapsedMs = nextElapsed;
+          const sample = sampleTimeline(playbackTimeline, playbackElapsedMs, routeCoordinates, lengths);
+          carMarker.setLngLat(sample.point);
+          if (typeof carMarker.setRotation === "function") {
+            carMarker.setRotation(sample.angle);
+          }
+          syncSimulationLegVisuals(sample, lengths, false);
+
+          if (sample.phase.type === "dwell" && sample.phase.stopIndex !== lastArrivedStopIndex) {
+            lastArrivedStopIndex = sample.phase.stopIndex;
+            notifyParent("routeStopArrived", {
+              stopIndex: sample.phase.stopIndex,
+              title: sample.phase.stop?.title || `Điểm ${sample.phase.stopIndex + 1}`,
+              time: sample.phase.stop?.time || "",
+              durationMinutes: sample.phase.durationMinutes || 0,
+              simMinutes: sample.simMinutes,
+              tone: toneForMinutes(sample.simMinutes),
+            });
+          }
+
+          if (!manualToneLocked && playbackTimeline.hasSchedule && now - lastClockApplyAt > 180) {
+            applyClockAtmosphere(sample.simMinutes, currentRain);
+            lastClockApplyAt = now;
+          }
+
+          const currentSimTone = toneForMinutes(sample.simMinutes);
+          if (now - lastTickEmitAt > 220 || currentSimTone !== lastEmittedTone) {
+            lastTickEmitAt = now;
+            lastEmittedTone = currentSimTone;
+            notifyParent("routeTick", {
+              stopIndex: sample.phase.stopIndex,
+              phase: sample.phase.type,
+              simMinutes: sample.simMinutes,
+              tone: currentSimTone,
+              progress: sample.progress,
+            });
+          }
+
+          if (
+            sample.phase.type === "travel" &&
+            followRouteCamera &&
+            !followUserLocation &&
+            now - lastCameraUpdate > 200
+          ) {
+            map.easeTo({ center: sample.point, duration: 280 });
             lastCameraUpdate = now;
           }
 
-          if (progress < 1) {
+          if (playbackElapsedMs < playbackTimeline.totalMs) {
             animationId = requestAnimationFrame(frame);
           } else {
             followRouteCamera = false;
+            showOverviewStopsOnly();
             notifyParent("routeFinished");
           }
         }
 
         animationId = requestAnimationFrame(frame);
+      }
+
+      function continueRoute() {
+        if (awaitingConfirmPhaseIndex < 0) return;
+        const idx = awaitingConfirmPhaseIndex;
+        confirmedDwellPhases.add(idx);
+        awaitingConfirmPhaseIndex = -1;
+        if (playbackTimeline && playbackElapsedMs >= playbackTimeline.totalMs) {
+          followRouteCamera = false;
+          showOverviewStopsOnly();
+          notifyParent("routeFinished");
+          return;
+        }
+        playRoute();
+      }
+
+      function extendStop() {
+        if (awaitingConfirmPhaseIndex < 0 || !playbackTimeline) return;
+        const phase = playbackTimeline.phases[awaitingConfirmPhaseIndex];
+        if (!phase) return;
+        extraDwellPhaseIndex = awaitingConfirmPhaseIndex;
+        awaitingConfirmPhaseIndex = -1;
+        extraDwellTotalMs = 2400;
+        extraDwellRemainingMs = 2400;
+        extraDwellStartClock = phase.clockEnd + clockShiftMinutes;
+        playRoute();
       }
 
       function pauseRoute() {
@@ -806,19 +1670,20 @@
       function resetRoute() {
         cancelAnimationFrame(animationId);
         followRouteCamera = false;
-        animationProgress = 0;
-        if (routeCoordinates.length > 1) {
-          createCar(routeCoordinates[0], bearing(routeCoordinates[0], routeCoordinates[1]));
-          fitRoute(routeCoordinates);
-        } else if (routeCoordinates.length === 1) {
-          createCar(routeCoordinates[0]);
-          fitRoute(routeCoordinates);
-        } else if (stopMarkers.length) {
-          fitRoute(stopMarkers.map((m) => [m.getLngLat().lng, m.getLngLat().lat]));
-        }
+        playbackElapsedMs = 0;
+        lastArrivedStopIndex = -1;
+        awaitingConfirmPhaseIndex = -1;
+        confirmedDwellPhases = new Set();
+        clockShiftMinutes = 0;
+        extraDwellPhaseIndex = -1;
+        extraDwellRemainingMs = 0;
+        extraDwellTotalMs = 0;
+        manualToneLocked = false;
+        lastEmittedTone = "";
+        showOverviewStopsOnly();
       }
 
-      function focusStop(latitude, longitude) {
+      function focusStop(latitude, longitude, stopIndex = null) {
         if (
           !map ||
           !mapReady ||
@@ -829,13 +1694,17 @@
         ) {
           return;
         }
+        if (Number.isInteger(stopIndex)) {
+          selectedStopIndex = stopIndex;
+          highlightSelectedStop();
+        }
         followRouteCamera = false;
-        const currentZoom = typeof map.getZoom === "function" ? map.getZoom() : 16.2;
+        const currentZoom = typeof map.getZoom === "function" ? map.getZoom() : 16.0;
         map.easeTo({
           center: [longitude, latitude],
-          zoom: Math.max(currentZoom, 16.2),
+          zoom: Math.max(currentZoom, 16.0),
           pitch: currentTilt3d ? 55 : 0,
-          duration: 650,
+          duration: 600,
         });
       }
 
@@ -879,7 +1748,7 @@
         followUserLocation = false;
         followRouteCamera = false;
         if (pendingUserLocation) pendingUserLocation.follow = false;
-        window.parent.postMessage(JSON.stringify({ type: "mapUserPan" }), window.location.origin);
+        notifyParent("mapUserPan");
       }
 
       async function renderTrip(stops, route = null, autoPlay = false) {
@@ -890,50 +1759,49 @@
         pendingTrip = undefined;
         cancelAnimationFrame(animationId);
         followRouteCamera = false;
-        showStops(stops);
+        routeStops = Array.isArray(stops) ? stops : [];
+        selectedStopIndex = routeStops.length > 0 ? 0 : -1;
         statusElement.hidden = false;
         statusElement.style.color = "#41516a";
         routeCoordinates = cleanRouteCoordinates(route?.geometry?.coordinates || []);
-        animationProgress = 0;
+        playbackTimeline = null;
+        playbackElapsedMs = 0;
+        lastArrivedStopIndex = -1;
+        awaitingConfirmPhaseIndex = -1;
+        confirmedDwellPhases = new Set();
+        clockShiftMinutes = 0;
+        extraDwellPhaseIndex = -1;
+        extraDwellRemainingMs = 0;
+        extraDwellTotalMs = 0;
+        lastEmittedTone = "";
         const quality = route?.quality || "unavailable";
-        if (routeCoordinates.length > 1) {
-          drawRoute(routeCoordinates, quality !== "road_route");
-          createCar(routeCoordinates[0], bearing(routeCoordinates[0], routeCoordinates[1]));
-        } else {
-          const emptyRoute = {
-            type: "Feature",
-            properties: {},
-            geometry: { type: "LineString", coordinates: [] },
-          };
-          if (map.getSource("demo-route")) {
-            map.getSource("demo-route").setData(emptyRoute);
-          }
-          if (carMarker) {
-            carMarker.remove();
-            carMarker = undefined;
-          }
-        }
-        if (!followUserLocation) {
-          fitRoute([...routeCoordinates, ...stops.map((stop) => [stop.longitude, stop.latitude])]);
-        }
+        // Register route layers beneath 3D buildings, but keep overview clean
+        // showing only trip stops until playback starts.
+        drawRoute([], quality !== "road_route");
+        showOverviewStopsOnly();
         statusElement.textContent =
           quality === "matrix_estimate" || quality === "interpolated"
             ? "Đường nối minh họa"
             : "Chưa có tuyến";
         statusElement.hidden =
-          window.parent !== window || stops.length < 2 || quality === "road_route";
+          window.parent !== window ||
+          Boolean(window.DavelMapNative) ||
+          stops.length < 2 ||
+          quality === "road_route";
         if (autoPlay) setTimeout(playRoute, 1300);
       }
 
-      window.addEventListener("message", (event) => {
-        if (event.origin !== window.location.origin || event.source !== window.parent) return;
+      function handleBridgeMessage(raw) {
         try {
-          const message =
-            typeof event.data === "string" ? JSON.parse(event.data) : event.data;
+          const message = typeof raw === "string" ? JSON.parse(raw) : raw;
           if (message?.type === "setRoute") {
             renderTrip(message.stops || [], message.route || null, Boolean(message.autoPlay));
           } else if (message?.type === "playRoute") {
             playRoute();
+          } else if (message?.type === "continueRoute") {
+            continueRoute();
+          } else if (message?.type === "extendStop") {
+            extendStop();
           } else if (message?.type === "pauseRoute") {
             pauseRoute();
           } else if (message?.type === "resetRoute") {
@@ -944,7 +1812,14 @@
           } else if (message?.type === "clearUserLocation") {
             clearUserLocation();
           } else if (message?.type === "setAtmosphere") {
+            if (message.manual === true) manualToneLocked = true;
+            else if (message.manual === false) manualToneLocked = false;
             applyAtmosphere(message.tone, message.rain === true);
+          } else if (message?.type === "setPlaybackSpeed") {
+            const nextSpeed = Number(message.speed);
+            if (Number.isFinite(nextSpeed) && nextSpeed >= 0.25 && nextSpeed <= 4) {
+              playbackSpeed = nextSpeed;
+            }
           } else if (message?.type === "setTilt") {
             setTilt(message.tilt3d !== false);
           } else if (message?.type === "zoomIn") {
@@ -952,22 +1827,48 @@
           } else if (message?.type === "zoomOut") {
             if (map) map.zoomOut({ duration: 280 });
           } else if (message?.type === "focusStop") {
-            focusStop(message.latitude, message.longitude);
+            focusStop(
+              message.latitude,
+              message.longitude,
+              Number.isInteger(message.stopIndex) ? message.stopIndex : null,
+            );
           }
         } catch (_) {
           // Ignore malformed non-app bridge messages silently.
         }
+      }
+
+      window.__davelMapReceive = handleBridgeMessage;
+
+      window.addEventListener("message", (event) => {
+        if (event.origin !== window.location.origin || event.source !== window.parent) return;
+        handleBridgeMessage(event.data);
       });
 
       async function startMap() {
         try {
-          let archiveUrl = new URL("data/danang.pmtiles", document.baseURI);
+          const basePath = new URL(document.baseURI).pathname || "";
           const apiBase = new URLSearchParams(window.location.search).get("api");
-          if (apiBase) {
+          const isBackendEmbed =
+            Boolean(window.DavelMapNative) || basePath.includes("/v1/maps/embed");
+          let archiveUrl = isBackendEmbed
+            ? new URL(
+                apiBase
+                  ? apiBase.replace(/\/$/, "") + "/v1/maps/danang.pmtiles"
+                  : "/v1/maps/danang.pmtiles",
+                document.baseURI,
+              )
+            : new URL("data/danang.pmtiles", document.baseURI);
+          if (!isBackendEmbed && apiBase) {
             try {
               const apiArchive = new URL(apiBase.replace(/\/$/, "") + "/v1/maps/danang.pmtiles");
+              const signal =
+                typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+                  ? AbortSignal.timeout(5000)
+                  : undefined;
               const probe = await fetch(apiArchive, {
-                headers: { Range: "bytes=0-0" }, signal: AbortSignal.timeout(5000),
+                headers: { Range: "bytes=0-0" },
+                ...(signal ? { signal } : {}),
               });
               if (probe.status === 206 && probe.headers.get("content-length") === "1") {
                 archiveUrl = apiArchive;
@@ -1015,7 +1916,7 @@
             statusElement.hidden = !mapLoadFailed;
             const initialTrip = parseInitialTrip();
             const trip = pendingTrip || initialTrip;
-            if (trip.stops.length > 1) {
+            if (trip.stops.length > 0) {
               renderTrip(trip.stops, trip.route, trip.autoPlay);
             }
             if (pendingUserLocation) {

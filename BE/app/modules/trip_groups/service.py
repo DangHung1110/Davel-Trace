@@ -13,9 +13,12 @@ from sqlalchemy import delete, func, select, tuple_
 
 from BE.app.core.config import AppMode, get_settings
 from BE.app.core.mutations import receipt, request_fingerprint, save_receipt
+from BE.app.core.request_context import get_correlation_id
 from BE.app.db.models import (
+    ActiveTripSelectionModel,
     PlanningRequestModel,
     TravelerProfileModel,
+    TripLifecycleEventModel,
     TripModel,
     utc_now,
 )
@@ -518,6 +521,10 @@ class TripGroupService:
             trip = owned_trip(session, account_id, trip_id, lock=True)
             _require_writable(trip)
             if not group_exists(session, trip_id):
+                if trip.traveler_count < 2:
+                    trip.traveler_count = 2
+                    trip.updated_at = utc_now()
+                    trip.version += 1
                 session.add(TripGroupModel(trip_id=trip_id))
                 session.flush()
                 session.add(
@@ -536,6 +543,35 @@ class TripGroupService:
         with session_scope(self.database_url) as session:
             trip = _trip(session, trip_id)
             return _detail(session, trip, _require_actor(session, account_id, trip))
+
+    def delete_group(self, account_id: UUID, trip_id: UUID) -> None:
+        with session_scope(self.database_url) as session:
+            trip = require_trip_group(
+                session, account_id, trip_id, leader=True, lock=True
+            )
+            now = utc_now()
+            trip.lifecycle_state = "deleted"
+            trip.deleted_at = now
+            trip.purge_after = now + timedelta(days=30)
+            trip.version += 1
+            trip.updated_at = now
+            selection = session.get(
+                ActiveTripSelectionModel, account_id, with_for_update=True
+            )
+            if selection is not None and selection.trip_id == trip.trip_id:
+                selection.trip_id = None
+                selection.version += 1
+                selection.updated_at = now
+            session.add(
+                TripLifecycleEventModel(
+                    trip_id=trip.trip_id,
+                    account_id=account_id,
+                    event_type="delete",
+                    outcome="success",
+                    correlation_id=get_correlation_id(),
+                    metadata_json={"version": trip.version, "source": "group"},
+                )
+            )
 
     def cover(self, account_id: UUID, trip_id: UUID) -> dict:
         with session_scope(self.database_url) as session:
@@ -911,6 +947,10 @@ class TripGroupService:
                 ],
                 "has_more": len(rows) > limit,
             }
+
+    def authorize_chat(self, account_id: UUID, trip_id: UUID) -> None:
+        with session_scope(self.database_url) as session:
+            require_trip_group(session, account_id, trip_id)
 
     def post_message(
         self, account_id: UUID, trip_id: UUID, text: str, poi_id: str | None,

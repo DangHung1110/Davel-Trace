@@ -197,10 +197,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Davel Trace'), findsOneWidget);
     expect(find.text('Đăng nhập'), findsOneWidget);
-    expect(find.text('Xem thử chuyến đi mẫu'), findsOneWidget);
+    expect(find.text('Tạo tài khoản'), findsOneWidget);
+    expect(find.text('Xem thử chuyến đi mẫu'), findsNothing);
     expect(tester.takeException(), isNull);
 
-    await tester.tap(find.text('Xem thử chuyến đi mẫu'));
+    controller.continueDemo();
     await tester.pump();
     expect(find.text('Demo shell'), findsOneWidget);
   });
@@ -227,18 +228,25 @@ void main() {
     await tester.enterText(fields.at(1), 'DavelTrace123');
     await tester.enterText(fields.at(2), 'DavelTrace124');
     final terms = find.byType(CheckboxListTile);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -240));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(terms);
+    await tester.pumpAndSettle();
     await tester.tap(terms);
     await tester.pumpAndSettle();
     final submit = find.widgetWithText(FilledButton, 'Tạo tài khoản');
     await tester.ensureVisible(submit);
+    await tester.pumpAndSettle();
     await tester.tap(submit);
     await tester.pumpAndSettle();
     expect(find.text('Hai mật khẩu chưa khớp.'), findsOneWidget);
     expect(repository.registeredEmail, isNull);
 
+    await tester.ensureVisible(fields.at(2));
+    await tester.pumpAndSettle();
     await tester.enterText(fields.at(2), 'DavelTrace123');
     await tester.ensureVisible(submit);
+    await tester.pumpAndSettle();
     await tester.tap(submit);
     await tester.pumpAndSettle();
     expect(find.text('Xác nhận email'), findsOneWidget);
@@ -277,7 +285,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Đăng nhập'), findsOneWidget);
     expect(find.text('Tạo tài khoản'), findsOneWidget);
-    expect(find.text('Xem thử chuyến đi mẫu'), findsOneWidget);
+    expect(find.text('Xem thử chuyến đi mẫu'), findsNothing);
     await tester.ensureVisible(find.text('Đăng nhập'));
     await tester.tap(find.text('Đăng nhập'));
     await tester.pumpAndSettle();
