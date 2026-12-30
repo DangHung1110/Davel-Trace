@@ -51,6 +51,8 @@ services:
         value: "1"
       - key: DAVEL_PLANNING_TIMEOUT_S
         value: "120"
+      - key: DAVEL_APP_PLAN_WALL_S
+        value: "35"
       - key: OSRM_BASE_URL
         value: https://router.project-osrm.org
       - key: MOBILE_GOOGLE_REDIRECT_URI

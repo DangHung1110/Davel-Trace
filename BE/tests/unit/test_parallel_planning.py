@@ -110,18 +110,20 @@ class TestSolverBudget(unittest.TestCase):
         code = ("import inspect,json; from BE.app.routers import itinerary as api; "
                 "from BE.app.services import optimizer,profiles; "
                 "print(json.dumps([api.PLAN_WALL_LIMIT_S, api.POOL_ENUM_WALL_CAP_S, "
+                "api.APP_PLAN_WALL_LIMIT_S, "
                 "inspect.signature(optimizer.optimize).parameters['pool_wall_cap_s'].default, "
                 "inspect.signature(profiles.build_plan).parameters['pool_wall_cap_s'].default]))")
-        for plan, pool, expected in ((None, None, [30, 25, 0, 0]),
-                                     ("12", "7", [12, 7, 0, 0]),
-                                     ("30", "0", [30, 0, 0, 0])):
+        for plan, pool, app_wall, expected in ((None, None, None, [30, 25, 7, 0, 0]),
+                                               ("12", "7", "35", [12, 7, 35, 0, 0]),
+                                               ("30", "0", "20", [30, 0, 20, 0, 0])):
             env = os.environ.copy()
             for key, value in (("DAVEL_PLAN_WALL_S", plan),
-                               ("DAVEL_POOL_ENUM_WALL_S", pool)):
+                               ("DAVEL_POOL_ENUM_WALL_S", pool),
+                               ("DAVEL_APP_PLAN_WALL_S", app_wall)):
                 env.pop(key, None)
                 if value is not None:
                     env[key] = value
-            with self.subTest(plan=plan, pool=pool):
+            with self.subTest(plan=plan, pool=pool, app_wall=app_wall):
                 result = subprocess.run([sys.executable, "-c", code], env=env,
                     capture_output=True, text=True, check=True)
                 self.assertEqual(json.loads(result.stdout), expected)
