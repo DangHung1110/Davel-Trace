@@ -36,7 +36,13 @@ function fixture() {
     easeTo(camera) { this.cameras.push(camera); if (camera.zoom !== undefined) this.zoom = camera.zoom; }
   }
   class Marker {
-    constructor() { markers.push(this); this.removed = false; this.rotation = 0; }
+    constructor(options = {}) {
+      markers.push(this);
+      this.options = options;
+      this.element = options.element;
+      this.removed = false;
+      this.rotation = 0;
+    }
     setLngLat(point) { this.point = [...point]; return this; }
     setRotation(angle) { this.rotation = angle; return this; }
     addTo() { return this; }
@@ -45,6 +51,31 @@ function fixture() {
   class LngLatBounds {
     extend() { return this; }
   }
+  function makeElement() {
+    const classes = new Set();
+    const handlers = {};
+    const children = [];
+    return {
+      style: {},
+      children,
+      classList: {
+        toggle(name, force) {
+          if (force === undefined) {
+            if (classes.has(name)) { classes.delete(name); return false; }
+            classes.add(name); return true;
+          }
+          if (force) classes.add(name); else classes.delete(name);
+          return Boolean(force);
+        },
+        contains(name) { return classes.has(name); },
+      },
+      addEventListener(event, fn) { (handlers[event] ??= []).push(fn); },
+      trigger(event, payload = { stopPropagation() {} }) {
+        for (const fn of handlers[event] ?? []) fn(payload);
+      },
+      append(...nodes) { children.push(...nodes); },
+    };
+  }
   const parent = { postMessage: message => messages.push(JSON.parse(message)) };
   const window = { location: { origin: 'http://localhost:5501', search: '' }, parent,
     addEventListener: (event, handler) => { listeners[event] = handler; } };
@@ -52,7 +83,8 @@ function fixture() {
     baseURI: 'http://localhost:5501/map_embed.html',
     documentElement: { classList: { toggle() {} } },
     body: { style: {} },
-    getElementById: () => ({ style: {}, hidden: false }), createElement: () => ({ style: {}, append() {} }),
+    getElementById: () => ({ style: {}, hidden: false }),
+    createElement: () => makeElement(),
   }, maplibregl: { Map, Marker, LngLatBounds, addProtocol() {}, NavigationControl: class {}, FullscreenControl: class {} },
   pmtiles: { Protocol: class { tile() {} } }, basemaps: { layers: () => [], namedFlavor: () => ({}) },
   URL, URLSearchParams, performance: { now: () => now }, cancelAnimationFrame() {},
@@ -373,5 +405,50 @@ test('overview shows all stops without route line; active playback shows only cu
   const finishedMarkers = f.markers.filter(m => !m.removed);
   assert.equal(finishedMarkers.length, 3); // all 3 stops restored, car removed
   assert.equal(f.map.sources['demo-route'].data.geometry.coordinates.length, 0);
+  assert.deepEqual(f.errors, []);
+});
+
+test('stop and car marker roots never override MapLibre positioning, support single-stop trips, and click-to-focus emits stopSelected', () => {
+  // CSS guard: .stop-marker-root and .car-marker-root must not declare position:relative or transform
+  const styleBlock = html.match(/<style>([\s\S]*?)<\/style>/)[1];
+  const rootRule = styleBlock.match(/\.stop-marker-root\s*\{([^}]*)\}/)[1];
+  const carRootRule = styleBlock.match(/\.car-marker-root\s*\{([^}]*)\}/)[1];
+  assert.ok(!/position\s*:/.test(rootRule), '.stop-marker-root must not set CSS position');
+  assert.ok(!/transform\s*:/.test(rootRule), '.stop-marker-root must not set CSS transform');
+  assert.ok(!/position\s*:/.test(carRootRule), '.car-marker-root must not set CSS position');
+  assert.ok(!/transform\s*:/.test(carRootRule), '.car-marker-root must not set CSS transform');
+
+  const f = fixture();
+  f.map.emit('load');
+  // Single-stop trip renders its marker and centers cleanly on that exact coordinate
+  f.send({
+    type: 'setRoute',
+    stops: [
+      { id: 'only', title: 'Cầu Rồng', time: '09:00', durationMinutes: 45, latitude: 16.0611, longitude: 108.2274 },
+    ],
+    route: null,
+  });
+  let active = f.markers.filter(m => !m.removed);
+  assert.equal(active.length, 1);
+  assert.equal(active[0].element.className, 'stop-marker-root');
+  assert.deepEqual(active[0].point, [108.2274, 16.0611]);
+  assert.deepEqual([...f.map.cameras.at(-1).center], [108.2274, 16.0611]);
+
+  // Multi-stop trip: clicking marker 2 focuses exact coordinate and emits stopSelected(1)
+  f.send({
+    type: 'setRoute',
+    stops: [
+      { id: 's1', title: 'Bãi biển Mỹ Khê', time: '08:00', latitude: 16.0595, longitude: 108.2468 },
+      { id: 's2', title: 'Chợ Hàn', time: '11:00', latitude: 16.0680, longitude: 108.2242 },
+    ],
+    route: null,
+  });
+  active = f.markers.filter(m => !m.removed);
+  assert.equal(active.length, 2);
+  active[1].element.trigger('click');
+  assert.equal(active[1].element.classList.contains('is-selected'), true);
+  assert.equal(active[0].element.classList.contains('is-selected'), false);
+  assert.deepEqual([...f.map.cameras.at(-1).center], [108.2242, 16.0680]);
+  assert.deepEqual(f.messages.at(-1), { type: 'stopSelected', stopIndex: 1 });
   assert.deepEqual(f.errors, []);
 });

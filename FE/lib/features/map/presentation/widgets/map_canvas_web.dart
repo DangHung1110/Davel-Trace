@@ -39,9 +39,11 @@ class MapCanvas extends StatefulWidget {
     this.zoomOutRequest = 0,
     this.focusStopRequest = 0,
     this.focusedStop,
+    this.focusedStopIndex,
     this.continueRequest = 0,
     this.extendStopRequest = 0,
     this.onPlaybackFinished,
+    this.onStopSelected,
     this.onStopArrived,
     this.onStopReadyToDepart,
     this.onSimulationTick,
@@ -60,6 +62,7 @@ class MapCanvas extends StatefulWidget {
   final RoutePreviewData? routePreview;
   final bool followUser;
   final VoidCallback? onUserPan, onMapReady, onPlaybackFinished;
+  final ValueChanged<int>? onStopSelected;
   final ValueChanged<String>? onMapError;
   final ValueChanged<bool>? onCoverageChanged;
   final void Function(
@@ -95,6 +98,7 @@ class MapCanvas extends StatefulWidget {
   final int zoomOutRequest;
   final int focusStopRequest;
   final MapStop? focusedStop;
+  final int? focusedStopIndex;
 
   @override
   State<MapCanvas> createState() => _MapCanvasState();
@@ -114,7 +118,7 @@ class _MapCanvasState extends State<MapCanvas> {
       'api': ApiConfig.baseUrl,
       'tone': widget.mapTone,
       'rain': widget.rain ? '1' : '0',
-      'v': '9',
+      'v': '10',
       if (retry > 0) 'retry': '$retry',
     },
   ).toString();
@@ -178,10 +182,18 @@ class _MapCanvasState extends State<MapCanvas> {
             if (widget.focusStopRequest > 0) {
               final stop = widget.focusedStop;
               if (stop != null && stop.hasLocation) {
-                _bridge.focusStop(stop.latitude, stop.longitude);
+                _bridge.focusStop(
+                  stop.latitude,
+                  stop.longitude,
+                  stopIndex: widget.focusedStopIndex,
+                );
               }
             }
             widget.onMapReady?.call();
+          case 'stopSelected':
+            widget.onStopSelected?.call(
+              (data['stopIndex'] as num?)?.toInt() ?? 0,
+            );
           case 'mapError':
             _loadTimeout?.cancel();
             widget.onMapError?.call(
@@ -269,7 +281,11 @@ class _MapCanvasState extends State<MapCanvas> {
     if (widget.focusStopRequest != oldWidget.focusStopRequest) {
       final stop = widget.focusedStop;
       if (stop != null && stop.hasLocation) {
-        _bridge.focusStop(stop.latitude, stop.longitude);
+        _bridge.focusStop(
+          stop.latitude,
+          stop.longitude,
+          stopIndex: widget.focusedStopIndex,
+        );
       }
     }
     if (widget.locateRequest != oldWidget.locateRequest ||

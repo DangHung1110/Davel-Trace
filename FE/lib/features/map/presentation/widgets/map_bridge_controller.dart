@@ -95,9 +95,14 @@ class MapBridgeController {
     _location = {..._location, 'recenter': false};
   }
 
-  void focusStop(double latitude, double longitude) {
+  void focusStop(double latitude, double longitude, {int? stopIndex}) {
     if (ready) {
-      send({'type': 'focusStop', 'latitude': latitude, 'longitude': longitude});
+      send({
+        'type': 'focusStop',
+        'latitude': latitude,
+        'longitude': longitude,
+        if (stopIndex != null) 'stopIndex': stopIndex,
+      });
     }
   }
 

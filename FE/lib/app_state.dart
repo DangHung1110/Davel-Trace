@@ -494,12 +494,14 @@ class AppState extends ChangeNotifier {
     if (!isDemoManagement &&
         planningRepository is ItineraryLifecycleRepository) {
       try {
-        final versions = await (planningRepository
-                as ItineraryLifecycleRepository)
-            .history(trip.id);
+        final versions =
+            await (planningRepository as ItineraryLifecycleRepository).history(
+              trip.id,
+            );
         final activeVersion =
             versions.where((v) => v.active).firstOrNull ?? versions.firstOrNull;
-        if (activeVersion != null && planningRepository is ItineraryPlanReader) {
+        if (activeVersion != null &&
+            planningRepository is ItineraryPlanReader) {
           savedPlan = await (planningRepository as ItineraryPlanReader)
               .readVersion(activeVersion.id);
         }
@@ -554,6 +556,10 @@ class AppState extends ChangeNotifier {
             'version': existing.version,
             'itinerary_version': current.version,
           });
+    final poiId = data['poi_id']?.toString();
+    if (poiId != null && poiId.isNotEmpty) {
+      await _loadMapPlaces([poiId]);
+    }
     routePreview = null;
   });
 
@@ -991,14 +997,12 @@ class AppState extends ChangeNotifier {
   }
 
   String _planningFailureMessage(String? code) => switch (code) {
-    'PLANNING_TIMEOUT' || 'TIMEOUT' =>
-      'Hệ thống cần thêm thời gian để tính lịch. Vui lòng thử lại.',
+    'PLANNING_TIMEOUT' ||
+    'TIMEOUT' => 'Hệ thống cần thêm thời gian để tính lịch. Vui lòng thử lại.',
     'GROUP_INPUTS_CHANGED' =>
       'Thông tin chuyến nhóm vừa thay đổi. Hãy tải lại rồi tạo phương án mới.',
-    'NO_FEASIBLE_PLAN' || 'INFEASIBLE' =>
-      'Chưa tìm được lịch phù hợp với thời gian và ngân sách hiện tại. Hãy nới lỏng một vài điều kiện rồi thử lại.',
-    _ =>
-      'Không thể lập lịch với thông tin hiện tại. Hãy kiểm tra lại thời gian hoặc ngân sách chuyến đi.',
+    'NO_FEASIBLE_PLAN' || 'INFEASIBLE' => 'Chưa tìm được lịch phù hợp với thời gian và ngân sách hiện tại. Hãy nới lỏng một vài điều kiện rồi thử lại.',
+    _ => 'Không thể lập lịch với thông tin hiện tại. Hãy kiểm tra lại thời gian hoặc ngân sách chuyến đi.',
   };
 
   Future<void> interpretPlanningRequest(String text) async {
@@ -1171,8 +1175,7 @@ class AppState extends ChangeNotifier {
         try {
           if (tripId != null) await _loadTripDetail(tripId);
         } catch (error) {
-          errorMessage =
-              'Đã lưu lịch trình, nhưng chưa tải lại được. Hãy làm mới chuyến đi.';
+          errorMessage = 'Đã lưu lịch trình, nhưng chưa tải lại được. Hãy làm mới chuyến đi.';
         }
         if (isDemoManagement) await loadItineraryHistory();
         if (_savedItineraryPlan == null && tripId != null) {
@@ -1183,7 +1186,9 @@ class AppState extends ChangeNotifier {
             date: selectedTripDate ?? activeTrip?.startDate,
           );
           await _loadMapPlaces(
-            alternative.activities.map((item) => item['poi_id']).whereType<String>(),
+            alternative.activities
+                .map((item) => item['poi_id'])
+                .whereType<String>(),
           );
         }
         final planDate = _matchingTripDate(

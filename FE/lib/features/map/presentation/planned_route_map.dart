@@ -23,6 +23,8 @@ class PlannedRouteMap extends StatefulWidget {
     this.isActive = true,
     this.hasFloatingDock = false,
     this.initialDay,
+    this.extraStops = const [],
+    this.extraStopsDay,
     this.focusStopIndex,
     this.focusStopTrigger = 0,
     this.onTripCompleted,
@@ -39,6 +41,8 @@ class PlannedRouteMap extends StatefulWidget {
   final bool isActive;
   final bool hasFloatingDock;
   final int? initialDay;
+  final List<(String, MapStop)> extraStops;
+  final int? extraStopsDay;
   final int? focusStopIndex;
   final int focusStopTrigger;
   final VoidCallback? onTripCompleted;
@@ -63,6 +67,8 @@ class _PlannedRouteMapState extends State<PlannedRouteMap> {
         oldWidget.tripId != widget.tripId ||
         oldWidget.repository != widget.repository ||
         oldWidget.initialDay != widget.initialDay ||
+        oldWidget.extraStopsDay != widget.extraStopsDay ||
+        !listEquals(oldWidget.extraStops, widget.extraStops) ||
         !mapEquals(oldWidget.plan.window, widget.plan.window) ||
         !listEquals(oldWidget.plan.activities, widget.plan.activities)) {
       _day = _availableDay(widget.initialDay ?? _day);
@@ -124,6 +130,27 @@ class _PlannedRouteMapState extends State<PlannedRouteMap> {
       }),
     );
     final places = resolved.whereType<(String, MapStop)>().toList();
+    if (widget.extraStops.isNotEmpty &&
+        (widget.extraStopsDay == null || widget.extraStopsDay == _day)) {
+      final seenIds = places.map((entry) => entry.$1).toSet();
+      final additions = <(String, MapStop)>[];
+      for (final extra in widget.extraStops) {
+        if (extra.$2.hasLocation && seenIds.add(extra.$1)) {
+          additions.add(extra);
+        }
+      }
+      if (additions.isNotEmpty) {
+        places.addAll(additions);
+        places.sort((a, b) {
+          final ma = _minutes(a.$2.time);
+          final mb = _minutes(b.$2.time);
+          if (ma == 0 && mb == 0) return 0;
+          if (ma == 0) return 1;
+          if (mb == 0) return -1;
+          return ma.compareTo(mb);
+        });
+      }
+    }
     final stops = places.map((entry) => entry.$2).toList();
     final skipped = activities.length - stops.length;
     RoutePreviewData? route;
@@ -175,7 +202,10 @@ class _PlannedRouteMapState extends State<PlannedRouteMap> {
           children: [
             if (days.length > 1)
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(

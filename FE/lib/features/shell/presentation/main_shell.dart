@@ -162,28 +162,27 @@ class _MainShellState extends State<MainShell> {
     });
   }
 
+  Future<void> _openCreateTrip() async {
+    final state = widget.state;
+    try {
+      final created = await TripsScreen.createTrip(context, state);
+      if (!mounted || created == null) return;
+      _tabNavKeys[0].currentState?.popUntil((route) => route.isFirst);
+      _tripDetailRequest++;
+      _select(0);
+      showAppSuccess(context, 'Đã tạo chuyến đi "${created.title}".');
+    } catch (_) {
+      if (mounted) {
+        showAppError(
+          context,
+          state.errorMessage ?? 'Không thể tạo chuyến đi. Hãy thử lại.',
+        );
+      }
+    }
+  }
+
   Future<void> _openQuickPlanning() async {
     final state = widget.state;
-    // From Profile / Security tab, '+' directly creates a new trip rather than opening
-    // planning for an unrelated existing trip.
-    if (_selectedIndex == 3) {
-      try {
-        final created = await TripsScreen.createTrip(context, state);
-        if (!mounted || created == null) return;
-        _tabNavKeys[0].currentState?.popUntil((route) => route.isFirst);
-        _tripDetailRequest++;
-        _select(0);
-        showAppSuccess(context, 'Đã tạo chuyến đi "${created.title}".');
-      } catch (_) {
-        if (mounted) {
-          showAppError(
-            context,
-            state.errorMessage ?? 'Không thể tạo chuyến đi. Hãy thử lại.',
-          );
-        }
-      }
-      return;
-    }
     if (state.activeTrip == null) {
       if (state.trips.isNotEmpty) {
         _openTripsCollection();
@@ -386,16 +385,30 @@ class _MainShellState extends State<MainShell> {
     final t = context.mvp3;
     final state = widget.state;
     final savedPlan = state.savedPlanForSelectedDay;
-    final stops = state.activitiesForSelectedDay
-        .where((activity) => activity.poiId != null)
-        .map(
-          (activity) => MapStop.fromActivity(
-            activity,
-            place: state.mapPlaces[activity.poiId],
-          ),
-        )
-        .where((stop) => stop.hasLocation)
-        .toList();
+    final manualStopsWithPoi = <(String, MapStop)>[];
+    for (final activity in state.activitiesForSelectedDay) {
+      final poiId = activity.poiId;
+      if (poiId == null || poiId.isEmpty) continue;
+      final stop = MapStop.fromActivity(
+        activity,
+        place: state.mapPlaces[poiId],
+      );
+      if (stop.hasLocation) {
+        manualStopsWithPoi.add((poiId, stop));
+      }
+    }
+    final stops = manualStopsWithPoi.map((entry) => entry.$2).toList();
+    final selectedDayIndex =
+        state.activeTrip == null || state.selectedTripDate == null
+        ? 1
+        : (state.selectedTripDate!
+                      .difference(state.activeTrip!.startDate)
+                      .inDays +
+                  1)
+              .clamp(1, 14);
+    final manualSignature = manualStopsWithPoi
+        .map((entry) => '${entry.$1}:${entry.$2.time}')
+        .join(',');
     if (_selectedIndex == 1 &&
         (_showManualRoute || savedPlan == null) &&
         state.routePreview == null &&
@@ -443,7 +456,11 @@ class _MainShellState extends State<MainShell> {
           observer: _tabObservers[1],
           child: _visited.contains(1) && savedPlan != null && !_showManualRoute
               ? PlannedRouteMap(
-                  key: ValueKey((savedPlan.versionId, state.selectedTripDate)),
+                  key: ValueKey((
+                    savedPlan.versionId,
+                    state.selectedTripDate,
+                    manualSignature,
+                  )),
                   plan: savedPlan.plan,
                   tripId: savedPlan.tripId,
                   repository: state.repository,
@@ -451,6 +468,9 @@ class _MainShellState extends State<MainShell> {
                       state.mapPlaces[id] ??
                       await state.repository.getPoiDetails(id),
                   title: state.activeTrip!.title,
+                  initialDay: selectedDayIndex,
+                  extraStops: manualStopsWithPoi,
+                  extraStopsDay: selectedDayIndex,
                   isActive: _selectedIndex == 1 && _tabDepth[1] == 0,
                   hasFloatingDock: true,
                   focusStopIndex: _focusedMapStopIndex,
@@ -660,7 +680,7 @@ class _MainShellState extends State<MainShell> {
                         _PhoneBottomBar(
                           selectedIndex: _selectedIndex,
                           onSelect: handlePhoneTabTap,
-                          onCenterAction: _openQuickPlanning,
+                          onCenterAction: _openCreateTrip,
                         ),
                     ],
                   ),
@@ -673,7 +693,7 @@ class _MainShellState extends State<MainShell> {
                         child: _PhoneFloatingMapDock(
                           selectedIndex: _selectedIndex,
                           onSelect: handlePhoneTabTap,
-                          onCenterAction: _openQuickPlanning,
+                          onCenterAction: _openCreateTrip,
                         ),
                       ),
                     ),
@@ -1181,7 +1201,7 @@ class _PhoneBottomBar extends StatelessWidget {
             onTap: () => onSelect(0),
           ),
           Tooltip(
-            message: 'Lập lịch AI',
+            message: 'Tạo chuyến đi',
             child: Material(
               key: const Key('quick-plan-tab'),
               color: t.accent,
@@ -1337,7 +1357,7 @@ class _PhoneFloatingMapDock extends StatelessWidget {
           Positioned(
             bottom: 8,
             child: Tooltip(
-              message: 'Lập lịch AI',
+              message: 'Tạo chuyến đi',
               child: Material(
                 key: const Key('quick-plan-tab'),
                 color: t.accent,

@@ -218,59 +218,30 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
             color: MediaQuery.sizeOf(context).width >= 1160
                 ? const Color(0xff006954)
                 : Colors.black45,
-            borderRadius: BorderRadius.circular(32),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextButton.icon(
-                  key: const Key('open-trip-map-button'),
-                  onPressed: widget.onOpenMap,
-                  style: TextButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    backgroundColor: Colors.white.withValues(alpha: 0.16),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 11,
-                      vertical: 6,
-                    ),
-                    minimumSize: const Size(0, 36),
-                    shape: const StadiumBorder(),
-                  ),
-                  icon: const Icon(Icons.map_rounded, size: 17),
-                  label: const Text(
-                    'Bản đồ',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+            shape: const CircleBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: PopupMenuButton<String>(
+              enabled: !state.isMutating && !state.isPlanning,
+              tooltip: 'Tùy chọn chuyến đi',
+              iconColor: Colors.white,
+              onSelected: (value) {
+                if (value == 'edit') {
+                  _tripEditor(context, trip: trip);
+                }
+                if (value == 'delete') {
+                  _deleteTrip(context);
+                }
+                if (value == 'clear') {
+                  _runAction(context, state.clearActiveTrip);
+                }
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'edit', child: Text('Sửa chuyến đi')),
+                PopupMenuItem(
+                  value: 'clear',
+                  child: Text('Bỏ chọn chuyến đang dùng'),
                 ),
-                PopupMenuButton<String>(
-                  enabled: !state.isMutating && !state.isPlanning,
-                  tooltip: 'Tùy chọn chuyến đi',
-                  iconColor: Colors.white,
-                  onSelected: (value) {
-                    if (value == 'edit') {
-                      _tripEditor(context, trip: trip);
-                    }
-                    if (value == 'delete') {
-                      _deleteTrip(context);
-                    }
-                    if (value == 'clear') {
-                      _runAction(context, state.clearActiveTrip);
-                    }
-                  },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'edit', child: Text('Sửa chuyến đi')),
-                    PopupMenuItem(
-                      value: 'clear',
-                      child: Text('Bỏ chọn chuyến đang dùng'),
-                    ),
-                    PopupMenuItem(
-                      value: 'delete',
-                      child: Text('Xóa chuyến đi'),
-                    ),
-                  ],
-                ),
+                PopupMenuItem(value: 'delete', child: Text('Xóa chuyến đi')),
               ],
             ),
           );
@@ -340,99 +311,31 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
                           ],
                         ),
                         const SizedBox(height: 14),
-                        if (savedPlan != null ||
-                            dayActivities.any((a) => a.poiId != null))
-                          Row(
-                            children: [
-                              Expanded(
-                                child: FilledButton.icon(
-                                  key: const Key('open-planning-button'),
-                                  style: FilledButton.styleFrom(
-                                    minimumSize: const Size(0, 48),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                    ),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(14),
-                                    ),
-                                  ),
-                                  onPressed: state.isMutating
-                                      ? null
-                                      : () => Navigator.of(context).push(
-                                          MaterialPageRoute<void>(
-                                            builder: (_) => PlanningScreen(
-                                              state: state,
-                                              groupApi: widget.groupApi,
-                                              onOpenMap: widget.onOpenMap,
-                                            ),
-                                          ),
-                                        ),
-                                  icon: const Icon(
-                                    Icons.route_rounded,
-                                    size: 18,
-                                  ),
-                                  label: const Text(
-                                    'Lập lịch',
-                                    maxLines: 1,
-                                    softWrap: false,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton.icon(
+                            key: const Key('open-planning-button'),
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(0, 48),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
                               ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: FilledButton.tonalIcon(
-                                  key: const Key('itinerary-view-map-button'),
-                                  style: FilledButton.styleFrom(
-                                    minimumSize: const Size(0, 48),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                    ),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(14),
-                                    ),
-                                  ),
-                                  onPressed: savedPlan != null
-                                      ? widget.onOpenMap
-                                      : (widget.onOpenManualMap ??
-                                            widget.onOpenMap),
-                                  icon: const Icon(Icons.map_rounded, size: 18),
-                                  label: const Text(
-                                    'Xem bản đồ 3D',
-                                    maxLines: 1,
-                                    softWrap: false,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          )
-                        else
-                          SizedBox(
-                            width: double.infinity,
-                            child: FilledButton.icon(
-                              key: const Key('open-planning-button'),
-                              style: FilledButton.styleFrom(
-                                minimumSize: const Size(0, 48),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                              ),
-                              onPressed: state.isMutating
-                                  ? null
-                                  : () => Navigator.of(context).push(
-                                      MaterialPageRoute<void>(
-                                        builder: (_) => PlanningScreen(
-                                          state: state,
-                                          groupApi: widget.groupApi,
-                                          onOpenMap: widget.onOpenMap,
-                                        ),
+                            ),
+                            onPressed: state.isMutating
+                                ? null
+                                : () => Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => PlanningScreen(
+                                        state: state,
+                                        groupApi: widget.groupApi,
+                                        onOpenMap: widget.onOpenMap,
                                       ),
                                     ),
-                              icon: const Icon(Icons.route_rounded, size: 19),
-                              label: const Text('Lập lịch cho chuyến đi'),
-                            ),
+                                  ),
+                            icon: const Icon(Icons.route_rounded, size: 19),
+                            label: const Text('Lập lịch cho chuyến đi'),
                           ),
+                        ),
                         if (itinerary != null) ...[
                           for (final warning
                               in itinerary.warnings
@@ -572,22 +475,46 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
                             )
                           else
                             const _EmptyActivities(),
-                        ] else ...[
-                          SectionHeader(
-                            title: 'Ghi chú & Điểm tự thêm',
-                            trailing:
-                                widget.onOpenManualMap != null &&
-                                    dayActivities.any((a) => a.poiId != null)
-                                ? TextButton.icon(
-                                    onPressed: widget.onOpenManualMap,
-                                    icon: const Icon(
-                                      Icons.map_outlined,
-                                      size: 16,
-                                    ),
-                                    label: const Text('Xem bản đồ'),
-                                  )
-                                : null,
+                          if (savedPlan != null &&
+                              dayActivities.any((a) => a.poiId != null)) ...[
+                            const SizedBox(height: 10),
+                            Text(
+                              'Bản đồ 3D sẽ hiển thị cả lịch trình đã lưu và ${dayActivities.where((a) => a.poiId != null).length} điểm tự thêm trong ngày.',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
+                          const SizedBox(height: 14),
+                          KeyedSubtree(
+                            key: const Key('itinerary-view-map-button'),
+                            child: SizedBox(
+                              width: double.infinity,
+                              child: FilledButton.tonalIcon(
+                                key: const Key('open-trip-map-button'),
+                                style: FilledButton.styleFrom(
+                                  minimumSize: const Size(0, 48),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                ),
+                                onPressed: savedPlan != null
+                                    ? widget.onOpenMap
+                                    : (widget.onOpenManualMap ??
+                                          widget.onOpenMap),
+                                icon: const Icon(Icons.map_rounded, size: 19),
+                                label: Text(
+                                  savedPlan != null
+                                      ? 'Xem lịch trình trên bản đồ 3D'
+                                      : dayActivities.any(
+                                          (a) => a.poiId != null,
+                                        )
+                                      ? 'Xem điểm tự thêm trên bản đồ 3D'
+                                      : 'Xem trên bản đồ 3D',
+                                ),
+                              ),
+                            ),
                           ),
+                        ] else ...[
+                          const SectionHeader(title: 'Ghi chú & Điểm tự thêm'),
                           const SizedBox(height: 6),
                           Text(
                             'Lưu riêng các địa điểm hoặc ghi chú ngoài lịch trình đề xuất để không bị lẫn với tuyến đã tối ưu.',
@@ -680,17 +607,47 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
                               );
                             }),
                           const SizedBox(height: 12),
-                          OutlinedButton.icon(
-                            key: const Key('add-activity-button'),
-                            onPressed: state.isMutating
-                                ? null
-                                : () => _activityEditor(context),
-                            icon: const Icon(
-                              Icons.add_location_alt_outlined,
-                              size: 18,
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton.icon(
+                              key: const Key('add-activity-button'),
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(0, 46),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                              ),
+                              onPressed: state.isMutating
+                                  ? null
+                                  : () => _activityEditor(context),
+                              icon: const Icon(
+                                Icons.add_location_alt_outlined,
+                                size: 18,
+                              ),
+                              label: const Text('Thêm điểm tự chọn'),
                             ),
-                            label: const Text('Thêm điểm tự chọn'),
                           ),
+                          if (dayActivities.any((a) => a.poiId != null)) ...[
+                            const SizedBox(height: 10),
+                            SizedBox(
+                              width: double.infinity,
+                              child: FilledButton.tonalIcon(
+                                key: const Key('itinerary-manual-map-button'),
+                                style: FilledButton.styleFrom(
+                                  minimumSize: const Size(0, 48),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                ),
+                                onPressed:
+                                    widget.onOpenManualMap ?? widget.onOpenMap,
+                                icon: const Icon(Icons.map_rounded, size: 19),
+                                label: const Text(
+                                  'Xem điểm tự thêm trên bản đồ 3D',
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
                       ],
                     ),

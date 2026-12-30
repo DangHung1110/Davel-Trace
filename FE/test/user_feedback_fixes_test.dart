@@ -11,6 +11,9 @@ import 'package:davel_trace/features/itinerary/presentation/itinerary_screen.dar
 import 'package:davel_trace/features/management/data/demo_management_repository.dart';
 import 'package:davel_trace/features/map/data/live_weather_service.dart';
 import 'package:davel_trace/features/map/presentation/map_screen.dart';
+import 'package:davel_trace/features/map/presentation/map_stop.dart';
+import 'package:davel_trace/features/map/presentation/planned_route_map.dart';
+import 'package:davel_trace/features/map/presentation/widgets/map_canvas.dart';
 import 'package:davel_trace/features/planning/data/planning_repository.dart';
 import 'package:davel_trace/features/planning/domain/models.dart';
 import 'package:davel_trace/features/planning/presentation/plan_metadata.dart';
@@ -487,10 +490,6 @@ void main() {
 
       expect(find.byKey(const Key('itinerary-planned-tab')), findsOneWidget);
       expect(find.byKey(const Key('itinerary-manual-tab')), findsOneWidget);
-      expect(
-        find.byKey(const Key('itinerary-view-map-button')),
-        findsOneWidget,
-      );
       expect(find.byKey(const Key('add-activity-button')), findsNothing);
 
       await tester.tap(find.byKey(const Key('locate-planned-stop-0')));
@@ -498,6 +497,20 @@ void main() {
       expect(focusedIndex, 0);
       expect(focusedManual, isFalse);
 
+      // View Map button sits cleanly at the bottom of the itinerary list.
+      final mapBtn = find.byKey(const Key('itinerary-view-map-button'));
+      await tester.scrollUntilVisible(
+        mapBtn,
+        240,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(mapBtn, findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('itinerary-manual-tab')),
+        -240,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.tap(find.byKey(const Key('itinerary-manual-tab')));
       await tester.pumpAndSettle();
       final addBtn = find.byKey(const Key('add-activity-button'));
@@ -583,7 +596,7 @@ void main() {
   );
 
   testWidgets(
-    'Center + button from Profile/Security tab opens Create Trip directly',
+    'Center + button opens Create Trip directly from Trips, Expenses, and Profile tabs',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -593,7 +606,15 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Switch to Hồ sơ (Profile) tab (index 3) and tap the center '+' action button.
+      // From default Lịch trình tab: tapping '+' directly opens Tạo chuyến đi (no duplicate Lập lịch).
+      await tester.tap(find.byKey(const Key('quick-plan-tab')));
+      await tester.pumpAndSettle();
+      expect(find.text('Tạo chuyến đi'), findsWidgets);
+      expect(find.byKey(const Key('trip-title-field')), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      // From Hồ sơ tab: tapping '+' also opens Tạo chuyến đi directly.
       await tester.tap(find.text('Hồ sơ'));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('quick-plan-tab')));
@@ -835,6 +856,46 @@ void main() {
       expect(find.text('Lịch gợi ý'), findsNothing);
       expect(historyBtn, findsNothing);
       expect(replanBtn, findsNothing);
+    },
+  );
+
+  testWidgets(
+    'PlannedRouteMap merges manually added day stops chronologically with saved AI stops',
+    (tester) async {
+      final repo = DemoManagementRepository();
+      final plan = PlanAlternative.seeded().first;
+      const manualStop = MapStop(
+        id: 'manual-cau-rong',
+        title: 'Cầu Rồng (tự thêm)',
+        subtitle: 'Tham quan',
+        time: '13:30',
+        durationMinutes: 45,
+        latitude: 16.0611,
+        longitude: 108.2274,
+        icon: Icons.place_outlined,
+        color: AppColors.success,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: PlannedRouteMap(
+            plan: plan,
+            tripId: 'trip-demo',
+            repository: repo,
+            title: 'Cuối tuần ở Đà Nẵng',
+            initialDay: 1,
+            extraStopsDay: 1,
+            extraStops: const [('poi-manual-dragon', manualStop)],
+            onBack: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final canvas = tester.widget<MapCanvas>(find.byType(MapCanvas));
+      expect(canvas.stops.any((s) => s.title == 'Cầu Rồng (tự thêm)'), isTrue);
+      expect(canvas.stops.length, greaterThan(plan.activities.length));
     },
   );
 }

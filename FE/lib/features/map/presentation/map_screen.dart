@@ -493,9 +493,12 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     final isDesktop = Mvp3Breakpoints.isDesktop(
       MediaQuery.sizeOf(context).width,
     );
+    final safeStopIndex = widget.stops.isEmpty
+        ? 0
+        : _activeStopIndex.clamp(0, widget.stops.length - 1);
     final activeStop = widget.stops.isEmpty
         ? null
-        : widget.stops[_activeStopIndex.clamp(0, widget.stops.length - 1)];
+        : widget.stops[safeStopIndex];
 
     return LayoutBuilder(
       builder: (context, constraints) => Stack(
@@ -524,6 +527,12 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
               zoomOutRequest: _zoomOutRequest,
               focusStopRequest: _focusStopRequest,
               focusedStop: activeStop,
+              focusedStopIndex: activeStop == null ? null : safeStopIndex,
+              onStopSelected: (stopIndex) {
+                if (!mounted || widget.stops.isEmpty) return;
+                final safeIdx = stopIndex.clamp(0, widget.stops.length - 1);
+                setState(() => _activeStopIndex = safeIdx);
+              },
               onStopArrived: (stopIndex, title, simMinutes, durationMinutes) {
                 if (!mounted) return;
                 final safeIdx = widget.stops.isEmpty

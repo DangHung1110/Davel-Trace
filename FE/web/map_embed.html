@@ -81,7 +81,51 @@
         display: none;
       }
 
-      .stop-marker {
+      /* MapLibre marker roots MUST NOT set position:relative or CSS transform,
+         otherwise they override MapLibre's absolute translate(x,y) positioning. */
+      .stop-marker-root {
+        width: 40px;
+        height: 44px;
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+        padding-bottom: 5px;
+        cursor: pointer;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      .stop-marker-root.is-selected {
+        z-index: 6;
+      }
+
+      .stop-pin-badge {
+        position: absolute;
+        bottom: 46px;
+        left: 50%;
+        transform: translateX(-50%);
+        max-width: 196px;
+        padding: 5px 10px;
+        border-radius: 999px;
+        background: rgba(12, 39, 55, 0.94);
+        color: #ffffff;
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        box-shadow: 0 8px 18px rgba(6, 24, 34, 0.34);
+        font-size: 11.5px;
+        font-weight: 700;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 150ms ease;
+      }
+
+      .stop-marker-root.is-selected .stop-pin-badge {
+        opacity: 1;
+      }
+
+      .stop-pin {
         position: relative;
         display: grid;
         place-items: center;
@@ -92,22 +136,32 @@
         background: linear-gradient(145deg, #0d9488, #065f46);
         color: #ffffff;
         box-shadow: 0 6px 16px rgba(6, 78, 59, 0.36);
-        font-size: 11.5px;
+        font-size: 12px;
         font-weight: 900;
         transform: rotate(-45deg);
+        transform-origin: center center;
+        transition: transform 150ms ease, box-shadow 150ms ease;
       }
 
-      .stop-marker span {
+      .stop-pin span {
+        display: block;
+        line-height: 1;
         transform: rotate(45deg);
       }
 
-      .stop-marker.origin,
-      .stop-marker.leg-from {
+      .stop-pin.selected {
+        transform: rotate(-45deg) scale(1.16);
+        background: linear-gradient(145deg, #0f766e, #047857);
+        box-shadow: 0 0 0 6px rgba(20, 184, 166, 0.32), 0 10px 20px rgba(6, 78, 59, 0.48);
+      }
+
+      .stop-pin.origin,
+      .stop-pin.leg-from {
         background: linear-gradient(145deg, #14b8a6, #047857);
         box-shadow: 0 6px 16px rgba(13, 148, 136, 0.44);
       }
 
-      .stop-marker.leg-to {
+      .stop-pin.leg-to {
         width: 36px;
         height: 36px;
         background: linear-gradient(145deg, #fbbf24, #ea580c);
@@ -115,7 +169,7 @@
         font-size: 12.5px;
       }
 
-      .stop-marker.leg-to::after {
+      .stop-pin.leg-to::after {
         content: "";
         position: absolute;
         inset: -8px;
@@ -134,6 +188,12 @@
           transform: scale(1.45);
           opacity: 0;
         }
+      }
+
+      .car-marker-root {
+        width: 44px;
+        height: 44px;
+        pointer-events: none;
       }
 
       .car-marker {
@@ -178,7 +238,7 @@
       }
 
       @media (prefers-reduced-motion: reduce) {
-        .stop-marker.leg-to::after,
+        .stop-pin.leg-to::after,
         .car-marker::before {
           animation: none;
         }
@@ -219,6 +279,8 @@
       let activeLegKey = "";
       let lastRouteSliceAt = 0;
       let stopMarkers = [];
+      let stopMarkerEntries = [];
+      let selectedStopIndex = -1;
       let carMarker;
       let userMarker;
       let animationId;
@@ -829,21 +891,59 @@
         }
       }
 
+      function highlightSelectedStop() {
+        for (const entry of stopMarkerEntries) {
+          const isSelected = !playbackActive && entry.index === selectedStopIndex;
+          entry.root.classList.toggle("is-selected", isSelected);
+          entry.pin.classList.toggle("selected", isSelected);
+        }
+      }
+
+      function selectStop(index, { pan = true, notify = true } = {}) {
+        if (!Number.isInteger(index) || index < 0 || index >= routeStops.length) return;
+        selectedStopIndex = index;
+        highlightSelectedStop();
+        const stop = routeStops[index];
+        if (pan && stop) {
+          focusStop(stop.latitude, stop.longitude, index);
+        }
+        if (notify) {
+          notifyParent("stopSelected", { stopIndex: index });
+        }
+      }
+
+      function createStopMarker(stop, index, extraClass = "") {
+        const root = document.createElement("div");
+        root.className = "stop-marker-root";
+        const badge = document.createElement("div");
+        badge.className = "stop-pin-badge";
+        badge.textContent = `${index + 1}. ${stop.title || `Điểm ${index + 1}`}`;
+        const pin = document.createElement("div");
+        pin.className = `stop-pin ${extraClass}`.trim();
+        const label = document.createElement("span");
+        label.textContent = String(index + 1);
+        pin.append(label);
+        root.append(badge, pin);
+        root.title = [stop.title || `Điểm ${index + 1}`, stop.subtitle]
+          .filter(Boolean)
+          .join(" · ");
+        root.addEventListener("click", (event) => {
+          event.stopPropagation();
+          selectStop(index, { pan: true, notify: true });
+        });
+        const marker = new maplibregl.Marker({ element: root, anchor: "bottom" })
+          .setLngLat([stop.longitude, stop.latitude])
+          .addTo(map);
+        return { index, root, pin, marker };
+      }
+
       function showStops(stops) {
         stopMarkers.forEach((marker) => marker.remove());
-        stopMarkers = stops.map((stop, index) => {
-          const element = document.createElement("div");
-          element.className = `stop-marker ${index === 0 ? "origin" : ""}`;
-          const label = document.createElement("span");
-          label.textContent = String(index + 1);
-          element.append(label);
-          element.title = [stop.title || `Điểm ${index + 1}`, stop.subtitle]
-            .filter(Boolean)
-            .join(" · ");
-          return new maplibregl.Marker({ element, anchor: "bottom" })
-            .setLngLat([stop.longitude, stop.latitude])
-            .addTo(map);
-        });
+        stopMarkerEntries = stops.map((stop, index) =>
+          createStopMarker(stop, index, index === 0 ? "origin" : ""),
+        );
+        stopMarkers = stopMarkerEntries.map((entry) => entry.marker);
+        highlightSelectedStop();
       }
 
       function showActiveLegStops(fromIndex, toIndex) {
@@ -859,20 +959,11 @@
         ) {
           indices.push({ idx: toIndex, role: "leg-to" });
         }
-        stopMarkers = indices.map(({ idx, role }) => {
-          const stop = routeStops[idx];
-          const element = document.createElement("div");
-          element.className = `stop-marker ${role}`;
-          const label = document.createElement("span");
-          label.textContent = String(idx + 1);
-          element.append(label);
-          element.title = [stop.title || `Điểm ${idx + 1}`, stop.subtitle]
-            .filter(Boolean)
-            .join(" · ");
-          return new maplibregl.Marker({ element, anchor: "bottom" })
-            .setLngLat([stop.longitude, stop.latitude])
-            .addTo(map);
-        });
+        stopMarkerEntries = indices.map(({ idx, role }) =>
+          createStopMarker(routeStops[idx], idx, role),
+        );
+        stopMarkers = stopMarkerEntries.map((entry) => entry.marker);
+        highlightSelectedStop();
       }
 
       function showOverviewStopsOnly() {
@@ -907,6 +998,15 @@
 
       function fitRoute(coordinates) {
         if (!coordinates.length) return;
+        if (coordinates.length === 1) {
+          map.easeTo({
+            center: coordinates[0],
+            zoom: 15.8,
+            pitch: currentTilt3d ? 55 : 0,
+            duration: 700,
+          });
+          return;
+        }
         const bounds = coordinates.reduce(
           (current, coordinate) => current.extend(coordinate),
           new maplibregl.LngLatBounds(coordinates[0], coordinates[0]),
@@ -922,9 +1022,11 @@
 
       function createCar(coordinate, angle = 0) {
         if (!carMarker) {
-          const element = document.createElement("div");
-          element.className = "car-marker";
-          element.innerHTML =
+          const root = document.createElement("div");
+          root.className = "car-marker-root";
+          const body = document.createElement("div");
+          body.className = "car-marker";
+          body.innerHTML =
             '<svg viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg">' +
             '<defs><linearGradient id="davelCarBody" x1="0" y1="0" x2="0" y2="1">' +
             '<stop offset="0%" stop-color="#14b8a6"/><stop offset="100%" stop-color="#065f46"/>' +
@@ -937,8 +1039,9 @@
             '<rect x="11.4" y="29.6" width="4" height="1.8" rx="0.9" fill="#fb7185"/>' +
             '<rect x="20.6" y="29.6" width="4" height="1.8" rx="0.9" fill="#fb7185"/>' +
             '</svg>';
+          root.append(body);
           carMarker = new maplibregl.Marker({
-            element,
+            element: root,
             rotationAlignment: "map",
             pitchAlignment: "map",
           })
@@ -1580,7 +1683,7 @@
         showOverviewStopsOnly();
       }
 
-      function focusStop(latitude, longitude) {
+      function focusStop(latitude, longitude, stopIndex = null) {
         if (
           !map ||
           !mapReady ||
@@ -1591,13 +1694,17 @@
         ) {
           return;
         }
+        if (Number.isInteger(stopIndex)) {
+          selectedStopIndex = stopIndex;
+          highlightSelectedStop();
+        }
         followRouteCamera = false;
-        const currentZoom = typeof map.getZoom === "function" ? map.getZoom() : 16.2;
+        const currentZoom = typeof map.getZoom === "function" ? map.getZoom() : 16.0;
         map.easeTo({
           center: [longitude, latitude],
-          zoom: Math.max(currentZoom, 16.2),
+          zoom: Math.max(currentZoom, 16.0),
           pitch: currentTilt3d ? 55 : 0,
-          duration: 650,
+          duration: 600,
         });
       }
 
@@ -1653,6 +1760,7 @@
         cancelAnimationFrame(animationId);
         followRouteCamera = false;
         routeStops = Array.isArray(stops) ? stops : [];
+        selectedStopIndex = routeStops.length > 0 ? 0 : -1;
         statusElement.hidden = false;
         statusElement.style.color = "#41516a";
         routeCoordinates = cleanRouteCoordinates(route?.geometry?.coordinates || []);
@@ -1719,7 +1827,11 @@
           } else if (message?.type === "zoomOut") {
             if (map) map.zoomOut({ duration: 280 });
           } else if (message?.type === "focusStop") {
-            focusStop(message.latitude, message.longitude);
+            focusStop(
+              message.latitude,
+              message.longitude,
+              Number.isInteger(message.stopIndex) ? message.stopIndex : null,
+            );
           }
         } catch (_) {
           // Ignore malformed non-app bridge messages silently.
@@ -1804,7 +1916,7 @@
             statusElement.hidden = !mapLoadFailed;
             const initialTrip = parseInitialTrip();
             const trip = pendingTrip || initialTrip;
-            if (trip.stops.length > 1) {
+            if (trip.stops.length > 0) {
               renderTrip(trip.stops, trip.route, trip.autoPlay);
             }
             if (pendingUserLocation) {
