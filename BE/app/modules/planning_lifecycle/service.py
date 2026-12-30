@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
+from concurrent.futures.process import BrokenProcessPool
 from contextlib import nullcontext
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
@@ -520,22 +521,27 @@ class PlanningLifecycleService:
         workers = int(getattr(self.settings, "planner_process_workers", 0) or 0)
         if workers > 0 and self.settings.app_mode.value != "test":
             from BE.app.modules.planning_lifecycle.worker import (
-                get_planner_pool,
+                run_in_planner_pool,
                 solve_itinerary_job,
             )
 
-            pool = get_planner_pool(workers)
-            future = pool.submit(
-                solve_itinerary_job,
-                trip_input,
-                kind,
-                self.settings.snapshot_dir,
-                self.settings.snapshot_name,
-            )
             try:
-                ok, payload = future.result(timeout=timeout)
+                ok, payload = run_in_planner_pool(
+                    workers,
+                    timeout,
+                    solve_itinerary_job,
+                    trip_input,
+                    kind,
+                    self.settings.snapshot_dir,
+                    self.settings.snapshot_name,
+                )
+            except BrokenProcessPool as exc:
+                raise IdentityError(
+                    "PLANNING_FAILED",
+                    "Lập lịch bị gián đoạn, bạn có thể thử lại an toàn.",
+                    503,
+                ) from exc
             except FutureTimeout as exc:
-                future.cancel()
                 raise IdentityError(
                     "PLANNING_TIMEOUT" if kind == "plan" else "REPLAN_TIMEOUT",
                     "Lập lịch quá thời gian cho phép, bạn có thể thử lại an toàn.",

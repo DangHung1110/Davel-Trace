@@ -7,12 +7,14 @@ PMTiles byte-range serving, and group WebSocket chat stay responsive.
 
 from __future__ import annotations
 
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, TimeoutError as FutureTimeout
+from concurrent.futures.process import BrokenProcessPool
 from contextlib import nullcontext
 import json
 import multiprocessing
 import os
 import threading
+import time
 
 from fastapi.responses import JSONResponse
 
@@ -77,6 +79,39 @@ def get_planner_pool(max_workers: int) -> ProcessPoolExecutor:
             if old is not None:
                 old.shutdown(wait=False, cancel_futures=False)
         return _POOL
+
+
+def _discard_planner_pool(broken: ProcessPoolExecutor) -> None:
+    """Forget a broken pool, unless another request has already replaced it."""
+    global _POOL, _POOL_SIZE
+    with _POOL_LOCK:
+        if _POOL is broken:
+            _POOL = None
+            _POOL_SIZE = 0
+    broken.shutdown(wait=False, cancel_futures=True)
+
+
+def run_in_planner_pool(max_workers: int, timeout: float, job, *args):
+    """Run `job` in the pool; if a worker dies, retry once in a new pool.
+
+    A dead worker (for example, killed for memory) breaks the whole executor, so
+    the pool is always replaced. Raises `BrokenProcessPool` if the retry dies too,
+    and `FutureTimeout` when `timeout` seconds run out across both attempts.
+    """
+    deadline = time.monotonic() + timeout
+    for attempt in range(2):
+        pool = get_planner_pool(max_workers)
+        try:
+            future = pool.submit(job, *args)
+            try:
+                return future.result(timeout=max(0.0, deadline - time.monotonic()))
+            except FutureTimeout:
+                future.cancel()
+                raise
+        except BrokenProcessPool:
+            _discard_planner_pool(pool)
+            if attempt:
+                raise
 
 
 def shutdown_planner_pool() -> None:
