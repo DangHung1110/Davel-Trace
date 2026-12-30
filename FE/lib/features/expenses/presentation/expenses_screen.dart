@@ -9,8 +9,7 @@ import '../../../shared/widgets/surface_card.dart';
 import '../../../theme/app_theme.dart';
 import '../../management/domain/models.dart';
 
-DateTime _vnDate(DateTime dt) =>
-    dt.toUtc().add(const Duration(hours: 7));
+DateTime _vnDate(DateTime dt) => dt.toUtc().add(const Duration(hours: 7));
 
 String _vnIsoDate(DateTime dt) {
   final local = _vnDate(dt);
@@ -199,8 +198,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     final savedPlan = state.activeSavedPlan?.plan;
     final plannedTotal = savedPlan?.totalCost ?? 0;
     final canMutate =
-        trip != null &&
-        (state.isDemoManagement || trip.status == 'available');
+        trip != null && (state.isDemoManagement || trip.status == 'available');
     final pendingSync =
         state.syncStatus?.usingStaleCache == true ||
         (state.syncStatus?.pendingCount ?? 0) > 0;
@@ -343,23 +341,6 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                                   ],
                                 ),
                               ),
-                              if (canMutate) ...[
-                                const SizedBox(width: 8),
-                                FilledButton.tonal(
-                                  key: const Key('quick-transfer-from-plan-button'),
-                                  style: FilledButton.styleFrom(
-                                    visualDensity: VisualDensity.compact,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 8,
-                                    ),
-                                  ),
-                                  onPressed: state.isMutating
-                                      ? null
-                                      : () => _openDemoTransfer(),
-                                  child: const Text('Thanh toán'),
-                                ),
-                              ],
                             ],
                           ),
                         ),
@@ -423,24 +404,25 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                       Wrap(
                         spacing: 7,
                         runSpacing: 7,
-                        children: {
-                          'all': 'Tất cả',
-                          'food': 'Ăn uống',
-                          'ticket': 'Vé',
-                          'transport': 'Di chuyển',
-                          'accommodation': 'Lưu trú',
-                          'shopping': 'Mua sắm',
-                          'other': 'Khác',
-                        }.entries
-                            .map(
-                              (entry) => _FilterPill(
-                                label: entry.value,
-                                selected: _category == entry.key,
-                                onSelected: () =>
-                                    setState(() => _category = entry.key),
-                              ),
-                            )
-                            .toList(),
+                        children:
+                            {
+                                  'all': 'Tất cả',
+                                  'food': 'Ăn uống',
+                                  'ticket': 'Vé',
+                                  'transport': 'Di chuyển',
+                                  'accommodation': 'Lưu trú',
+                                  'shopping': 'Mua sắm',
+                                  'other': 'Khác',
+                                }.entries
+                                .map(
+                                  (entry) => _FilterPill(
+                                    label: entry.value,
+                                    selected: _category == entry.key,
+                                    onSelected: () =>
+                                        setState(() => _category = entry.key),
+                                  ),
+                                )
+                                .toList(),
                       ),
                       const SizedBox(height: 18),
                       SectionHeader(
@@ -482,104 +464,99 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                                 iconSize: 20,
                               ),
                               const SizedBox(width: 12),
-                                Expanded(
-                                  child: Text(
-                                    'Chưa có khoản chi ở mục này.',
-                                    style: text.bodyMedium,
+                              Expanded(
+                                child: Text(
+                                  'Chưa có khoản chi ở mục này.',
+                                  style: text.bodyMedium,
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        ...visible.map((expense) {
+                          final (catBg, catFg) = _categoryColors(
+                            expense.category,
+                          );
+                          final localSpentAt = _vnDate(expense.spentAt);
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: SurfaceCard(
+                              elevated: true,
+                              padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
+                              child: Row(
+                                children: [
+                                  IconBadge(
+                                    icon: _icon(expense.category),
+                                    background: catBg,
+                                    foreground: catFg,
+                                    size: 42,
+                                    iconSize: 20,
+                                    radius: 13,
                                   ),
-                                ),
-                              ],
-                            ),
-                          )
-                        else
-                          ...visible.map((expense) {
-                            final (catBg, catFg) = _categoryColors(
-                              expense.category,
-                            );
-                            final localSpentAt = _vnDate(expense.spentAt);
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 10),
-                              child: SurfaceCard(
-                                elevated: true,
-                                padding: const EdgeInsets.fromLTRB(
-                                  14,
-                                  12,
-                                  6,
-                                  12,
-                                ),
-                                child: Row(
-                                  children: [
-                                    IconBadge(
-                                      icon: _icon(expense.category),
-                                      background: catBg,
-                                      foreground: catFg,
-                                      size: 42,
-                                      iconSize: 20,
-                                      radius: 13,
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            expense.label,
-                                            style: text.titleSmall?.copyWith(
-                                              fontSize: 14.5,
-                                              color: t.ink,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            '${_categoryLabel(expense.category)} · ${localSpentAt.day}/${localSpentAt.month}',
-                                            style: AppTheme.numeric(
-                                              text.bodySmall,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Flexible(
-                                      child: Text(
-                                        moneyVnd(expense.amountVnd),
-                                        textAlign: TextAlign.end,
-                                        style: AppTheme.numeric(
-                                          text.titleSmall?.copyWith(
-                                            fontWeight: FontWeight.w700,
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          expense.label,
+                                          style: text.titleSmall?.copyWith(
+                                            fontSize: 14.5,
                                             color: t.ink,
                                           ),
                                         ),
-                                      ),
-                                    ),
-                                    PopupMenuButton<_ExpenseAction>(
-                                      tooltip: 'Tùy chọn khoản chi',
-                                      enabled: canMutate && !state.isMutating,
-                                      onSelected: (action) async {
-                                        switch (action) {
-                                          case _ExpenseAction.edit:
-                                            await _edit(expense: expense);
-                                          case _ExpenseAction.delete:
-                                            await _delete(expense);
-                                        }
-                                      },
-                                      itemBuilder: (context) => const [
-                                        PopupMenuItem(
-                                          value: _ExpenseAction.edit,
-                                          child: Text('Sửa khoản chi'),
-                                        ),
-                                        PopupMenuItem(
-                                          value: _ExpenseAction.delete,
-                                          child: Text('Xóa khoản chi'),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          '${_categoryLabel(expense.category)} · ${localSpentAt.day}/${localSpentAt.month}',
+                                          style: AppTheme.numeric(
+                                            text.bodySmall,
+                                          ),
                                         ),
                                       ],
                                     ),
-                                  ],
-                                ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Flexible(
+                                    child: Text(
+                                      moneyVnd(expense.amountVnd),
+                                      textAlign: TextAlign.end,
+                                      style: AppTheme.numeric(
+                                        text.titleSmall?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                          color: t.ink,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  PopupMenuButton<_ExpenseAction>(
+                                    tooltip: 'Tùy chọn khoản chi',
+                                    enabled: canMutate && !state.isMutating,
+                                    onSelected: (action) async {
+                                      switch (action) {
+                                        case _ExpenseAction.edit:
+                                          await _edit(expense: expense);
+                                        case _ExpenseAction.delete:
+                                          await _delete(expense);
+                                      }
+                                    },
+                                    itemBuilder: (context) => const [
+                                      PopupMenuItem(
+                                        value: _ExpenseAction.edit,
+                                        child: Text('Sửa khoản chi'),
+                                      ),
+                                      PopupMenuItem(
+                                        value: _ExpenseAction.delete,
+                                        child: Text('Xóa khoản chi'),
+                                      ),
+                                    ],
+                                  ),
+                                ],
                               ),
-                            );
-                          }),
+                            ),
+                          );
+                        }),
                       const SizedBox(height: 16),
                       Wrap(
                         alignment: WrapAlignment.center,
@@ -1033,18 +1010,12 @@ class _ExpenseEditorState extends State<ExpenseEditor> {
                 color: t.ground,
                 padding: EdgeInsets.zero,
                 child: ListTile(
-                  leading: Icon(
-                    Icons.calendar_today_rounded,
-                    color: t.accent,
-                  ),
+                  leading: Icon(Icons.calendar_today_rounded, color: t.accent),
                   title: const Text('Ngày chi'),
                   subtitle: Text(
                     '${_spentAt.day}/${_spentAt.month}/${_spentAt.year}',
                   ),
-                  trailing: Icon(
-                    Icons.edit_calendar_rounded,
-                    color: t.muted,
-                  ),
+                  trailing: Icon(Icons.edit_calendar_rounded, color: t.muted),
                   onTap: _saving
                       ? null
                       : () async {
@@ -1075,7 +1046,10 @@ class _ExpenseEditorState extends State<ExpenseEditor> {
                 items: const [
                   DropdownMenuItem(value: 'food', child: Text('Ăn uống')),
                   DropdownMenuItem(value: 'ticket', child: Text('Vé')),
-                  DropdownMenuItem(value: 'transport', child: Text('Di chuyển')),
+                  DropdownMenuItem(
+                    value: 'transport',
+                    child: Text('Di chuyển'),
+                  ),
                   DropdownMenuItem(
                     value: 'accommodation',
                     child: Text('Lưu trú'),

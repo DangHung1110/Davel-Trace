@@ -3313,9 +3313,10 @@ class _TripEditorState extends State<TripEditor> {
         widget.initialStartOverride ??
         trip?.startDate ??
         DateTime(now.year, now.month, now.day).add(const Duration(days: 1));
-    _days = trip == null
+    final rawDays = trip == null
         ? 2
         : trip.endDate.difference(trip.startDate).inDays + 1;
+    _days = rawDays < 1 ? 1 : rawDays;
     _transport = trip?.transport ?? 'motorbike';
     _outdoorBias = trip?.outdoorBias;
   }
@@ -3423,23 +3424,20 @@ class _TripEditorState extends State<TripEditor> {
                 isExpanded: true,
                 key: const Key('trip-duration-field'),
                 initialValue: _days,
-                decoration: const InputDecoration(labelText: 'Số ngày'),
-                items: List.generate(
-                  14,
-                  (i) => DropdownMenuItem(
-                    value: i + 1,
-                    child: Text('${i + 1} ngày'),
-                  ),
+                decoration: const InputDecoration(
+                  labelText: 'Số ngày',
+                  helperText: 'Hỗ trợ lịch trình 1–2 ngày tại Đà Nẵng',
                 ),
+                items: <int>[1, 2, if (_days > 2) _days]
+                    .map(
+                      (days) => DropdownMenuItem<int>(
+                        value: days,
+                        child: Text('$days ngày'),
+                      ),
+                    )
+                    .toList(),
                 onChanged: (value) => setState(() => _days = value!),
               ),
-              if (_days > 2) ...[
-                const SizedBox(height: 10),
-                const AppInlineAlert(
-                  kind: AppAlertKind.info,
-                  message: 'Lập lịch AI tự động hiện tối ưu cho chuyến 1–2 ngày. Với chuyến dài hơn, bạn vẫn có thể thêm và sắp xếp hoạt động cho từng ngày.',
-                ),
-              ],
               const SizedBox(height: 24),
               Text(
                 'Người đi và ngân sách',

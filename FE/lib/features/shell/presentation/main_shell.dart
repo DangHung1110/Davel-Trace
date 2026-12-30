@@ -162,48 +162,6 @@ class _MainShellState extends State<MainShell> {
     });
   }
 
-  Future<void> _handleCompletedTripArchive() async {
-    final trip = widget.state.activeTrip;
-    if (!mounted || trip == null || widget.state.isDemoManagement) return;
-    final archiveNow = await showDialog<bool>(
-      context: context,
-      useRootNavigator: true,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Hoàn thành chuyến đi'),
-        content: Text(
-          'Bạn đã hoàn thành lịch trình "${trip.title}". Chuyển chuyến đi này vào Kho lưu trữ để xem lại sau?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Để sau'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Lưu vào kho'),
-          ),
-        ],
-      ),
-    );
-    if (archiveNow != true || !mounted) return;
-    try {
-      await widget.state.archiveTrip(trip);
-      if (!mounted) return;
-      showAppSuccess(
-        context,
-        'Đã chuyển "${trip.title}" vào Kho lưu trữ.',
-      );
-      _openTripsCollection();
-    } catch (_) {
-      if (mounted) {
-        showAppError(
-          context,
-          widget.state.errorMessage ?? 'Không thể lưu trữ chuyến đi.',
-        );
-      }
-    }
-  }
-
   Future<void> _openQuickPlanning() async {
     final state = widget.state;
     // From Profile / Security tab, '+' directly creates a new trip rather than opening
@@ -229,10 +187,7 @@ class _MainShellState extends State<MainShell> {
     if (state.activeTrip == null) {
       if (state.trips.isNotEmpty) {
         _openTripsCollection();
-        showAppInfo(
-          context,
-          'Chọn một chuyến đi trong danh sách để lập lịch.',
-        );
+        showAppInfo(context, 'Chọn một chuyến đi trong danh sách để lập lịch.');
         return;
       }
       try {
@@ -255,7 +210,8 @@ class _MainShellState extends State<MainShell> {
     if (_selectedIndex == 1) {
       _select(0);
     }
-    final nav = _tabNavKeys[_selectedIndex].currentState ?? Navigator.of(context);
+    final nav =
+        _tabNavKeys[_selectedIndex].currentState ?? Navigator.of(context);
     await nav.push<void>(
       MaterialPageRoute(
         builder: (_) => PlanningScreen(
@@ -501,7 +457,6 @@ class _MainShellState extends State<MainShell> {
                   focusStopTrigger: _focusedMapStopTrigger,
                   onBack: _openItineraryFromMap,
                   onOpenTrips: _openTripsCollection,
-                  onTripCompleted: () => unawaited(_handleCompletedTripArchive()),
                 )
               : _visited.contains(1)
               ? MapScreen(
@@ -514,7 +469,6 @@ class _MainShellState extends State<MainShell> {
                   focusStopTrigger: _focusedMapStopTrigger,
                   onOpenItinerary: _openItineraryFromMap,
                   onOpenTrips: _openTripsCollection,
-                  onTripCompleted: () => unawaited(_handleCompletedTripArchive()),
                   onRetryRoute: () => unawaited(state.loadRoutePreview()),
                 )
               : const SizedBox.shrink(),
@@ -1084,7 +1038,8 @@ class _DesktopContextPane extends StatelessWidget {
             ),
             Mvp3ListRow(
               icon: Icons.calendar_today_outlined,
-              title: trip.startDate.month == trip.endDate.month &&
+              title:
+                  trip.startDate.month == trip.endDate.month &&
                       trip.startDate.year == trip.endDate.year
                   ? '${trip.startDate.day} – ${trip.endDate.day} tháng ${trip.endDate.month}'
                   : '${trip.startDate.day}/${trip.startDate.month} – ${trip.endDate.day}/${trip.endDate.month}',
@@ -1119,8 +1074,7 @@ class _DesktopContextPane extends StatelessWidget {
               Mvp3StateNotice(
                 icon: Icons.explore_outlined,
                 message: 'Chưa có điểm dừng cho ngày này',
-                detail:
-                    'Tạo lịch trình AI hoặc thêm điểm dừng để xem tuyến đường trên bản đồ.',
+                detail: 'Tạo lịch trình AI hoặc thêm điểm dừng để xem tuyến đường trên bản đồ.',
                 actionLabel: 'Lập lịch AI',
                 onAction: onOpenPlanning,
               )
@@ -1131,7 +1085,8 @@ class _DesktopContextPane extends StatelessWidget {
                   timeText: plannedStops[i]['start']?.toString() ?? '',
                   title:
                       plannedStops[i]['name']?.toString() ??
-                      state.mapPlaces[plannedStops[i]['poi_id']?.toString()]
+                      state
+                          .mapPlaces[plannedStops[i]['poi_id']?.toString()]
                           ?.name ??
                       'Điểm dừng ${i + 1}',
                   subtitle: [
@@ -1547,7 +1502,8 @@ class OfflineSyncBanner extends StatelessWidget {
                                 'Có thay đổi cần bạn xem lại trước khi đồng bộ.',
                                 kind: AppAlertKind.warning,
                               );
-                            } else if (after != null && after.pendingCount > 0) {
+                            } else if (after != null &&
+                                after.pendingCount > 0) {
                               showAppError(
                                 context,
                                 'Chưa thể đồng bộ lúc này. Kiểm tra mạng rồi thử lại.',

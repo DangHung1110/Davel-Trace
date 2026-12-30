@@ -459,7 +459,9 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       }
       _focusStopRequest++;
     }
-    if (oldWidget.isActive != widget.isActive && !widget.isActive && _isPlaying) {
+    if (oldWidget.isActive != widget.isActive &&
+        !widget.isActive &&
+        _isPlaying) {
       _isPlaying = false;
       _pauseRequest++;
     }
@@ -550,47 +552,50 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                   detail: detail,
                 );
               },
-              onStopReadyToDepart: (
-                stopIndex,
-                title,
-                nextTitle,
-                departMinutes,
-                flexWindowMinutes,
-                isLastStop,
-              ) {
-                if (!mounted) return;
-                final safeIdx = widget.stops.isEmpty
-                    ? 0
-                    : stopIndex.clamp(0, widget.stops.length - 1);
-                final stop = widget.stops.isEmpty ? null : widget.stops[safeIdx];
-                final displayName = title.trim().isNotEmpty
-                    ? title.trim()
-                    : (stop?.title ?? 'Điểm dừng ${safeIdx + 1}');
-                final nextStopName = nextTitle.trim().isNotEmpty
-                    ? nextTitle.trim()
-                    : (safeIdx + 1 < widget.stops.length
-                          ? widget.stops[safeIdx + 1].title
-                          : '');
-                setState(() {
-                  _activeStopIndex = safeIdx;
-                  _simMinutes = departMinutes;
-                  _simPhase = 'awaiting_confirm';
-                  _pendingDeparture = _DeparturePrompt(
-                    stopIndex: safeIdx,
-                    title: displayName,
-                    nextTitle: nextStopName,
-                    departMinutes: departMinutes,
-                    flexWindowMinutes: flexWindowMinutes,
-                    isLastStop: isLastStop,
-                  );
-                });
-                showAppInfo(
-                  context,
-                  isLastStop
-                      ? 'Đã xong thời gian dự kiến tại $displayName.'
-                      : 'Đã hết giờ tại $displayName — nên tiếp tục đi (±$flexWindowMinutes phút).',
-                );
-              },
+              onStopReadyToDepart:
+                  (
+                    stopIndex,
+                    title,
+                    nextTitle,
+                    departMinutes,
+                    flexWindowMinutes,
+                    isLastStop,
+                  ) {
+                    if (!mounted) return;
+                    final safeIdx = widget.stops.isEmpty
+                        ? 0
+                        : stopIndex.clamp(0, widget.stops.length - 1);
+                    final stop = widget.stops.isEmpty
+                        ? null
+                        : widget.stops[safeIdx];
+                    final displayName = title.trim().isNotEmpty
+                        ? title.trim()
+                        : (stop?.title ?? 'Điểm dừng ${safeIdx + 1}');
+                    final nextStopName = nextTitle.trim().isNotEmpty
+                        ? nextTitle.trim()
+                        : (safeIdx + 1 < widget.stops.length
+                              ? widget.stops[safeIdx + 1].title
+                              : '');
+                    setState(() {
+                      _activeStopIndex = safeIdx;
+                      _simMinutes = departMinutes;
+                      _simPhase = 'awaiting_confirm';
+                      _pendingDeparture = _DeparturePrompt(
+                        stopIndex: safeIdx,
+                        title: displayName,
+                        nextTitle: nextStopName,
+                        departMinutes: departMinutes,
+                        flexWindowMinutes: flexWindowMinutes,
+                        isLastStop: isLastStop,
+                      );
+                    });
+                    showAppInfo(
+                      context,
+                      isLastStop
+                          ? 'Đã xong thời gian dự kiến tại $displayName.'
+                          : 'Đã hết giờ tại $displayName — nên tiếp tục đi (±$flexWindowMinutes phút).',
+                    );
+                  },
               onSimulationTick: (stopIndex, phase, simMinutes, tone, _) {
                 if (!mounted) return;
                 final safeIdx = widget.stops.isEmpty
@@ -618,7 +623,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                   });
                   showAppSuccess(
                     context,
-                    'Đã hoàn thành mô phỏng chuyến đi trong ngày!',
+                    'Đã xem xong mô phỏng lộ trình trong ngày.',
                   );
                   if (!widget.isDraft) {
                     widget.onTripCompleted?.call();
@@ -819,9 +824,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           Positioned(
             left: 14,
             right: isDesktop ? null : 14,
-            bottom: isDesktop
-                ? 20
-                : (widget.hasFloatingDock ? 86 : 16),
+            bottom: isDesktop ? 20 : (widget.hasFloatingDock ? 86 : 16),
             width: isDesktop ? 402 : null,
             child: Align(
               alignment: Alignment.bottomCenter,
@@ -1201,10 +1204,9 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                     : 'Đường nối minh họa',
               _ => 'Chưa có tuyến',
             },
-            onTap:
-                _displayRoute?.quality != 'road_route'
-                    ? widget.onRetryRoute
-                    : null,
+            onTap: _displayRoute?.quality != 'road_route'
+                ? widget.onRetryRoute
+                : null,
           ),
         if (_locationMessage != null || _userLocation != null)
           Semantics(
@@ -1951,9 +1953,7 @@ class _MapPill extends StatelessWidget {
         color: t.paper.withValues(alpha: 0.96),
         shape: StadiumBorder(side: BorderSide(color: t.line)),
         clipBehavior: Clip.antiAlias,
-        child: onTap != null
-            ? InkWell(onTap: onTap, child: content)
-            : content,
+        child: onTap != null ? InkWell(onTap: onTap, child: content) : content,
       ),
     );
   }

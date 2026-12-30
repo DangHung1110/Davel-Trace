@@ -270,6 +270,11 @@ void main() {
         find.byKey(const Key('accepted-plan-expense-card')),
         findsOneWidget,
       );
+      expect(
+        find.byKey(const Key('quick-transfer-from-plan-button')),
+        findsNothing,
+      );
+      expect(find.text('Thanh toán'), findsNothing);
       expect(find.textContaining('610.000'), findsWidgets);
       expect(find.text('Tiền đã chi theo danh mục'), findsOneWidget);
       expect(find.text('100%'), findsNothing);
@@ -753,4 +758,22 @@ void main() {
       expect(find.text('Davel Trace Web'), findsOneWidget);
     },
   );
+
+  testWidgets('TripEditor limits new trips to 1-2 days only', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      MaterialApp(theme: AppTheme.light, home: const TripEditor()),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('trip-duration-field')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('1 ngày'), findsWidgets);
+    expect(find.text('2 ngày'), findsWidgets);
+    expect(find.text('3 ngày'), findsNothing);
+    expect(find.text('14 ngày'), findsNothing);
+  });
 }
