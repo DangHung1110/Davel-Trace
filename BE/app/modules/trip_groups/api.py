@@ -256,7 +256,12 @@ async def chat_stream(websocket: WebSocket, trip_id: UUID):
         return
 
     loop = asyncio.get_running_loop()
-    chat_hub.subscribe(trip_id, websocket, loop)
+    chat_hub.subscribe(
+        trip_id,
+        websocket,
+        loop,
+        lambda: TripGroupService().authorize_chat(actor.account_id, trip_id),
+    )
     try:
         await websocket.send_json({"type": "connected", "trip_id": str(trip_id)})
         while True:
@@ -266,7 +271,7 @@ async def chat_stream(websocket: WebSocket, trip_id: UUID):
     except (WebSocketDisconnect, ValueError, RuntimeError):
         pass
     finally:
-        chat_hub.unsubscribe(trip_id, websocket, loop)
+        chat_hub.unsubscribe(trip_id, websocket)
 
 
 @router.post("/{trip_id}/fund/contributions", status_code=201)
