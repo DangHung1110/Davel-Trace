@@ -574,6 +574,7 @@ void main() {
         ),
       );
       await _tap(tester, find.byKey(const ValueKey('open-group-trip')));
+      expect(find.byIcon(Icons.refresh), findsNothing);
       expect(find.byKey(const Key('group-trip-menu')), findsOneWidget);
       expect(find.byKey(const ValueKey('leave-group-trip')), findsNothing);
       final deleteButton = find.byKey(const ValueKey('delete-group-trip'));

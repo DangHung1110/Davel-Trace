@@ -619,11 +619,6 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
                   onPressed: widget.onSignIn,
                   child: const Text('Đăng nhập'),
                 ),
-              IconButton(
-                onPressed: _mutatingLifecycle ? null : _refresh,
-                tooltip: 'Cập nhật chuyến nhóm',
-                icon: const Icon(Icons.refresh),
-              ),
               if (detail != null &&
                   detail['sample'] != true &&
                   (_group.isLeader || _group.memberId.isNotEmpty))
@@ -648,9 +643,9 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
                         value: 'edit',
                         child: Row(
                           children: [
-                            Icon(Icons.edit_outlined, size: 18),
+                            Icon(Icons.settings_outlined, size: 18),
                             SizedBox(width: 10),
-                            Text('Cài đặt chuyến'),
+                            Text('Cài đặt chuyến đi'),
                           ],
                         ),
                       ),
