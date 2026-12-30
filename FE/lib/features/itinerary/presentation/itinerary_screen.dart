@@ -189,32 +189,12 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
     if (!await _confirm(
       context,
       'Xóa chuyến đi?',
-      'Chuyến đi sẽ vào thùng rác và có thể khôi phục trong 30 ngày.',
+      'Chuyến đi sẽ được chuyển vào Kho lưu trữ (có thể khôi phục trong 30 ngày hoặc xóa vĩnh viễn).',
     )) {
       return;
     }
     try {
       await state.deleteActiveTrip();
-      if (context.mounted) {
-        showAppSuccess(context, 'Đã chuyển chuyến đi vào kho lưu trữ.');
-        widget.onBack?.call();
-      }
-    } catch (_) {
-      if (context.mounted) _error(context, state.errorMessage);
-    }
-  }
-
-  Future<void> _archiveTrip(BuildContext context) async {
-    if (!await _confirm(
-      context,
-      'Lưu trữ chuyến đi?',
-      'Chuyến đi sẽ được cất vào Kho lưu trữ để xem lại hoặc xóa vĩnh viễn.',
-      destructive: false,
-    )) {
-      return;
-    }
-    try {
-      await state.archiveActiveTrip();
       if (context.mounted) {
         showAppSuccess(context, 'Đã chuyển chuyến đi vào Kho lưu trữ.');
         widget.onBack?.call();
@@ -240,15 +220,24 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                IconButton(
+                TextButton.icon(
                   key: const Key('open-trip-map-button'),
-                  tooltip: 'Mở bản đồ lịch đã lưu',
                   onPressed: widget.onOpenMap,
-                  style: IconButton.styleFrom(
-                    backgroundColor: Colors.white.withValues(alpha: 0.18),
+                  style: TextButton.styleFrom(
                     foregroundColor: Colors.white,
+                    backgroundColor: Colors.white.withValues(alpha: 0.16),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 6,
+                    ),
+                    minimumSize: const Size(0, 36),
+                    shape: const StadiumBorder(),
                   ),
-                  icon: const Icon(Icons.map_rounded, size: 20),
+                  icon: const Icon(Icons.map_rounded, size: 17),
+                  label: const Text(
+                    'Bản đồ',
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                  ),
                 ),
                 PopupMenuButton<String>(
                   enabled: !state.isMutating && !state.isPlanning,
@@ -261,9 +250,6 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
                     if (value == 'delete') {
                       _deleteTrip(context);
                     }
-                    if (value == 'archive') {
-                      _archiveTrip(context);
-                    }
                     if (value == 'clear') {
                       _runAction(context, state.clearActiveTrip);
                     }
@@ -273,10 +259,6 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
                     PopupMenuItem(
                       value: 'clear',
                       child: Text('Bỏ chọn chuyến đang dùng'),
-                    ),
-                    PopupMenuItem(
-                      value: 'archive',
-                      child: Text('Lưu trữ chuyến đi'),
                     ),
                     PopupMenuItem(
                       value: 'delete',
@@ -353,30 +335,102 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
                           ],
                         ),
                         const SizedBox(height: 14),
-                        SizedBox(
-                          width: double.infinity,
-                          child: FilledButton.icon(
-                            key: const Key('open-planning-button'),
-                            style: FilledButton.styleFrom(
-                              minimumSize: const Size(0, 48),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                            ),
-                            onPressed: state.isMutating
-                                ? null
-                                : () => Navigator.of(context).push(
-                                    MaterialPageRoute<void>(
-                                      builder: (_) => PlanningScreen(
-                                        state: state,
-                                        groupApi: widget.groupApi,
-                                      ),
+                        if (savedPlan != null ||
+                            dayActivities.any((a) => a.poiId != null))
+                          Row(
+                            children: [
+                              Expanded(
+                                child: FilledButton.icon(
+                                  key: const Key('open-planning-button'),
+                                  style: FilledButton.styleFrom(
+                                    minimumSize: const Size(0, 48),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14),
                                     ),
                                   ),
-                            icon: const Icon(Icons.route_rounded, size: 19),
-                            label: const Text('Lập lịch cho chuyến đi'),
+                                  onPressed: state.isMutating
+                                      ? null
+                                      : () => Navigator.of(context).push(
+                                          MaterialPageRoute<void>(
+                                            builder: (_) => PlanningScreen(
+                                              state: state,
+                                              groupApi: widget.groupApi,
+                                              onOpenMap: widget.onOpenMap,
+                                            ),
+                                          ),
+                                        ),
+                                  icon: const Icon(
+                                    Icons.route_rounded,
+                                    size: 18,
+                                  ),
+                                  label: const Text(
+                                    'Lập lịch',
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: FilledButton.tonalIcon(
+                                  key: const Key('itinerary-view-map-button'),
+                                  style: FilledButton.styleFrom(
+                                    minimumSize: const Size(0, 48),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                  ),
+                                  onPressed: savedPlan != null
+                                      ? widget.onOpenMap
+                                      : (widget.onOpenManualMap ??
+                                            widget.onOpenMap),
+                                  icon: const Icon(
+                                    Icons.map_rounded,
+                                    size: 18,
+                                  ),
+                                  label: const Text(
+                                    'Xem bản đồ 3D',
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          )
+                        else
+                          SizedBox(
+                            width: double.infinity,
+                            child: FilledButton.icon(
+                              key: const Key('open-planning-button'),
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size(0, 48),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                              ),
+                              onPressed: state.isMutating
+                                  ? null
+                                  : () => Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) => PlanningScreen(
+                                          state: state,
+                                          groupApi: widget.groupApi,
+                                          onOpenMap: widget.onOpenMap,
+                                        ),
+                                      ),
+                                    ),
+                              icon: const Icon(Icons.route_rounded, size: 19),
+                              label: const Text('Lập lịch cho chuyến đi'),
+                            ),
                           ),
-                        ),
                         if (itinerary != null) ...[
                           for (final warning
                               in itinerary.warnings
@@ -654,10 +708,12 @@ class PlanningScreen extends StatelessWidget {
     required this.state,
     this.groupApi,
     this.startWithPrompt = false,
+    this.onOpenMap,
   });
   final AppState state;
   final ApiClient? groupApi;
   final bool startWithPrompt;
+  final VoidCallback? onOpenMap;
 
   Future<void> _editTripDetails(BuildContext context, Trip trip) async {
     final data = await Navigator.of(context).push<Map<String, dynamic>>(
@@ -911,6 +967,7 @@ class PlanningScreen extends StatelessWidget {
                     state: state,
                     groupApi: groupApi,
                     startWithPrompt: startWithPrompt,
+                    onOpenMap: onOpenMap,
                   ),
                 ],
               ),
@@ -927,10 +984,12 @@ class _PlanningPanel extends StatefulWidget {
     required this.state,
     this.groupApi,
     required this.startWithPrompt,
+    this.onOpenMap,
   });
   final AppState state;
   final ApiClient? groupApi;
   final bool startWithPrompt;
+  final VoidCallback? onOpenMap;
 
   @override
   State<_PlanningPanel> createState() => _PlanningPanelState();
@@ -1363,11 +1422,49 @@ class _PlanningPanelState extends State<_PlanningPanel> {
         ],
         const SizedBox(height: 16),
         if (state.acceptance != null) ...[
-          FilledButton.tonalIcon(
-            key: const Key('view-accepted-itinerary'),
-            onPressed: () => Navigator.of(context).pop(),
-            icon: const Icon(Icons.check_circle_outline),
-            label: const Text('Đã lưu · Xem lịch trình'),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: const Key('view-accepted-itinerary'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 46),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.check_circle_outline, size: 18),
+                  label: const Text(
+                    'Xem lịch trình',
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+              if (widget.onOpenMap != null) ...[
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton.icon(
+                    key: const Key('view-accepted-on-map'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 46),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    ),
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      widget.onOpenMap!();
+                    },
+                    icon: const Icon(Icons.map_rounded, size: 18),
+                    label: const Text(
+                      'Xem bản đồ 3D',
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
           const SizedBox(height: 12),
         ],
@@ -2004,32 +2101,38 @@ class TripArchiveButton extends StatelessWidget {
   final VoidCallback? onRestored;
 
   Future<void> _handleRestore(
-    BuildContext hostContext,
+    NavigatorState hostNav,
     Trip trip, {
     NavigatorState? sheetNav,
   }) async {
     final wasGroup = groupTripIds.contains(trip.id);
     if (wasGroup) {
+      if (!hostNav.mounted) return;
       final proceed = await _confirm(
-        hostContext,
+        hostNav.context,
         'Khôi phục thành lịch cá nhân?',
         'Chuyến đi nhóm này đã chuyển vào Kho lưu trữ. Khi khôi phục sẽ tách thành lịch trình cá nhân riêng và cần chọn lại ngày, giờ phù hợp.',
         destructive: false,
       );
-      if (!proceed || !hostContext.mounted) return;
+      if (!proceed || !hostNav.mounted) return;
+    }
+    // Dismiss the archive bottom sheet immediately for snappy UX and to prevent double-taps.
+    if (sheetNav != null && sheetNav.canPop()) {
+      sheetNav.pop();
     }
     try {
       final restored = await state.restoreTrip(trip);
-      await state.selectTrip(restored);
-      sheetNav?.pop();
-      if (!hostContext.mounted) return;
+      if (!hostNav.mounted) return;
       final now = DateTime.now();
       final today = DateTime(now.year, now.month, now.day);
       final needsNewDates = restored.endDate.isBefore(today);
       final suggestedStart = needsNewDates
           ? today.add(const Duration(days: 1))
           : restored.startDate;
-      final edited = await Navigator.of(hostContext).push<Map<String, dynamic>>(
+      // Select restored trip before opening editor so saving edits updates the restored trip.
+      await state.selectTrip(restored);
+      if (!hostNav.mounted) return;
+      final edited = await hostNav.push<Map<String, dynamic>>(
         MaterialPageRoute(
           builder: (_) => TripEditor(
             trip: restored,
@@ -2040,16 +2143,16 @@ class TripArchiveButton extends StatelessWidget {
           ),
         ),
       );
-      if (edited != null && hostContext.mounted) {
+      if (edited != null && hostNav.mounted) {
         try {
           await state.updateActiveTrip(edited, confirmRemovedDays: true);
         } catch (_) {
-          if (hostContext.mounted) _error(hostContext, state.errorMessage);
+          if (hostNav.mounted) _error(hostNav.context, state.errorMessage);
         }
       }
-      if (hostContext.mounted) {
+      if (hostNav.mounted) {
         showAppSuccess(
-          hostContext,
+          hostNav.context,
           wasGroup
               ? 'Đã khôi phục "${trip.title}" thành lịch cá nhân riêng.'
               : 'Đã khôi phục chuyến đi "${trip.title}".',
@@ -2057,42 +2160,50 @@ class TripArchiveButton extends StatelessWidget {
       }
       onRestored?.call();
     } catch (_) {
-      if (hostContext.mounted) _error(hostContext, state.errorMessage);
+      if (hostNav.mounted) _error(hostNav.context, state.errorMessage);
     }
   }
 
   Future<void> _handlePurge(
-    BuildContext hostContext,
+    NavigatorState hostNav,
     Trip trip, {
     NavigatorState? detailNav,
   }) async {
+    if (!hostNav.mounted) return;
     final confirmed = await _confirm(
-      hostContext,
+      hostNav.context,
       'Xóa vĩnh viễn chuyến đi?',
       'Chuyến đi "${trip.title}" sẽ bị xóa hẳn khỏi Kho lưu trữ và không thể khôi phục lại.',
     );
-    if (!confirmed || !hostContext.mounted) return;
+    if (!confirmed || !hostNav.mounted) return;
     try {
       await state.purgeTrip(trip);
-      detailNav?.pop();
-      if (hostContext.mounted) {
+      if (detailNav != null && detailNav.canPop()) {
+        detailNav.pop();
+      }
+      if (hostNav.mounted) {
         showAppSuccess(
-          hostContext,
+          hostNav.context,
           'Đã xóa vĩnh viễn chuyến đi "${trip.title}".',
         );
       }
     } catch (_) {
-      if (hostContext.mounted) _error(hostContext, state.errorMessage);
+      if (hostNav.mounted) _error(hostNav.context, state.errorMessage);
     }
   }
 
   Future<void> _openArchivedDetail(
-    BuildContext hostContext,
+    NavigatorState hostNav,
     Trip trip, {
     required bool isDeleted,
     NavigatorState? sheetNav,
   }) async {
-    await Navigator.of(hostContext).push<void>(
+    // Close the modal bottom sheet FIRST so users cannot spam multiple stacked pages.
+    if (sheetNav != null && sheetNav.canPop()) {
+      sheetNav.pop();
+    }
+    if (!hostNav.mounted) return;
+    await hostNav.push<void>(
       MaterialPageRoute(
         builder: (detailContext) => _ArchivedTripDetailPage(
           state: state,
@@ -2100,11 +2211,12 @@ class TripArchiveButton extends StatelessWidget {
           isDeleted: isDeleted,
           wasGroup: groupTripIds.contains(trip.id),
           onRestore: () async {
-            Navigator.of(detailContext).pop();
-            await _handleRestore(hostContext, trip, sheetNav: sheetNav);
+            final detailNav = Navigator.of(detailContext);
+            if (detailNav.canPop()) detailNav.pop();
+            await _handleRestore(hostNav, trip);
           },
           onPurge: () => _handlePurge(
-            detailContext,
+            hostNav,
             trip,
             detailNav: Navigator.of(detailContext),
           ),
@@ -2120,221 +2232,300 @@ class TripArchiveButton extends StatelessWidget {
       key: const Key('open-trip-archive-button'),
       icon: const Icon(Icons.inventory_2_outlined),
       label: Text('Kho lưu trữ ($total)'),
-      onPressed: () => showModalBottomSheet<void>(
-        context: context,
-        useRootNavigator: true,
-        isScrollControlled: true,
-        showDragHandle: true,
-        builder: (sheetContext) => AnimatedBuilder(
-          animation: state,
-          builder: (sheetContext, _) {
-            final t = sheetContext.mvp3;
-            final combined = <({Trip trip, bool isDeleted})>[
-              for (final trip in state.archivedTrips)
-                (trip: trip, isDeleted: false),
-              for (final trip in state.deletedTrips)
-                (trip: trip, isDeleted: true),
-            ];
-            final now = DateTime.now();
-            final today = DateTime(now.year, now.month, now.day);
-            return SafeArea(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.78,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Kho lưu trữ chuyến đi',
-                            style: Theme.of(sheetContext).textTheme.titleLarge,
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Bấm vào chuyến đi để xem lại thông tin, khôi phục thành lịch cá nhân hoặc xóa vĩnh viễn.',
-                            style: Theme.of(sheetContext).textTheme.bodySmall
-                                ?.copyWith(color: t.muted),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (combined.isEmpty)
+      onPressed: () {
+        // Capture stable ancestor Navigator BEFORE opening sheet so restoring the
+        // last archived item (which unmounts TripArchiveButton) never aborts!
+        final hostNav = Navigator.of(context);
+        var sheetActionBusy = false;
+        showModalBottomSheet<void>(
+          context: context,
+          useRootNavigator: true,
+          isScrollControlled: true,
+          showDragHandle: true,
+          builder: (sheetContext) => AnimatedBuilder(
+            animation: state,
+            builder: (sheetContext, _) {
+              final t = sheetContext.mvp3;
+              final combined = <({Trip trip, bool isDeleted})>[
+                for (final trip in state.archivedTrips)
+                  (trip: trip, isDeleted: false),
+                for (final trip in state.deletedTrips)
+                  (trip: trip, isDeleted: true),
+              ];
+              final now = DateTime.now();
+              final today = DateTime(now.year, now.month, now.day);
+              return SafeArea(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.78,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-                        child: Text(
-                          'Kho lưu trữ hiện đang trống.',
-                          style: Theme.of(sheetContext).textTheme.bodyMedium,
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Kho lưu trữ chuyến đi',
+                              style: Theme.of(sheetContext).textTheme.titleLarge,
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Bấm vào chuyến đi để xem lại thông tin, khôi phục thành lịch cá nhân hoặc xóa vĩnh viễn.',
+                              style: Theme.of(sheetContext).textTheme.bodySmall
+                                  ?.copyWith(color: t.muted),
+                            ),
+                          ],
                         ),
-                      )
-                    else
-                      Flexible(
-                        child: ListView.separated(
-                          shrinkWrap: true,
-                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-                          itemCount: combined.length,
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(height: 10),
-                          itemBuilder: (_, index) {
-                            final entry = combined[index];
-                            final trip = entry.trip;
-                            final expired = trip.endDate.isBefore(today);
-                            final wasGroup = groupTripIds.contains(trip.id);
-                            final statusLabel = entry.isDeleted
-                                ? 'Đã xóa'
-                                : expired
-                                ? 'Đã quá ngày'
-                                : 'Đã lưu trữ';
-                            return SurfaceCard(
-                              padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
-                              onTap: state.isMutating
-                                  ? null
-                                  : () => _openArchivedDetail(
-                                      context,
-                                      trip,
-                                      isDeleted: entry.isDeleted,
-                                      sheetNav: Navigator.of(sheetContext),
-                                    ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          trip.title,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: Theme.of(sheetContext)
-                                              .textTheme
-                                              .titleSmall
-                                              ?.copyWith(
-                                                fontWeight: FontWeight.w700,
-                                              ),
+                      ),
+                      if (combined.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+                          child: Text(
+                            'Kho lưu trữ hiện đang trống.',
+                            style: Theme.of(sheetContext).textTheme.bodyMedium,
+                          ),
+                        )
+                      else
+                        Flexible(
+                          child: ListView.separated(
+                            shrinkWrap: true,
+                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                            itemCount: combined.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 10),
+                            itemBuilder: (_, index) {
+                              final entry = combined[index];
+                              final trip = entry.trip;
+                              final expired = trip.endDate.isBefore(today);
+                              final wasGroup = groupTripIds.contains(trip.id);
+                              final statusLabel = entry.isDeleted
+                                  ? 'Đã xóa'
+                                  : expired
+                                  ? 'Đã quá ngày'
+                                  : 'Đã lưu trữ';
+                              void triggerView() {
+                                if (sheetActionBusy || state.isMutating) return;
+                                sheetActionBusy = true;
+                                unawaited(
+                                  _openArchivedDetail(
+                                    hostNav,
+                                    trip,
+                                    isDeleted: entry.isDeleted,
+                                    sheetNav: Navigator.of(sheetContext),
+                                  ),
+                                );
+                              }
+
+                              void triggerRestore() {
+                                if (sheetActionBusy || state.isMutating) return;
+                                sheetActionBusy = true;
+                                unawaited(
+                                  _handleRestore(
+                                    hostNav,
+                                    trip,
+                                    sheetNav: Navigator.of(sheetContext),
+                                  ).whenComplete(() => sheetActionBusy = false),
+                                );
+                              }
+
+                              void triggerPurge() {
+                                if (sheetActionBusy || state.isMutating) return;
+                                sheetActionBusy = true;
+                                unawaited(
+                                  _handlePurge(
+                                    Navigator.of(sheetContext),
+                                    trip,
+                                  ).whenComplete(() => sheetActionBusy = false),
+                                );
+                              }
+
+                              return SurfaceCard(
+                                padding: const EdgeInsets.fromLTRB(
+                                  14,
+                                  12,
+                                  14,
+                                  12,
+                                ),
+                                onTap: state.isMutating ? null : triggerView,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            trip.title,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: Theme.of(sheetContext)
+                                                .textTheme
+                                                .titleSmall
+                                                ?.copyWith(
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                          ),
                                         ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      StatusPill(
-                                        label: statusLabel,
-                                        background: entry.isDeleted
-                                            ? AppColors.errorSoft
-                                            : t.soft,
-                                        foreground: entry.isDeleted
-                                            ? AppColors.error
-                                            : t.accent,
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    '${_shortDate(trip.startDate)} – ${_shortDate(trip.endDate)} · ${trip.travelers} người · ${moneyVnd(trip.budgetVnd)}',
-                                    style: Theme.of(sheetContext)
-                                        .textTheme
-                                        .bodySmall
-                                        ?.copyWith(color: t.muted),
-                                  ),
-                                  if (wasGroup) ...[
+                                        const SizedBox(width: 8),
+                                        StatusPill(
+                                          label: statusLabel,
+                                          background: entry.isDeleted
+                                              ? AppColors.errorSoft
+                                              : t.soft,
+                                          foreground: entry.isDeleted
+                                              ? AppColors.error
+                                              : t.accent,
+                                        ),
+                                      ],
+                                    ),
                                     const SizedBox(height: 4),
                                     Text(
-                                      'Chuyến đi nhóm cũ · Khôi phục thành lịch cá nhân riêng',
-                                      style: TextStyle(
-                                        color: t.accent,
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w600,
-                                      ),
+                                      '${_shortDate(trip.startDate)} – ${_shortDate(trip.endDate)} · ${trip.travelers} người · ${moneyVnd(trip.budgetVnd)}',
+                                      style: Theme.of(sheetContext)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(color: t.muted),
                                     ),
-                                  ],
-                                  const SizedBox(height: 10),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: OutlinedButton.icon(
-                                          key: Key('view-archived-${trip.id}'),
-                                          style: OutlinedButton.styleFrom(
-                                            minimumSize: const Size(0, 36),
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 10,
-                                            ),
-                                          ),
-                                          onPressed: state.isMutating
-                                              ? null
-                                              : () => _openArchivedDetail(
-                                                  context,
-                                                  trip,
-                                                  isDeleted: entry.isDeleted,
-                                                  sheetNav: Navigator.of(
-                                                    sheetContext,
-                                                  ),
-                                                ),
-                                          icon: const Icon(
-                                            Icons.visibility_outlined,
-                                            size: 16,
-                                          ),
-                                          label: const Text('Xem'),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: FilledButton.tonalIcon(
-                                          key: Key('restore-trip-${trip.id}'),
-                                          style: FilledButton.styleFrom(
-                                            minimumSize: const Size(0, 36),
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 10,
-                                            ),
-                                          ),
-                                          onPressed: state.isMutating
-                                              ? null
-                                              : () => _handleRestore(
-                                                  context,
-                                                  trip,
-                                                  sheetNav: Navigator.of(
-                                                    sheetContext,
-                                                  ),
-                                                ),
-                                          icon: const Icon(
-                                            Icons.restore_rounded,
-                                            size: 16,
-                                          ),
-                                          label: const Text('Khôi phục'),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 4),
-                                      IconButton(
-                                        key: Key('purge-trip-${trip.id}'),
-                                        tooltip: 'Xóa vĩnh viễn',
-                                        onPressed: state.isMutating
-                                            ? null
-                                            : () => _handlePurge(
-                                                sheetContext,
-                                                trip,
-                                              ),
-                                        icon: const Icon(
-                                          Icons.delete_forever_rounded,
-                                          color: AppColors.error,
-                                          size: 22,
+                                    if (wasGroup) ...[
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'Chuyến đi nhóm cũ · Khôi phục thành lịch cá nhân riêng',
+                                        style: TextStyle(
+                                          color: t.accent,
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
                                         ),
                                       ),
                                     ],
-                                  ),
-                                ],
-                              ),
-                            );
-                          },
+                                    const SizedBox(height: 10),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: OutlinedButton.icon(
+                                            key: Key(
+                                              'view-archived-${trip.id}',
+                                            ),
+                                            style: OutlinedButton.styleFrom(
+                                              minimumSize: const Size(0, 40),
+                                              maximumSize: const Size(
+                                                double.infinity,
+                                                40,
+                                              ),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 6,
+                                                  ),
+                                              textStyle: const TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                            onPressed: state.isMutating
+                                                ? null
+                                                : triggerView,
+                                            icon: const Icon(
+                                              Icons.visibility_outlined,
+                                              size: 15,
+                                            ),
+                                            label: const Text(
+                                              'Xem',
+                                              maxLines: 1,
+                                              softWrap: false,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: FilledButton.tonalIcon(
+                                            key: Key('restore-trip-${trip.id}'),
+                                            style: FilledButton.styleFrom(
+                                              minimumSize: const Size(0, 40),
+                                              maximumSize: const Size(
+                                                double.infinity,
+                                                40,
+                                              ),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 6,
+                                                  ),
+                                              textStyle: const TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                            onPressed: state.isMutating
+                                                ? null
+                                                : triggerRestore,
+                                            icon: const Icon(
+                                              Icons.restore_rounded,
+                                              size: 15,
+                                            ),
+                                            label: const Text(
+                                              'Khôi phục',
+                                              maxLines: 1,
+                                              softWrap: false,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: OutlinedButton.icon(
+                                            key: Key('purge-trip-${trip.id}'),
+                                            style: OutlinedButton.styleFrom(
+                                              foregroundColor: AppColors.error,
+                                              side: const BorderSide(
+                                                color: AppColors.error,
+                                              ),
+                                              minimumSize: const Size(0, 40),
+                                              maximumSize: const Size(
+                                                double.infinity,
+                                                40,
+                                              ),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 6,
+                                                  ),
+                                              textStyle: const TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                            onPressed: state.isMutating
+                                                ? null
+                                                : triggerPurge,
+                                            icon: const Icon(
+                                              Icons.delete_forever_rounded,
+                                              size: 15,
+                                            ),
+                                            label: const Text(
+                                              'Xóa',
+                                              maxLines: 1,
+                                              softWrap: false,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            );
-          },
-        ),
-      ),
+              );
+            },
+          ),
+        );
+      },
     );
   }
 }
@@ -2392,20 +2583,39 @@ class _ArchivedTripDetailPageState extends State<_ArchivedTripDetailPage> {
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppColors.error,
                   side: const BorderSide(color: AppColors.error),
+                  minimumSize: const Size(0, 48),
+                  maximumSize: const Size(double.infinity, 48),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  shape: const StadiumBorder(),
                 ),
                 onPressed: widget.onPurge,
                 icon: const Icon(Icons.delete_forever_rounded, size: 18),
-                label: const Text('Xóa vĩnh viễn'),
+                label: const Text(
+                  'Xóa vĩnh viễn',
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ),
             const SizedBox(width: 10),
             Expanded(
-              flex: 2,
               child: FilledButton.icon(
                 key: const Key('archived-detail-restore'),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 48),
+                  maximumSize: const Size(double.infinity, 48),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  shape: const StadiumBorder(),
+                ),
                 onPressed: widget.onRestore,
                 icon: const Icon(Icons.restore_rounded, size: 18),
-                label: const Text('Khôi phục cá nhân'),
+                label: const Text(
+                  'Khôi phục',
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ),
           ],

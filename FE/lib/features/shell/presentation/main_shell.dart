@@ -206,6 +206,26 @@ class _MainShellState extends State<MainShell> {
 
   Future<void> _openQuickPlanning() async {
     final state = widget.state;
+    // From Profile / Security tab, '+' directly creates a new trip rather than opening
+    // planning for an unrelated existing trip.
+    if (_selectedIndex == 3) {
+      try {
+        final created = await TripsScreen.createTrip(context, state);
+        if (!mounted || created == null) return;
+        _tabNavKeys[0].currentState?.popUntil((route) => route.isFirst);
+        _tripDetailRequest++;
+        _select(0);
+        showAppSuccess(context, 'Đã tạo chuyến đi "${created.title}".');
+      } catch (_) {
+        if (mounted) {
+          showAppError(
+            context,
+            state.errorMessage ?? 'Không thể tạo chuyến đi. Hãy thử lại.',
+          );
+        }
+      }
+      return;
+    }
     if (state.activeTrip == null) {
       if (state.trips.isNotEmpty) {
         _openTripsCollection();
@@ -241,6 +261,7 @@ class _MainShellState extends State<MainShell> {
         builder: (_) => PlanningScreen(
           state: state,
           groupApi: isGroupTrip ? widget.api : null,
+          onOpenMap: () => _select(1),
         ),
       ),
     );

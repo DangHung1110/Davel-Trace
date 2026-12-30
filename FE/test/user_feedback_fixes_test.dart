@@ -463,6 +463,7 @@ void main() {
 
       expect(find.byKey(const Key('itinerary-planned-tab')), findsOneWidget);
       expect(find.byKey(const Key('itinerary-manual-tab')), findsOneWidget);
+      expect(find.byKey(const Key('itinerary-view-map-button')), findsOneWidget);
       expect(find.byKey(const Key('add-activity-button')), findsNothing);
 
       await tester.tap(find.byKey(const Key('locate-planned-stop-0')));
@@ -483,7 +484,7 @@ void main() {
   );
 
   testWidgets(
-    'TripArchiveButton shows archived trip detail and supports permanent delete',
+    'TripArchiveButton dismisses sheet on View, restores last archived trip safely, and supports permanent delete',
     (tester) async {
       final repo = DemoManagementRepository();
       final state = AppState(repo, planningRepository: _FakePlanningRepo());
@@ -492,10 +493,25 @@ void main() {
       await state.archiveActiveTrip();
       expect(state.archivedTrips, hasLength(1));
 
+      var restoredCallbackFired = false;
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.light,
-          home: Scaffold(body: Center(child: TripArchiveButton(state: state))),
+          home: Scaffold(
+            body: AnimatedBuilder(
+              animation: state,
+              builder: (_, _) => Center(
+                // Mirrors TripsScreen: unmounts TripArchiveButton as soon as archive empties!
+                child: state.archivedTrips.isNotEmpty ||
+                        state.deletedTrips.isNotEmpty
+                    ? TripArchiveButton(
+                        state: state,
+                        onRestored: () => restoredCallbackFired = true,
+                      )
+                    : const Text('Danh sách chuyến đi'),
+              ),
+            ),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -504,20 +520,59 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Kho lưu trữ chuyến đi'), findsOneWidget);
 
-      // View archived details read-only.
+      // View archived details read-only: sheet closes immediately so Back returns cleanly!
       await tester.tap(find.byKey(Key('view-archived-${trip.id}')));
       await tester.pumpAndSettle();
       expect(find.text('Thông tin chung'), findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();
+      expect(find.text('Kho lưu trữ chuyến đi'), findsNothing);
 
-      // Permanently purge the archived trip.
+      // Restore the LAST archived trip (unmounting TripArchiveButton mid-flow) -> still opens TripEditor!
+      await tester.tap(find.byKey(const Key('open-trip-archive-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key('restore-trip-${trip.id}')));
+      await tester.pumpAndSettle();
+      expect(find.text('Sửa chuyến đi'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(restoredCallbackFired, isTrue);
+      expect(state.archivedTrips, isEmpty);
+      expect(state.trips, hasLength(1));
+
+      // Re-archive and permanently purge the archived trip.
+      await state.archiveActiveTrip();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('open-trip-archive-button')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(Key('purge-trip-${trip.id}')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Xác nhận'));
       await tester.pumpAndSettle();
 
       expect(state.archivedTrips, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'Center + button from Profile/Security tab opens Create Trip directly',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        DavelTraceApp(repository: DemoManagementRepository()),
+      );
+      await tester.pumpAndSettle();
+
+      // Switch to Hồ sơ (Profile) tab (index 3) and tap the center '+' action button.
+      await tester.tap(find.text('Hồ sơ'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('quick-plan-tab')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Tạo chuyến đi'), findsWidgets);
+      expect(find.byKey(const Key('trip-title-field')), findsOneWidget);
     },
   );
 

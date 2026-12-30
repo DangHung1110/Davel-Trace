@@ -107,7 +107,7 @@ POOL_ENUM_WALL_CAP_S = float(os.environ.get("DAVEL_POOL_ENUM_WALL_S") or 25.0)
 # The app needs actionable options while the user is waiting. It uses the same
 # objectives and hard gate with a smaller search allowance per solve.
 APP_PLAN_DETERMINISTIC_TIME = 0.85
-APP_DISTINCT_DETERMINISTIC_TIME = 0.45
+APP_DISTINCT_DETERMINISTIC_TIME = 0.85
 APP_PLAN_WALL_LIMIT_S = 7.0
 
 
@@ -234,11 +234,28 @@ def plan_itinerary(body: ItineraryIn, diverse: bool = False, *, interactive: boo
         profile_name = plan.get("profile")
         if profile_name not in body.profiles or plan.get("_rung") is None:
             return []
+        distinct_sets = [frozenset(pool_svc.poi_set(o)) for o in others]
+        budget_time = (
+            APP_DISTINCT_DETERMINISTIC_TIME
+            if interactive
+            else DISTINCT_DETERMINISTIC_TIME
+        )
         fresh = build_one(
-            profile_name, deterministic_time=(
-                APP_DISTINCT_DETERMINISTIC_TIME if interactive else DISTINCT_DETERMINISTIC_TIME),
-            distinct_from=[frozenset(pool_svc.poi_set(o)) for o in others],
-            max_rung=plan["_rung"])
+            profile_name,
+            deterministic_time=budget_time,
+            distinct_from=distinct_sets,
+            max_rung=plan["_rung"],
+        )
+        if interactive and (not fresh.get("activities") or not fresh.get("passed")):
+            # When AI constraints pin several must-visit spots in one area, 0.6
+            # Jaccard may be infeasible; relax to 0.85 so all 3 profiles stay distinct.
+            fresh = build_one(
+                profile_name,
+                deterministic_time=budget_time,
+                distinct_from=distinct_sets,
+                distinct_ceiling=0.85,
+                max_rung=plan["_rung"],
+            )
         if not fresh.get("activities") or not fresh.get("passed"):
             return []
         return [fresh]
@@ -307,12 +324,30 @@ def plan_itinerary(body: ItineraryIn, diverse: bool = False, *, interactive: boo
             previous.append(plan)
             plans.append(plan)
     else:
-        raw = pool_svc.prefer_complete(raw)
-        if len(raw) > 1:
-            raw, guarantee = pool_svc.enforce_pairwise(
-                raw, pool_svc.MAX_PAIRWISE_JACCARD, refill=refill, allow_fewer=request_first)
+        if interactive:
+            # Interactive app flow (both direct planning and AI-guided planning):
+            # always preserve all three structural profiles (savings/balanced/experience)
+            # when each passes the gate, ranking complete options first while still
+            # encouraging cross-option diversity via refill.
+            passed = [p for p in raw if p.get("passed", True) is True]
+            if passed:
+                raw = passed
+            if len(raw) > 1:
+                raw, guarantee = pool_svc.enforce_pairwise(
+                    raw,
+                    pool_svc.MAX_PAIRWISE_JACCARD,
+                    refill=refill,
+                    allow_fewer=False,
+                )
+            else:
+                _picked, guarantee = pool_svc.enforce_pairwise(raw)
         else:
-            _picked, guarantee = pool_svc.enforce_pairwise(raw)
+            raw = pool_svc.prefer_complete(raw)
+            if len(raw) > 1:
+                raw, guarantee = pool_svc.enforce_pairwise(
+                    raw, pool_svc.MAX_PAIRWISE_JACCARD, refill=refill, allow_fewer=request_first)
+            else:
+                _picked, guarantee = pool_svc.enforce_pairwise(raw)
         plans = [decorate(plan, plan.get("profile") or "balanced")
                  for plan in raw]
         if len(plans) > 1:

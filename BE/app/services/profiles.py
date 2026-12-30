@@ -670,6 +670,7 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
                timeout_s: float | None = None,
                deterministic_time: float | None = None,
                distinct_from: list[frozenset[str]] | None = None,
+               distinct_ceiling: float | None = None,
                max_rung: int | None = None,
                diagnose: bool = True,
                pool_wall_cap_s: float = 0.0) -> dict:
@@ -724,7 +725,9 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
                     profile, trip, ranked, pois_by_id, cells, workers=workers,
                     template=template, ctx=ctx, pool_size=pool_size,
                     timeout_s=timeout_s, deterministic_time=deterministic_time,
-                    distinct_from=distinct_from, max_rung=max_rung,
+                    distinct_from=distinct_from,
+                    distinct_ceiling=distinct_ceiling,
+                    max_rung=max_rung,
                     diagnose=diagnose, pool_wall_cap_s=pool_wall_cap_s,
                 )
     # Everything below sees the POIs as they are on this date: that weekday's hours,
@@ -1022,7 +1025,11 @@ def build_plan(profile: str, trip: dict, ranked: list[dict],
         solver_opts["deterministic_time"] = objective_mod.search_budget(deterministic_time, spec)
     if distinct_from:
         solver_opts["distinct_from"] = list(distinct_from)
-        solver_opts["distinct_ceiling"] = pool_svc.MAX_PAIRWISE_JACCARD
+        solver_opts["distinct_ceiling"] = (
+            float(distinct_ceiling)
+            if distinct_ceiling is not None
+            else pool_svc.MAX_PAIRWISE_JACCARD
+        )
     # A wish only an all-day place can meet ("cáp treo"): its rungs ask the pace
     # floor of the evening that is left, the rungs without the wish of the whole day.
     wish_busy = max((min((_all_day_minutes([pid], pois_by_id) for pid in group["poi_ids"]), default=0)

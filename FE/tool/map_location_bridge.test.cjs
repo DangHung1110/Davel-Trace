@@ -310,3 +310,68 @@ test('timed route playback pauses at scheduled stops, awaits departure confirmat
   assert.ok(tones.has('dusk') || tones.has('b'), 'expected dusk/night tone');
   assert.deepEqual(f.errors, []);
 });
+
+test('overview shows all stops without route line; active playback shows only current 2-stop leg and restores all stops when finished', () => {
+  const f = fixture();
+  f.map.emit('load');
+  f.send({
+    type: 'setRoute',
+    stops: [
+      { id: 's1', title: 'Mỹ Khê', time: '08:00', durationMinutes: 60, latitude: 16.0595, longitude: 108.2468 },
+      { id: 's2', title: 'Cầu Rồng', time: '10:00', durationMinutes: 60, latitude: 16.0611, longitude: 108.2274 },
+      { id: 's3', title: 'Chợ Hàn', time: '12:00', durationMinutes: 60, latitude: 16.0680, longitude: 108.2242 },
+    ],
+    route: {
+      quality: 'road_route',
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          [108.2468, 16.0595],
+          [108.2370, 16.0605],
+          [108.2274, 16.0611],
+          [108.2258, 16.0645],
+          [108.2242, 16.0680],
+        ],
+      },
+    },
+  });
+
+  // Idle overview: all 3 stop markers visible, route line hidden, no demo car.
+  const idleActiveMarkers = f.markers.filter(m => !m.removed);
+  assert.equal(idleActiveMarkers.length, 3);
+  assert.equal(f.map.sources['demo-route'].data.geometry.coordinates.length, 0);
+
+  // Start playback: shows ONLY 2 consecutive leg stops (1 -> 2) + car marker + active leg route!
+  f.send({ type: 'playRoute' });
+  const leg1Markers = f.markers.filter(m => !m.removed);
+  assert.equal(leg1Markers.length, 3); // 2 leg stops + 1 car marker
+  assert.ok(f.map.sources['demo-route'].data.geometry.coordinates.length >= 2);
+
+  let clockMs = 0;
+  const runUntil = (predicate, maxSteps = 90) => {
+    for (let i = 0; i < maxSteps; i++) {
+      if (predicate()) return true;
+      clockMs += 500;
+      f.advanceTo(clockMs);
+    }
+    return predicate();
+  };
+
+  // Finish stop 1 -> confirm -> reach stop 2: stop 1 dropped, now only stops 2 -> 3 + car!
+  assert.ok(runUntil(() => f.messages.some(m => m.type === 'routeStopReadyToDepart' && m.stopIndex === 0)));
+  f.send({ type: 'continueRoute' });
+  assert.ok(runUntil(() => f.messages.some(m => m.type === 'routeStopReadyToDepart' && m.stopIndex === 1)));
+  const leg2Markers = f.markers.filter(m => !m.removed);
+  assert.equal(leg2Markers.length, 3); // stops 2 & 3 + car (stop 1 removed!)
+  assert.ok(!leg2Markers.some(m => Math.abs(m.point[0] - 108.2468) < 1e-4 && Math.abs(m.point[1] - 16.0595) < 1e-4));
+
+  // Finish stop 2 -> stop 3 -> confirm finish: restores all 3 stop markers & clears route line!
+  f.send({ type: 'continueRoute' });
+  assert.ok(runUntil(() => f.messages.some(m => m.type === 'routeStopReadyToDepart' && m.stopIndex === 2)));
+  f.send({ type: 'continueRoute' });
+  assert.equal(f.messages.at(-1).type, 'routeFinished');
+  const finishedMarkers = f.markers.filter(m => !m.removed);
+  assert.equal(finishedMarkers.length, 3); // all 3 stops restored, car removed
+  assert.equal(f.map.sources['demo-route'].data.geometry.coordinates.length, 0);
+  assert.deepEqual(f.errors, []);
+});

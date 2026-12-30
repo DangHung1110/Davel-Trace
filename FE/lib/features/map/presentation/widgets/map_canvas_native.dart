@@ -129,7 +129,7 @@ class _MapCanvasState extends State<MapCanvas> {
           'api': ApiConfig.baseUrl,
           'tone': widget.mapTone,
           'rain': widget.rain ? '1' : '0',
-          'v': '8',
+          'v': '9',
           if (retry > 0) 'retry': '$retry',
         },
       );
