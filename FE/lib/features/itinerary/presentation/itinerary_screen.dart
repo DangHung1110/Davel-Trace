@@ -2084,7 +2084,7 @@ class TripArchiveButton extends StatelessWidget {
       final proceed = await _confirm(
         hostNav.context,
         'Khôi phục thành lịch cá nhân?',
-        'Chuyến đi nhóm này đã chuyển vào Kho lưu trữ. Khi khôi phục sẽ tách thành lịch trình cá nhân riêng và cần chọn lại ngày, giờ phù hợp.',
+        'Chuyến đi nhóm này đã chuyển vào Kho lưu trữ. Khi khôi phục sẽ tách thành lịch trình cá nhân riêng và cần chọn lại ngày, giờ phù hợp. Thành viên, tin nhắn, quỹ và chi tiêu chung của nhóm sẽ bị xóa vĩnh viễn.',
         destructive: false,
       );
       if (!proceed || !hostNav.mounted) return;

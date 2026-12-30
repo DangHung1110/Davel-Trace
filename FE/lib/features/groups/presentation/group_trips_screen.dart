@@ -546,7 +546,7 @@ class _GroupTripScreenState extends State<GroupTripScreen> {
       context,
       title: 'Xóa chuyến nhóm?',
       description:
-          'Chuyến "${title.isEmpty ? 'nhóm này' : title}" sẽ biến mất khỏi danh sách của tất cả thành viên và chuyển vào Kho lưu trữ của bạn (có thể khôi phục thành chuyến cá nhân trong 30 ngày hoặc xóa vĩnh viễn).',
+          'Chuyến "${title.isEmpty ? 'nhóm này' : title}" sẽ biến mất khỏi danh sách của tất cả thành viên và chuyển vào Kho lưu trữ của bạn (có thể khôi phục thành chuyến cá nhân trong 30 ngày hoặc xóa vĩnh viễn). Khi khôi phục, thành viên, tin nhắn, quỹ và chi tiêu chung của nhóm sẽ không còn.',
       action: 'Xóa chuyến nhóm',
       destructive: true,
     );
