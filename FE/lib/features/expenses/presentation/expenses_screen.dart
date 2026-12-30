@@ -20,10 +20,12 @@ class ExpensesScreen extends StatefulWidget {
   const ExpensesScreen({
     super.key,
     required this.state,
+    this.groupTripIds = const {},
     this.onOpenTrips,
     this.onOpenGroupExpenses,
   });
   final AppState state;
+  final Set<String> groupTripIds;
   final VoidCallback? onOpenTrips;
   final VoidCallback? onOpenGroupExpenses;
 
@@ -188,7 +190,11 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   @override
   Widget build(BuildContext context) {
     final state = widget.state;
-    final trip = state.activeTrip;
+    final activeTrip = state.activeTrip;
+    final trip =
+        activeTrip != null && !widget.groupTripIds.contains(activeTrip.id)
+        ? activeTrip
+        : null;
     if (_lastTripId != trip?.id) {
       _lastTripId = trip?.id;
       _category = 'all';

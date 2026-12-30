@@ -136,11 +136,16 @@ class _TripsScreenState extends State<TripsScreen> {
   @override
   Widget build(BuildContext context) {
     final state = widget.state;
-    if (state.activeTrip == null && _detail) {
+    final personalTrips = state.trips
+        .where((trip) => !widget.groupTripIds.contains(trip.id))
+        .toList();
+    final activeTrip = state.activeTrip;
+    final activeIsGroup =
+        activeTrip != null && widget.groupTripIds.contains(activeTrip.id);
+    if ((activeTrip == null || activeIsGroup) && _detail) {
       _detail = false;
     }
-    if (_detail && state.activeTrip != null) {
-      final activeId = state.activeTrip!.id;
+    if (_detail && activeTrip != null && !activeIsGroup) {
       return PopScope(
         canPop: false,
         onPopInvokedWithResult: (didPop, _) {
@@ -148,9 +153,7 @@ class _TripsScreenState extends State<TripsScreen> {
         },
         child: ItineraryScreen(
           state: state,
-          groupApi: widget.groupTripIds.contains(activeId)
-              ? widget.groupApi
-              : null,
+          groupApi: null,
           onOpenMap: widget.onOpenMap,
           onOpenManualMap: widget.onOpenManualMap,
           onFocusStopOnMap: widget.onFocusStopOnMap,
@@ -160,7 +163,7 @@ class _TripsScreenState extends State<TripsScreen> {
     }
     final t = context.mvp3;
     final text = Theme.of(context).textTheme;
-    final filteredTrips = _filteredTrips(state.trips);
+    final filteredTrips = _filteredTrips(personalTrips);
     final savedTrips = filteredTrips;
     return ColoredBox(
       color: t.paper,
@@ -169,7 +172,10 @@ class _TripsScreenState extends State<TripsScreen> {
           const AppHeader(section: 'Davel Trace'),
           Expanded(
             child: RefreshIndicator(
-              onRefresh: state.refresh,
+              onRefresh: () async {
+                await state.refresh();
+                widget.onRefreshGroups?.call();
+              },
               child: CustomScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 slivers: [
@@ -188,15 +194,15 @@ class _TripsScreenState extends State<TripsScreen> {
                                   style: text.headlineMedium,
                                 ),
                               ),
-                              if (state.trips.isNotEmpty)
+                              if (personalTrips.isNotEmpty)
                                 StatusPill(
-                                  label: '${state.trips.length} chuyến',
+                                  label: '${personalTrips.length} chuyến',
                                   background: t.ground,
                                   foreground: t.muted,
                                 ),
                             ],
                           ),
-                          if (state.trips.isNotEmpty) ...[
+                          if (personalTrips.isNotEmpty) ...[
                             const SizedBox(height: 12),
                             Mvp3ChoiceChipRow(
                               items: const ['Tất cả', 'Sắp tới', 'Đã đi'],
@@ -249,12 +255,15 @@ class _TripsScreenState extends State<TripsScreen> {
                           ),
                           if (widget.onOpenGroups != null) ...[
                             const SizedBox(height: 16),
-                            _GroupEntry(onTap: widget.onOpenGroups!),
+                            _GroupEntry(
+                              onTap: widget.onOpenGroups!,
+                              groupCount: widget.groupTripIds.length,
+                            ),
                           ],
                           if (savedTrips.isNotEmpty) ...[
                             const SizedBox(height: 18),
                             Mvp3SectionHeading(
-                              title: 'Lịch đã lưu',
+                              title: 'Lịch cá nhân đã lưu',
                               trailingText: '${savedTrips.length} lịch',
                             ),
                             for (
@@ -286,8 +295,6 @@ class _TripsScreenState extends State<TripsScreen> {
                                     '$stopCount điểm'
                                   else
                                     '${trip.travelers} người',
-                                  if (widget.groupTripIds.contains(trip.id))
-                                    'Nhóm',
                                 ];
                                 return Mvp3ListRow(
                                   key: Key('open-trip-${trip.id}'),
@@ -307,7 +314,7 @@ class _TripsScreenState extends State<TripsScreen> {
                       ),
                     ),
                   ),
-                  if (state.trips.isEmpty)
+                  if (personalTrips.isEmpty)
                     SliverPadding(
                       padding: const EdgeInsets.symmetric(horizontal: 20),
                       sliver: SliverToBoxAdapter(
@@ -325,7 +332,7 @@ class _TripsScreenState extends State<TripsScreen> {
                               Text(
                                 widget.onOpenGroups == null
                                     ? 'Chưa có chuyến đi'
-                                    : 'Bạn chưa tạo chuyến nào',
+                                    : 'Bạn chưa có chuyến cá nhân nào',
                                 style: text.titleMedium,
                                 textAlign: TextAlign.center,
                               ),
@@ -431,8 +438,9 @@ class _TripsScreenState extends State<TripsScreen> {
 }
 
 class _GroupEntry extends StatelessWidget {
-  const _GroupEntry({required this.onTap});
+  const _GroupEntry({required this.onTap, this.groupCount = 0});
   final VoidCallback onTap;
+  final int groupCount;
 
   @override
   Widget build(BuildContext context) {
@@ -467,12 +475,39 @@ class _GroupEntry extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        'Chuyến đi nhóm',
-                        style: text.titleMedium?.copyWith(
-                          color: t.accent,
-                          fontWeight: FontWeight.w700,
-                        ),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              'Chuyến đi nhóm',
+                              style: text.titleMedium?.copyWith(
+                                color: t.accent,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          if (groupCount > 0) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              key: const Key('group-trips-count-badge'),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: t.accent.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                '$groupCount nhóm',
+                                style: text.labelSmall?.copyWith(
+                                  color: t.accent,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                       const SizedBox(height: 2),
                       Text(

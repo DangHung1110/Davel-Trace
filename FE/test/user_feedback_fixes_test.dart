@@ -8,6 +8,7 @@ import 'package:davel_trace/features/auth/domain/models.dart';
 import 'package:davel_trace/features/auth/presentation/security_screen.dart';
 import 'package:davel_trace/features/expenses/presentation/expenses_screen.dart';
 import 'package:davel_trace/features/itinerary/presentation/itinerary_screen.dart';
+import 'package:davel_trace/features/itinerary/presentation/trips_screen.dart';
 import 'package:davel_trace/features/management/data/demo_management_repository.dart';
 import 'package:davel_trace/features/map/data/live_weather_service.dart';
 import 'package:davel_trace/features/map/presentation/map_screen.dart';
@@ -1010,6 +1011,71 @@ void main() {
         find.text('Bãi biển Mỹ Khê, mì Quảng & cà phê chiều'),
         findsOneWidget,
       );
+    },
+  );
+
+  testWidgets(
+    'TripsScreen and ExpensesScreen keep group trips separated from personal trips',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final state = AppState(DemoManagementRepository());
+      await state.initialize();
+      final personal = state.trips.first;
+      await state.createTrip({
+        'title': 'Chuyến đi nhóm Đà Nẵng',
+        'start_date': '2027-01-10',
+        'end_date': '2027-01-11',
+        'travelers': 3,
+        'budget_vnd': 3000000,
+        'day_start': '08:00:00',
+        'day_end': '20:00:00',
+        'preferred_transport': 'motorbike',
+        'notes': '',
+      });
+      final groupTrip = state.activeTrip!;
+      expect(groupTrip.id, isNot(personal.id));
+
+      // TripsScreen excludes groupTrip from personal Lịch cá nhân đã lưu and shows group badge.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(
+            body: TripsScreen(
+              state: state,
+              groupTripIds: {groupTrip.id},
+              onOpenGroups: () {},
+              onOpenMap: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('1 chuyến'), findsOneWidget);
+      expect(find.text('1 nhóm'), findsOneWidget);
+      expect(find.byKey(Key('open-trip-${personal.id}')), findsOneWidget);
+      expect(find.byKey(Key('open-trip-${groupTrip.id}')), findsNothing);
+      expect(find.text('Chuyến đi nhóm Đà Nẵng'), findsNothing);
+
+      // ExpensesScreen refuses to show the group trip inside personal expenses.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(
+            body: ExpensesScreen(
+              state: state,
+              groupTripIds: {groupTrip.id},
+              onOpenGroupExpenses: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('expenses-budget-card')), findsNothing);
+      expect(find.text('Quỹ và chi tiêu nhóm'), findsOneWidget);
     },
   );
 }

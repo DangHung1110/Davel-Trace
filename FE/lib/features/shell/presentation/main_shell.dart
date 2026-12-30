@@ -46,6 +46,8 @@ class _MainShellState extends State<MainShell> {
   int? _focusedMapStopIndex;
   int _focusedMapStopTrigger = 0;
   Set<String> _groupTripIds = const {};
+  bool _inGroupWorkspace = false;
+  bool _syncingPersonalSelection = false;
   String? _requestedRouteKey;
 
   late final List<GlobalKey<NavigatorState>> _tabNavKeys = List.generate(
@@ -114,8 +116,31 @@ class _MainShellState extends State<MainShell> {
             if (group['trip_id'] case final String id) id,
         },
       );
+      await _ensurePersonalActiveTrip();
     } catch (_) {
       // The group workspace has its own error and retry states.
+    }
+  }
+
+  Future<void> _ensurePersonalActiveTrip() async {
+    if (!mounted || _inGroupWorkspace || _syncingPersonalSelection) return;
+    final state = widget.state;
+    final active = state.activeTrip;
+    if (active == null || !_groupTripIds.contains(active.id)) return;
+    final personal = state.trips
+        .where((trip) => !_groupTripIds.contains(trip.id))
+        .firstOrNull;
+    _syncingPersonalSelection = true;
+    try {
+      if (personal != null) {
+        await state.selectTrip(personal);
+      } else {
+        await state.clearActiveTrip();
+      }
+    } catch (_) {
+      // Keep UI responsive if switching active trip fails offline.
+    } finally {
+      _syncingPersonalSelection = false;
     }
   }
 
@@ -183,10 +208,18 @@ class _MainShellState extends State<MainShell> {
 
   Future<void> _openQuickPlanning() async {
     final state = widget.state;
-    if (state.activeTrip == null) {
-      if (state.trips.isNotEmpty) {
+    final active = state.activeTrip;
+    final activeIsGroup = active != null && _groupTripIds.contains(active.id);
+    if (active == null || activeIsGroup) {
+      final personalTrips = state.trips
+          .where((trip) => !_groupTripIds.contains(trip.id))
+          .toList();
+      if (personalTrips.isNotEmpty) {
         _openTripsCollection();
-        showAppInfo(context, 'Chọn một chuyến đi trong danh sách để lập lịch.');
+        showAppInfo(
+          context,
+          'Chọn một chuyến cá nhân trong danh sách để lập lịch.',
+        );
         return;
       }
       try {
@@ -286,106 +319,123 @@ class _MainShellState extends State<MainShell> {
       return;
     }
     final state = widget.state;
-    await _activeNavigator.push<void>(
-      MaterialPageRoute(
-        builder: (routeContext) => AnimatedBuilder(
-          animation: state,
-          builder: (context, _) => GroupTripsScreen(
-            api: api,
-            ownedTrips: state.trips,
-            openExpensesOnSelection: expenses,
-            createTrip: () =>
-                TripsScreen.createTrip(context, state, isGroup: true),
-            onTripDeleted: (id) async {
-              if (mounted) {
-                setState(() {
-                  _groupTripIds = {..._groupTripIds}..remove(id);
-                });
-              }
-              if (mounted &&
-                  identical(state, widget.state) &&
-                  widget.auth?.status == AuthStatus.authenticated) {
-                await state.refresh();
-              }
-            },
-            editTrip: (id) async {
-              try {
-                final (trip, _, _) = await state.repository.getTrip(id);
-                if (!routeContext.mounted) return;
-                await state.selectTrip(trip);
-                if (!routeContext.mounted || state.activeTrip?.id != id) return;
-                await ItineraryScreen(
-                  state: state,
-                  groupApi: api,
-                  onOpenMap: () => _select(1),
-                ).openTripEditor(routeContext, trip: state.activeTrip!);
-              } catch (_) {
-                if (routeContext.mounted) {
-                  showAppError(
-                    routeContext,
-                    state.errorMessage ?? 'Không thể mở thông tin chuyến đi.',
-                  );
+    _inGroupWorkspace = true;
+    try {
+      await _activeNavigator.push<void>(
+        MaterialPageRoute(
+          builder: (routeContext) => AnimatedBuilder(
+            animation: state,
+            builder: (context, _) => GroupTripsScreen(
+              api: api,
+              ownedTrips: state.trips,
+              openExpensesOnSelection: expenses,
+              createTrip: () =>
+                  TripsScreen.createTrip(context, state, isGroup: true),
+              onGroupEnabled: (id) {
+                if (mounted && !_groupTripIds.contains(id)) {
+                  setState(() => _groupTripIds = {..._groupTripIds, id});
                 }
-              }
-            },
-            openPlanning: (id) async {
-              try {
-                final trip =
-                    state.trips.where((trip) => trip.id == id).firstOrNull ??
-                    (await state.repository.getTrip(id)).$1;
-                if (!routeContext.mounted) return;
-                await state.selectTrip(trip);
-                if (!routeContext.mounted || state.activeTrip?.id != id) return;
-                await Navigator.of(routeContext).push<void>(
-                  MaterialPageRoute(
-                    builder: (_) => PlanningScreen(state: state, groupApi: api),
-                  ),
-                );
-              } catch (_) {
-                if (routeContext.mounted) {
-                  showAppError(
-                    routeContext,
-                    state.errorMessage ?? 'Không thể mở lập lịch cho nhóm.',
-                  );
+              },
+              onTripDeleted: (id) async {
+                if (mounted) {
+                  setState(() {
+                    _groupTripIds = {..._groupTripIds}..remove(id);
+                  });
                 }
-              }
-            },
-            openReplan: (id) async {
-              try {
-                final trip =
-                    state.trips.where((trip) => trip.id == id).firstOrNull ??
-                    (await state.repository.getTrip(id)).$1;
-                if (!routeContext.mounted) return;
-                await state.selectTrip(trip);
-                if (!routeContext.mounted || state.activeTrip?.id != id) return;
-                await Navigator.of(routeContext).push<void>(
-                  MaterialPageRoute(
-                    builder: (_) => GroupReplanScreen(
-                      state: state,
-                      api: api,
-                      trip: state.activeTrip!,
+                if (mounted &&
+                    identical(state, widget.state) &&
+                    widget.auth?.status == AuthStatus.authenticated) {
+                  await state.refresh();
+                }
+              },
+              editTrip: (id) async {
+                try {
+                  final (trip, _, _) = await state.repository.getTrip(id);
+                  if (!routeContext.mounted) return;
+                  await state.selectTrip(trip);
+                  if (!routeContext.mounted || state.activeTrip?.id != id) {
+                    return;
+                  }
+                  await ItineraryScreen(
+                    state: state,
+                    groupApi: api,
+                    onOpenMap: () => _select(1),
+                  ).openTripEditor(routeContext, trip: state.activeTrip!);
+                } catch (_) {
+                  if (routeContext.mounted) {
+                    showAppError(
+                      routeContext,
+                      state.errorMessage ?? 'Không thể mở thông tin chuyến đi.',
+                    );
+                  }
+                }
+              },
+              openPlanning: (id) async {
+                try {
+                  final trip =
+                      state.trips.where((trip) => trip.id == id).firstOrNull ??
+                      (await state.repository.getTrip(id)).$1;
+                  if (!routeContext.mounted) return;
+                  await state.selectTrip(trip);
+                  if (!routeContext.mounted || state.activeTrip?.id != id) {
+                    return;
+                  }
+                  await Navigator.of(routeContext).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          PlanningScreen(state: state, groupApi: api),
                     ),
-                  ),
-                );
-              } catch (_) {
-                if (routeContext.mounted) {
-                  showAppError(
-                    routeContext,
-                    state.errorMessage ?? 'Không thể mở lập lại lịch nhóm.',
                   );
+                } catch (_) {
+                  if (routeContext.mounted) {
+                    showAppError(
+                      routeContext,
+                      state.errorMessage ?? 'Không thể mở lập lịch cho nhóm.',
+                    );
+                  }
                 }
-              }
-            },
+              },
+              openReplan: (id) async {
+                try {
+                  final trip =
+                      state.trips.where((trip) => trip.id == id).firstOrNull ??
+                      (await state.repository.getTrip(id)).$1;
+                  if (!routeContext.mounted) return;
+                  await state.selectTrip(trip);
+                  if (!routeContext.mounted || state.activeTrip?.id != id) {
+                    return;
+                  }
+                  await Navigator.of(routeContext).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => GroupReplanScreen(
+                        state: state,
+                        api: api,
+                        trip: state.activeTrip!,
+                      ),
+                    ),
+                  );
+                } catch (_) {
+                  if (routeContext.mounted) {
+                    showAppError(
+                      routeContext,
+                      state.errorMessage ?? 'Không thể mở lập lại lịch nhóm.',
+                    );
+                  }
+                }
+              },
+            ),
           ),
         ),
-      ),
-    );
-    if (mounted) unawaited(_loadGroupTripIds());
+      );
+    } finally {
+      _inGroupWorkspace = false;
+    }
     if (mounted &&
         identical(state, widget.state) &&
         widget.auth?.status == AuthStatus.authenticated) {
       await state.refresh();
     }
+    if (mounted) await _loadGroupTripIds();
   }
 
   @override
@@ -511,6 +561,7 @@ class _MainShellState extends State<MainShell> {
           observer: _tabObservers[2],
           child: ExpensesScreen(
             state: state,
+            groupTripIds: _groupTripIds,
             onOpenGroupExpenses:
                 widget.auth == null &&
                     state.repository is! DemoManagementRepository

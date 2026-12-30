@@ -29,6 +29,7 @@ class GroupTripsScreen extends StatefulWidget {
     this.openReplan,
     this.createTrip,
     this.editTrip,
+    this.onGroupEnabled,
     this.onTripDeleted,
     this.openExpensesOnSelection = false,
     this.sample = false,
@@ -41,6 +42,7 @@ class GroupTripsScreen extends StatefulWidget {
   final Future<void> Function(String tripId)? openReplan;
   final Future<Trip?> Function()? createTrip;
   final Future<void> Function(String tripId)? editTrip;
+  final void Function(String tripId)? onGroupEnabled;
   final Future<void> Function(String tripId)? onTripDeleted;
   final bool openExpensesOnSelection;
   final bool sample;
@@ -107,6 +109,7 @@ class _GroupTripsScreenState extends State<GroupTripsScreen> {
 
   Future<void> _enable(Trip trip) async {
     final group = await _repository.enable(trip.id);
+    widget.onGroupEnabled?.call(trip.id);
     if (mounted) {
       showAppSuccess(context, 'Đã bật không gian nhóm cho "${trip.title}".');
       await _open(trip.id, group);
@@ -271,12 +274,17 @@ class _GroupTripsScreenState extends State<GroupTripsScreen> {
                     onPressed: _opening ? null : () => _openGuarded(_join),
                     child: const Text('Nhập mã tham gia'),
                   ),
-                  if (canCreate && widget.ownedTrips.isNotEmpty)
+                  if (canCreate &&
+                      widget.ownedTrips.any(
+                        (trip) =>
+                            trip.status == 'available' &&
+                            !groups.any((g) => g['trip_id'] == trip.id),
+                      ))
                     TextButton(
                       onPressed: _opening
                           ? null
                           : () => _openGuarded(() => _convert(groups)),
-                      child: const Text('Dùng chuyến đã tạo'),
+                      child: const Text('Dùng chuyến cá nhân đã tạo'),
                     ),
                 ],
               ),
