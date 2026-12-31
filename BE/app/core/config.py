@@ -71,6 +71,7 @@ class Settings(BaseSettings):
     google_timeout_seconds: float = Field(default=10, ge=1, le=30)
     mobile_google_redirect_uri: str = "daveltrace://auth/google"
     planner_process_workers: int = Field(default=0, ge=0, le=8)
+    admin_bootstrap_emails: str = ""
 
     @field_validator("shadow_judge_rate", mode="before")
     @classmethod
