@@ -1,0 +1,2185 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Davel-Trace · Quản trị hệ thống</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #f5f7f6;
+      --surface: #ffffff;
+      --surface-muted: #f0f4f2;
+      --border: #dfe7e3;
+      --border-strong: #c9d6d0;
+      --ink: #10211c;
+      --ink-secondary: #4e615b;
+      --ink-muted: #768882;
+      --brand: #0b6b52;
+      --brand-hover: #085742;
+      --brand-soft: #e6f4ef;
+      --brand-ring: rgba(11, 107, 82, 0.18);
+      --danger: #b91c1c;
+      --danger-soft: #fef2f2;
+      --danger-border: #fecaca;
+      --warn: #b45309;
+      --warn-soft: #fffbeb;
+      --warn-border: #fde68a;
+      --info: #1d4ed8;
+      --info-soft: #eff6ff;
+      --info-border: #bfdbfe;
+      --ok: #15803d;
+      --ok-soft: #ecfdf3;
+      --ok-border: #bbf7d0;
+      --radius: 12px;
+      --radius-sm: 8px;
+      --shadow-sm: 0 1px 2px rgba(16, 33, 28, 0.05);
+      --shadow-md: 0 10px 30px rgba(16, 33, 28, 0.08);
+      --sidebar-w: 248px;
+      --font: "Be Vietnam Pro", "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--ink);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    button, input, select { font-family: inherit; font-size: inherit; }
+
+    /* ---- Login View ---- */
+    .login-shell {
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background:
+        radial-gradient(circle at 15% 15%, rgba(11, 107, 82, 0.08), transparent 42%),
+        radial-gradient(circle at 85% 85%, rgba(11, 107, 82, 0.06), transparent 40%),
+        var(--bg);
+    }
+    .login-card {
+      width: 100%;
+      max-width: 420px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 32px;
+      box-shadow: var(--shadow-md);
+    }
+    .brand-mark {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-badge {
+      width: 40px;
+      height: 40px;
+      border-radius: 11px;
+      background: var(--brand);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .brand-title {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: var(--ink);
+    }
+    .brand-sub {
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+    .login-heading {
+      margin: 22px 0 6px;
+      font-size: 20px;
+      font-weight: 700;
+    }
+    .login-desc {
+      margin: 0 0 22px;
+      color: var(--ink-secondary);
+      font-size: 13px;
+    }
+    .field { margin-bottom: 14px; }
+    .field label {
+      display: block;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      margin-bottom: 6px;
+    }
+    .input, .select {
+      width: 100%;
+      height: 40px;
+      padding: 0 12px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      color: var(--ink);
+      outline: none;
+      transition: border-color .15s, box-shadow .15s;
+    }
+    .input:focus, .select:focus {
+      border-color: var(--brand);
+      box-shadow: 0 0 0 3px var(--brand-ring);
+    }
+
+    /* ---- Buttons ---- */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      height: 38px;
+      padding: 0 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid transparent;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+      transition: background .15s, border-color .15s, color .15s, opacity .15s;
+      white-space: nowrap;
+    }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary {
+      background: var(--brand);
+      color: #fff;
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--brand-hover); }
+    .btn-secondary {
+      background: var(--surface);
+      border-color: var(--border-strong);
+      color: var(--ink);
+    }
+    .btn-secondary:hover:not(:disabled) { background: var(--surface-muted); }
+    .btn-danger {
+      background: var(--danger-soft);
+      border-color: var(--danger-border);
+      color: var(--danger);
+    }
+    .btn-danger:hover:not(:disabled) { background: #fee2e2; }
+    .btn-danger-solid {
+      background: var(--danger);
+      color: #fff;
+    }
+    .btn-danger-solid:hover:not(:disabled) { background: #991b1b; }
+    .btn-sm { height: 30px; padding: 0 10px; font-size: 12px; border-radius: 7px; }
+    .btn-full { width: 100%; height: 42px; font-size: 14px; }
+    .divider {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 16px 0;
+      color: var(--ink-muted);
+      font-size: 12px;
+    }
+    .divider::before, .divider::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: var(--border);
+    }
+    .alert {
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      margin-bottom: 14px;
+      border: 1px solid var(--danger-border);
+      background: var(--danger-soft);
+      color: var(--danger);
+    }
+
+    /* ---- App Layout ---- */
+    .hidden { display: none !important; }
+    .app-shell {
+      display: flex;
+      min-height: 100vh;
+    }
+    .sidebar {
+      width: var(--sidebar-w);
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      position: fixed;
+      inset: 0 auto 0 0;
+      z-index: 40;
+      transition: transform .2s ease;
+    }
+    .sidebar-header {
+      padding: 18px 18px 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-list {
+      padding: 12px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      flex: 1;
+      overflow-y: auto;
+    }
+    .nav-section {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--ink-muted);
+      padding: 12px 10px 5px;
+    }
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      padding: 9px 11px;
+      border: none;
+      border-radius: 9px;
+      background: transparent;
+      color: var(--ink-secondary);
+      font-weight: 500;
+      font-size: 13.5px;
+      text-align: left;
+      cursor: pointer;
+      transition: background .12s, color .12s;
+    }
+    .nav-item:hover { background: var(--surface-muted); color: var(--ink); }
+    .nav-item.active {
+      background: var(--brand-soft);
+      color: var(--brand);
+      font-weight: 600;
+    }
+    .nav-item svg { width: 17px; height: 17px; flex-shrink: 0; }
+    .sidebar-footer {
+      padding: 14px;
+      border-top: 1px solid var(--border);
+      background: #fafcfb;
+    }
+    .admin-pill {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .avatar {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: var(--brand-soft);
+      color: var(--brand);
+      font-weight: 700;
+      font-size: 13px;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .admin-meta { min-width: 0; }
+    .admin-name {
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .admin-email {
+      font-size: 11.5px;
+      color: var(--ink-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .main-area {
+      flex: 1;
+      margin-left: var(--sidebar-w);
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      height: 60px;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .topbar-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .menu-toggle {
+      display: none;
+      width: 36px;
+      height: 36px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface);
+      cursor: pointer;
+      place-items: center;
+    }
+    .page-title { font-size: 17px; font-weight: 700; margin: 0; }
+    .topbar-right { display: flex; align-items: center; gap: 10px; }
+    .sync-label { font-size: 12px; color: var(--ink-muted); }
+
+    .content {
+      padding: 22px 24px 40px;
+      max-width: 1420px;
+      width: 100%;
+    }
+
+    /* ---- Cards & Grids ---- */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow-sm);
+    }
+    .card-header {
+      padding: 15px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .card-title { font-size: 14.5px; font-weight: 700; margin: 0; }
+    .card-sub { font-size: 12px; color: var(--ink-muted); margin-top: 2px; }
+    .card-body { padding: 16px 18px; }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      box-shadow: var(--shadow-sm);
+    }
+    .kpi-label { font-size: 12px; font-weight: 600; color: var(--ink-muted); }
+    .kpi-value {
+      font-size: 25px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin: 6px 0 4px;
+      color: var(--ink);
+    }
+    .kpi-meta { font-size: 12px; color: var(--ink-secondary); }
+
+    .two-col {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr;
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+
+    /* ---- Health Strip ---- */
+    .health-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 16px;
+      margin-bottom: 18px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+    .health-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--ink-secondary);
+      margin-right: 4px;
+    }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface-muted);
+      color: var(--ink-secondary);
+    }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-muted); }
+    .chip-ok { background: var(--ok-soft); border-color: var(--ok-border); color: var(--ok); }
+    .chip-ok .dot { background: var(--ok); }
+    .chip-warn { background: var(--warn-soft); border-color: var(--warn-border); color: var(--warn); }
+    .chip-warn .dot { background: var(--warn); }
+    .chip-danger { background: var(--danger-soft); border-color: var(--danger-border); color: var(--danger); }
+    .chip-danger .dot { background: var(--danger); }
+    .chip-info { background: var(--info-soft); border-color: var(--info-border); color: var(--info); }
+    .chip-brand { background: var(--brand-soft); border-color: #bfe4d8; color: var(--brand); }
+
+    /* ---- Filter Toolbar ---- */
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      background: #fafcfb;
+    }
+    .toolbar .input { max-width: 290px; height: 36px; }
+    .toolbar .select { width: auto; min-width: 150px; height: 36px; }
+    .toolbar-spacer { flex: 1; }
+    .count-pill { font-size: 12.5px; color: var(--ink-muted); font-weight: 500; }
+
+    /* ---- Tables ---- */
+    .table-wrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-size: 13px;
+    }
+    th {
+      padding: 10px 14px;
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--ink-muted);
+      background: #f9fbfa;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    td {
+      padding: 11px 14px;
+      border-bottom: 1px solid #edf2ef;
+      vertical-align: top;
+    }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: #fbfdfc; }
+    .cell-main { font-weight: 600; color: var(--ink); }
+    .cell-sub { font-size: 12px; color: var(--ink-muted); margin-top: 2px; }
+    .cell-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: var(--ink-secondary); }
+    .actions { display: flex; flex-wrap: wrap; gap: 6px; }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 4px; }
+
+    /* ---- Zone Bars ---- */
+    .bar-row { margin-bottom: 11px; }
+    .bar-row:last-child { margin-bottom: 0; }
+    .bar-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12.5px;
+      margin-bottom: 4px;
+    }
+    .bar-track {
+      height: 8px;
+      border-radius: 999px;
+      background: var(--surface-muted);
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--brand);
+    }
+
+    /* ---- Activity Feed ---- */
+    .feed-item {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 0;
+      border-bottom: 1px solid #edf2ef;
+    }
+    .feed-item:last-child { border-bottom: none; }
+
+    /* ---- Pagination ---- */
+    .pager {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 18px;
+      border-top: 1px solid var(--border);
+      font-size: 12.5px;
+      color: var(--ink-muted);
+    }
+    .pager-btns { display: flex; gap: 8px; }
+
+    /* ---- Category Summary Pills ---- */
+    .cat-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .cat-pill {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      min-width: 150px;
+    }
+
+    /* ---- Modal / Drawer ---- */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(16, 33, 28, 0.45);
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      z-index: 80;
+    }
+    .modal {
+      width: 100%;
+      max-width: 560px;
+      max-height: 88vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-md);
+    }
+    .modal-wide { max-width: 760px; }
+    .modal-head {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .modal-body { padding: 18px 20px; }
+    .modal-foot {
+      padding: 12px 20px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      background: #fafcfb;
+    }
+    .check-card {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 11px 12px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      margin-bottom: 8px;
+      cursor: pointer;
+    }
+    .check-card input { margin-top: 3px; accent-color: var(--brand); }
+
+    /* ---- Toast ---- */
+    .toast-stack {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 100;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-width: 360px;
+    }
+    .toast {
+      padding: 11px 14px;
+      border-radius: 10px;
+      background: var(--ink);
+      color: #fff;
+      font-size: 13px;
+      box-shadow: var(--shadow-md);
+    }
+    .toast-error { background: var(--danger); }
+    .toast-ok { background: var(--brand); }
+
+    .empty-state {
+      padding: 36px 20px;
+      text-align: center;
+      color: var(--ink-muted);
+    }
+
+    .sidebar-scrim {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(16, 33, 28, 0.35);
+      z-index: 35;
+    }
+
+    @media (max-width: 960px) {
+      .sidebar { transform: translateX(-100%); }
+      .sidebar.open { transform: translateX(0); }
+      .sidebar-scrim.open { display: block; }
+      .main-area { margin-left: 0; }
+      .menu-toggle { display: grid; }
+      .two-col { grid-template-columns: 1fr; }
+      .content { padding: 16px; }
+      .topbar { padding: 0 16px; }
+      .sync-label { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <!-- LOGIN VIEW -->
+  <section id="loginView" class="login-shell">
+    <div class="login-card">
+      <div class="brand-mark">
+        <div class="brand-badge" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 21s-6.5-5.6-6.5-11.2a6.5 6.5 0 1 1 13 0C18.5 15.4 12 21 12 21Z"/>
+            <circle cx="12" cy="9.8" r="2.4"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">Davel-Trace Admin</div>
+          <div class="brand-sub">Cổng quản trị dữ liệu trực tiếp</div>
+        </div>
+      </div>
+
+      <h1 class="login-heading">Đăng nhập quản trị viên</h1>
+      <p class="login-desc">Đồng bộ trực tiếp với máy chủ và cơ sở dữ liệu ứng dụng Davel-Trace.</p>
+
+      <div id="loginError" class="alert hidden" role="alert"></div>
+
+      <form id="loginForm">
+        <div class="field">
+          <label for="loginEmail">Email quản trị</label>
+          <input id="loginEmail" class="input" type="email" autocomplete="username" placeholder="hung.demo@davel.vn" required />
+        </div>
+        <div class="field">
+          <label for="loginPassword">Mật khẩu</label>
+          <input id="loginPassword" class="input" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu" required />
+        </div>
+        <button id="loginSubmit" type="submit" class="btn btn-primary btn-full">Đăng nhập</button>
+      </form>
+
+      <div id="googleBlock" class="hidden">
+        <div class="divider">hoặc</div>
+        <button id="googleLoginBtn" type="button" class="btn btn-secondary btn-full">
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#4285F4" d="M21.8 12.2c0-.7-.1-1.4-.2-2H12v3.9h5.5a4.7 4.7 0 0 1-2 3.1v2.6h3.3c1.9-1.8 3-4.4 3-7.6Z"/>
+            <path fill="#34A853" d="M12 22c2.7 0 5-.9 6.7-2.4l-3.3-2.6c-.9.6-2.1 1-3.4 1-2.6 0-4.8-1.8-5.6-4.2H3v2.7A10 10 0 0 0 12 22Z"/>
+            <path fill="#FBBC05" d="M6.4 13.8A6 6 0 0 1 6.1 12c0-.6.1-1.2.3-1.8V7.5H3a10 10 0 0 0 0 9l3.4-2.7Z"/>
+            <path fill="#EA4335" d="M12 6c1.5 0 2.8.5 3.9 1.5l2.9-2.9A10 10 0 0 0 3 7.5l3.4 2.7C7.2 7.8 9.4 6 12 6Z"/>
+          </svg>
+          Đăng nhập bằng Google
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ADMIN APP VIEW -->
+  <div id="appView" class="app-shell hidden">
+    <div id="sidebarScrim" class="sidebar-scrim"></div>
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-header">
+        <div class="brand-mark">
+          <div class="brand-badge" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 21s-6.5-5.6-6.5-11.2a6.5 6.5 0 1 1 13 0C18.5 15.4 12 21 12 21Z"/>
+              <circle cx="12" cy="9.8" r="2.4"/>
+            </svg>
+          </div>
+          <div>
+            <div class="brand-title">Davel-Trace</div>
+            <div class="brand-sub">Trang quản trị</div>
+          </div>
+        </div>
+      </div>
+
+      <nav class="nav-list" aria-label="Điều hướng quản trị">
+        <div class="nav-section">Vận hành</div>
+        <button class="nav-item active" data-tab="overview">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+          Tổng quan
+        </button>
+        <button class="nav-item" data-tab="accounts">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          Tài khoản
+        </button>
+        <button class="nav-item" data-tab="trips">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+          Chuyến đi &amp; Nhóm
+        </button>
+        <button class="nav-item" data-tab="expenses">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>
+          Chi tiêu
+        </button>
+
+        <div class="nav-section">Dữ liệu &amp; AI</div>
+        <button class="nav-item" data-tab="pois">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-6-5.2-6-10.5a6 6 0 1 1 12 0C18 15.8 12 21 12 21Z"/><circle cx="12" cy="10.5" r="2"/></svg>
+          Danh mục địa điểm
+        </button>
+        <button class="nav-item" data-tab="planning">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M6 9v6a3 3 0 0 0 3 3h6"/></svg>
+          Lịch sử lập lịch AI
+        </button>
+        <button class="nav-item" data-tab="audit">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>
+          Nhật ký hệ thống
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="admin-pill">
+          <div id="adminAvatar" class="avatar">AD</div>
+          <div class="admin-meta">
+            <div id="adminName" class="admin-name">Quản trị viên</div>
+            <div id="adminEmail" class="admin-email"></div>
+          </div>
+        </div>
+        <button id="logoutBtn" class="btn btn-secondary btn-full" style="height:34px;font-size:12.5px;">Đăng xuất</button>
+      </div>
+    </aside>
+
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="menuToggle" class="menu-toggle" aria-label="Mở menu">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+          </button>
+          <h2 id="pageTitle" class="page-title">Tổng quan hệ thống</h2>
+        </div>
+        <div class="topbar-right">
+          <span id="lastSync" class="sync-label">Đang đồng bộ...</span>
+          <button id="refreshBtn" class="btn btn-secondary btn-sm">Làm mới</button>
+        </div>
+      </header>
+
+      <main id="tabContainer" class="content"></main>
+    </div>
+  </div>
+
+  <!-- MODAL ROOT -->
+  <div id="modalRoot" class="modal-backdrop hidden" role="dialog" aria-modal="true"></div>
+
+  <!-- TOASTS -->
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+  <script>
+    (() => {
+      const STORAGE_KEY = "davel_admin_session_v1";
+      const PAGE_TITLES = {
+        overview: "Tổng quan hệ thống",
+        accounts: "Quản lý tài khoản",
+        trips: "Quản lý chuyến đi & nhóm",
+        expenses: "Theo dõi chi tiêu",
+        pois: "Danh mục địa điểm Đà Nẵng",
+        planning: "Lịch sử lập lịch AI",
+        audit: "Nhật ký bảo mật & hệ thống",
+      };
+      const ROLE_LABELS = {
+        administrator: "Quản trị viên",
+        data_curator: "Kiểm duyệt dữ liệu",
+        traveler: "Người dùng",
+      };
+      const STATUS_LABELS = {
+        active: "Hoạt động",
+        suspended: "Đã khóa",
+        unverified: "Chưa xác thực",
+        deletion_pending: "Chờ xóa",
+        anonymized: "Đã ẩn danh",
+        purged: "Đã xóa hẳn",
+      };
+      const TRIP_STATE_LABELS = {
+        available: "Đang hoạt động",
+        archived: "Đã lưu trữ",
+        deleted: "Đã xóa mềm",
+        purged: "Đã xóa vĩnh viễn",
+      };
+      const EXPENSE_CAT_LABELS = {
+        food: "Ẩm thực",
+        ticket: "Vé tham quan",
+        transport: "Di chuyển",
+        accommodation: "Lưu trú",
+        shopping: "Mua sắm",
+        other: "Khác",
+      };
+
+      const state = {
+        tokens: loadTokens(),
+        admin: null,
+        activeTab: "overview",
+        filters: {
+          accounts: { q: "", status: "all", role: "all", offset: 0, limit: 25 },
+          trips: { q: "", scope: "all", lifecycle_state: "non_purged", offset: 0, limit: 25 },
+          pois: { q: "", zone: "", category: "", status: "all", offset: 0, limit: 35 },
+          planning: { status: "all", kind: "all", offset: 0, limit: 30 },
+          expenses: { q: "", category: "all", offset: 0, limit: 30 },
+          audit: { category: "all", outcome: "all", offset: 0, limit: 40 },
+        },
+        poiZones: [],
+        poiCategories: [],
+      };
+
+      const $ = (id) => document.getElementById(id);
+
+      function loadTokens() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          return raw ? JSON.parse(raw) : null;
+        } catch {
+          return null;
+        }
+      }
+
+      function saveTokens(payload) {
+        if (!payload || !payload.access_token) {
+          localStorage.removeItem(STORAGE_KEY);
+          state.tokens = null;
+          return;
+        }
+        state.tokens = {
+          access_token: payload.access_token,
+          refresh_token: payload.refresh_token,
+        };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state.tokens));
+      }
+
+      function toast(message, kind = "ok") {
+        const node = document.createElement("div");
+        node.className = `toast ${kind === "error" ? "toast-error" : "toast-ok"}`;
+        node.textContent = message;
+        $("toastStack").appendChild(node);
+        setTimeout(() => node.remove(), 3800);
+      }
+
+      function fmtVnd(value) {
+        const num = Number(value || 0);
+        return `${Math.round(num).toLocaleString("vi-VN")} đ`;
+      }
+
+      function fmtDateTime(iso) {
+        if (!iso) return "—";
+        const d = new Date(iso);
+        if (Number.isNaN(d.getTime())) return iso;
+        return d.toLocaleString("vi-VN", {
+          day: "2-digit", month: "2-digit", year: "numeric",
+          hour: "2-digit", minute: "2-digit",
+        });
+      }
+
+      function fmtDate(iso) {
+        if (!iso) return "—";
+        const parts = String(iso).split("-");
+        if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`;
+        return iso;
+      }
+
+      function el(tag, attrs = {}, ...children) {
+        const node = document.createElement(tag);
+        for (const [key, val] of Object.entries(attrs || {})) {
+          if (val === null || val === undefined || val === false) continue;
+          if (key === "className") node.className = val;
+          else if (key === "style" && typeof val === "object") Object.assign(node.style, val);
+          else if (key.startsWith("on") && typeof val === "function") {
+            node.addEventListener(key.slice(2).toLowerCase(), val);
+          } else {
+            node.setAttribute(key, val === true ? "" : String(val));
+          }
+        }
+        for (const child of children.flat()) {
+          if (child === null || child === undefined || child === false) continue;
+          node.appendChild(typeof child === "string" || typeof child === "number"
+            ? document.createTextNode(String(child))
+            : child);
+        }
+        return node;
+      }
+
+      function chip(text, variant = "") {
+        return el("span", { className: `chip ${variant}`.trim() }, text);
+      }
+
+      function statusChip(status) {
+        const map = {
+          active: "chip-ok",
+          suspended: "chip-danger",
+          unverified: "chip-warn",
+          deletion_pending: "chip-warn",
+          available: "chip-ok",
+          archived: "chip-warn",
+          deleted: "chip-danger",
+          purged: "chip-danger",
+          completed: "chip-ok",
+          failed: "chip-danger",
+          running: "chip-info",
+          success: "chip-ok",
+          denied: "chip-danger",
+          ineligible: "chip-warn",
+          excluded: "chip-danger",
+        };
+        const label = STATUS_LABELS[status] || TRIP_STATE_LABELS[status] || (
+          status === "completed" ? "Thành công" :
+          status === "failed" ? "Thất bại" :
+          status === "running" ? "Đang xử lý" :
+          status === "excluded" ? "Đã loại trừ" :
+          status === "success" ? "Thành công" :
+          status === "denied" ? "Từ chối" : status
+        );
+        return chip(label, map[status] || "");
+      }
+
+      function roleChip(role) {
+        const variant = role === "administrator" ? "chip-brand" : role === "data_curator" ? "chip-info" : "";
+        return chip(ROLE_LABELS[role] || role, variant);
+      }
+
+      async function tryRefresh() {
+        if (!state.tokens || !state.tokens.refresh_token) return false;
+        const res = await fetch("/v1/auth/refresh", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ refresh_token: state.tokens.refresh_token }),
+        });
+        if (!res.ok) return false;
+        const data = await res.json();
+        saveTokens(data);
+        return true;
+      }
+
+      function extractErrorMessage(data, status) {
+        if (!data || typeof data !== "object") return `Lỗi máy chủ (${status})`;
+        if (typeof data.message === "string" && data.message) return data.message;
+        if (data.error && typeof data.error === "object" && typeof data.error.message === "string") {
+          return data.error.message;
+        }
+        if (typeof data.detail === "string" && data.detail) return data.detail;
+        return `Lỗi máy chủ (${status})`;
+      }
+
+      async function api(path, options = {}, allowRetry = true) {
+        const headers = { ...(options.headers || {}) };
+        if (options.body && !headers["Content-Type"]) {
+          headers["Content-Type"] = "application/json";
+        }
+        if (state.tokens && state.tokens.access_token) {
+          headers["Authorization"] = `Bearer ${state.tokens.access_token}`;
+        }
+        const res = await fetch(path, { ...options, headers });
+        if (res.status === 401 && allowRetry && (await tryRefresh())) {
+          return api(path, options, false);
+        }
+        const text = await res.text();
+        let data = {};
+        try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }
+        if (!res.ok) {
+          const err = new Error(extractErrorMessage(data, res.status));
+          err.status = res.status;
+          err.code = typeof data.error === "string" ? data.error : (data.error && data.error.code);
+          throw err;
+        }
+        return data;
+      }
+
+      function showLoginError(message) {
+        const box = $("loginError");
+        if (!message) {
+          box.classList.add("hidden");
+          box.textContent = "";
+        } else {
+          box.textContent = message;
+          box.classList.remove("hidden");
+        }
+      }
+
+      function showLoginView() {
+        $("appView").classList.add("hidden");
+        $("loginView").classList.remove("hidden");
+      }
+
+      function showAppView() {
+        $("loginView").classList.add("hidden");
+        $("appView").classList.remove("hidden");
+        const admin = state.admin || {};
+        const name = admin.display_name || admin.email || "Quản trị viên";
+        $("adminName").textContent = name;
+        $("adminEmail").textContent = admin.email || "";
+        const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((s) => s[0].toUpperCase()).join("") || "AD";
+        $("adminAvatar").textContent = initials;
+      }
+
+      async function verifyAdminSession() {
+        if (!state.tokens || !state.tokens.access_token) {
+          showLoginView();
+          return false;
+        }
+        try {
+          const res = await api("/v1/admin/me");
+          state.admin = res.admin;
+          showAppView();
+          await renderActiveTab();
+          return true;
+        } catch (err) {
+          if (err.status === 403 && state.tokens && state.tokens.access_token) {
+            fetch("/v1/account/logout", {
+              method: "POST",
+              headers: { Authorization: `Bearer ${state.tokens.access_token}` },
+            }).catch(() => {});
+          }
+          saveTokens(null);
+          state.admin = null;
+          showLoginView();
+          if (err.status === 403) {
+            showLoginError(err.message || "Tài khoản này chưa được cấp quyền quản trị viên.");
+          }
+          return false;
+        }
+      }
+
+      async function checkCapabilities() {
+        try {
+          const res = await fetch("/v1/auth/capabilities");
+          if (!res.ok) return;
+          const cap = await res.json();
+          if (cap.google_sign_in) {
+            $("googleBlock").classList.remove("hidden");
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      function openGoogleLogin() {
+        showLoginError("");
+        const origin = window.location.origin;
+        const url = `/v1/auth/google/start?origin=${encodeURIComponent(origin)}&terms_accepted=true`;
+        const popup = window.open(url, "davel_google_admin", "width=500,height=640,noopener=no");
+        if (!popup) {
+          showLoginError("Trình duyệt đang chặn cửa sổ bật lên. Hãy cho phép popup để đăng nhập Google.");
+          return;
+        }
+        const onMessage = async (event) => {
+          if (event.origin !== origin) return;
+          const payload = event.data;
+          if (!payload || payload.type !== "davel.google") return;
+          window.removeEventListener("message", onMessage);
+          if (payload.error) {
+            showLoginError(payload.message || "Đăng nhập Google chưa thành công.");
+            return;
+          }
+          if (!payload.handoff) return;
+          try {
+            const ex = await fetch("/v1/auth/google/exchange", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ handoff: payload.handoff }),
+            });
+            const data = await ex.json();
+            if (!ex.ok) {
+              throw new Error(extractErrorMessage(data, ex.status));
+            }
+            saveTokens(data);
+            await verifyAdminSession();
+          } catch (err) {
+            showLoginError(err.message);
+          }
+        };
+        window.addEventListener("message", onMessage);
+      }
+
+      function closeModal() {
+        const root = $("modalRoot");
+        root.classList.add("hidden");
+        root.innerHTML = "";
+      }
+
+      function openModal(title, bodyNodes, footerNodes, { wide = false } = {}) {
+        const root = $("modalRoot");
+        root.innerHTML = "";
+        const closeBtn = el("button", {
+          className: "btn btn-secondary btn-sm",
+          type: "button",
+          onClick: closeModal,
+        }, "Đóng");
+        const modal = el(
+          "div",
+          { className: `modal ${wide ? "modal-wide" : ""}`.trim(), onClick: (e) => e.stopPropagation() },
+          el("div", { className: "modal-head" }, el("h3", { className: "card-title" }, title), closeBtn),
+          el("div", { className: "modal-body" }, bodyNodes),
+          footerNodes && footerNodes.length ? el("div", { className: "modal-foot" }, footerNodes) : null
+        );
+        root.onclick = closeModal;
+        root.appendChild(modal);
+        root.classList.remove("hidden");
+      }
+
+      function updateSyncTime() {
+        const now = new Date();
+        $("lastSync").textContent = `Cập nhật lúc ${now.toLocaleTimeString("vi-VN")}`;
+      }
+
+      function renderPager(total, limit, offset, onPage) {
+        const start = total === 0 ? 0 : offset + 1;
+        const end = Math.min(total, offset + limit);
+        return el(
+          "div",
+          { className: "pager" },
+          el("span", {}, `Hiển thị ${start}–${end} trong tổng số ${total} bản ghi`),
+          el(
+            "div",
+            { className: "pager-btns" },
+            el("button", {
+              className: "btn btn-secondary btn-sm",
+              disabled: offset <= 0,
+              onClick: () => onPage(Math.max(0, offset - limit)),
+            }, "Trang trước"),
+            el("button", {
+              className: "btn btn-secondary btn-sm",
+              disabled: offset + limit >= total,
+              onClick: () => onPage(offset + limit),
+            }, "Trang sau")
+          )
+        );
+      }
+
+      /* ================= OVERVIEW TAB ================= */
+      async function renderOverview(root) {
+        const data = await api("/v1/admin/overview");
+        const m = data.metrics;
+        const c = data.catalog;
+        const r = data.readiness;
+
+        // Health strip
+        const healthStrip = el(
+          "div",
+          { className: "health-strip" },
+          el("span", { className: "health-title" }, "Trạng thái máy chủ:"),
+          el("span", { className: `chip ${r.status === "ready" ? "chip-ok" : "chip-danger"}` },
+            el("span", { className: "dot" }),
+            r.status === "ready" ? `Sẵn sàng (${r.mode})` : `Chưa sẵn sàng (${r.mode})`
+          ),
+          ...(r.components || []).map((comp) => {
+            const cls = comp.status === "ready" ? "chip-ok" : comp.status === "degraded" ? "chip-warn" : "chip-danger";
+            const labelMap = { database: "PostgreSQL", schema: "Schema", catalog: "Catalog", osrm: "OSRM", ai: "LLM AI" };
+            const extra = comp.version ? ` · ${comp.version}` : comp.revision ? ` · ${comp.revision}` : "";
+            return el("span", { className: `chip ${cls}` },
+              el("span", { className: "dot" }),
+              `${labelMap[comp.name] || comp.name}${extra}`
+            );
+          })
+        );
+
+        // KPI grid
+        const kpis = [
+          {
+            label: "Tài khoản người dùng",
+            value: m.accounts.total.toLocaleString("vi-VN"),
+            meta: `${m.accounts.active} hoạt động · ${m.accounts.admins} quản trị · ${m.accounts.google_linked} Google`,
+          },
+          {
+            label: "Phiên đăng nhập hoạt động",
+            value: m.sessions.active.toLocaleString("vi-VN"),
+            meta: `${m.accounts.suspended} tài khoản đang khóa · ${m.accounts.unverified} chờ xác thực`,
+          },
+          {
+            label: "Chuyến đi (Cá nhân & Nhóm)",
+            value: m.trips.total.toLocaleString("vi-VN"),
+            meta: `${m.trips.personal_trips} cá nhân · ${m.trips.group_trips} nhóm · ${m.trips.archived} lưu trữ`,
+          },
+          {
+            label: "Chi tiêu đã ghi nhận",
+            value: fmtVnd(m.expenses.combined_total_vnd),
+            meta: `${m.expenses.personal_count} mục cá nhân · ${m.expenses.group_count} mục nhóm`,
+          },
+          {
+            label: "Lượt lập lịch AI",
+            value: m.planning.total_requests.toLocaleString("vi-VN"),
+            meta: `${m.planning.completed} thành công · ${m.planning.failed} lỗi · ${m.planning.active_plans} lịch đang chốt`,
+          },
+          {
+            label: `Địa điểm (${c.snapshot || "danang"})`,
+            value: `${c.active.toLocaleString("vi-VN")} / ${c.total.toLocaleString("vi-VN")}`,
+            meta: `${c.excluded} đã loại trừ · ${c.verified} đã xác minh`,
+          },
+        ];
+
+        const kpiGrid = el(
+          "div",
+          { className: "kpi-grid" },
+          ...kpis.map((k) =>
+            el("div", { className: "kpi-card" },
+              el("div", { className: "kpi-label" }, k.label),
+              el("div", { className: "kpi-value" }, k.value),
+              el("div", { className: "kpi-meta" }, k.meta)
+            )
+          )
+        );
+
+        // Zone bars
+        const maxZone = Math.max(1, ...(c.by_zone || []).map((z) => z.active));
+        const zoneCard = el(
+          "div",
+          { className: "card" },
+          el("div", { className: "card-header" },
+            el("div", {},
+              el("h3", { className: "card-title" }, "Phân bố địa điểm theo 6 khu vực Đà Nẵng"),
+              el("div", { className: "card-sub" }, `Snapshot hiện hành: ${c.snapshot} (${c.active} điểm đang dùng cho bộ giải AI)`)
+            ),
+            el("button", {
+              className: "btn btn-secondary btn-sm",
+              onClick: () => switchTab("pois"),
+            }, "Xem danh mục")
+          ),
+          el("div", { className: "card-body" },
+            ...(c.by_zone || []).map((z) =>
+              el("div", { className: "bar-row" },
+                el("div", { className: "bar-head" },
+                  el("span", { style: { fontWeight: 600 } }, z.label),
+                  el("span", { style: { color: "var(--ink-secondary)" } }, `${z.active} hoạt động` + (z.excluded ? ` · ${z.excluded} loại trừ` : ""))
+                ),
+                el("div", { className: "bar-track" },
+                  el("div", { className: "bar-fill", style: { width: `${Math.max(4, Math.round((z.active / maxZone) * 100))}%` } })
+                )
+              )
+            )
+          )
+        );
+
+        // Recent audit feed
+        const activityCard = el(
+          "div",
+          { className: "card" },
+          el("div", { className: "card-header" },
+            el("div", {},
+              el("h3", { className: "card-title" }, "Hoạt động hệ thống gần nhất"),
+              el("div", { className: "card-sub" }, `${m.audit.events_24h} sự kiện trong 24 giờ qua`)
+            ),
+            el("button", {
+              className: "btn btn-secondary btn-sm",
+              onClick: () => switchTab("audit"),
+            }, "Xem tất cả")
+          ),
+          el("div", { className: "card-body" },
+            ...(m.recent_activity && m.recent_activity.length
+              ? m.recent_activity.map((ev) =>
+                  el("div", { className: "feed-item" },
+                    el("div", {},
+                      el("div", { className: "cell-main" }, ev.category),
+                      el("div", { className: "cell-sub" }, `${ev.email} · ${fmtDateTime(ev.occurred_at)}`)
+                    ),
+                    statusChip(ev.outcome)
+                  )
+                )
+              : [el("div", { className: "empty-state" }, "Chưa có nhật ký hoạt động.")])
+          )
+        );
+
+        root.replaceChildren(healthStrip, kpiGrid, el("div", { className: "two-col" }, zoneCard, activityCard));
+      }
+
+      /* ================= ACCOUNTS TAB ================= */
+      async function renderAccounts(root) {
+        const f = state.filters.accounts;
+        const params = new URLSearchParams({
+          q: f.q, status: f.status, role: f.role, limit: String(f.limit), offset: String(f.offset),
+        });
+        const data = await api(`/v1/admin/accounts?${params}`);
+
+        const searchInput = el("input", {
+          className: "input",
+          type: "search",
+          placeholder: "Tìm theo email hoặc tên...",
+          value: f.q,
+          onKeydown: (e) => {
+            if (e.key === "Enter") {
+              f.q = e.target.value;
+              f.offset = 0;
+              renderActiveTab();
+            }
+          },
+        });
+        const statusSel = el("select", {
+          className: "select",
+          onChange: (e) => { f.status = e.target.value; f.offset = 0; renderActiveTab(); },
+        },
+          el("option", { value: "all", selected: f.status === "all" }, "Mọi trạng thái"),
+          el("option", { value: "active", selected: f.status === "active" }, "Hoạt động"),
+          el("option", { value: "suspended", selected: f.status === "suspended" }, "Đã khóa"),
+          el("option", { value: "unverified", selected: f.status === "unverified" }, "Chưa xác thực"),
+          el("option", { value: "deletion_pending", selected: f.status === "deletion_pending" }, "Chờ xóa")
+        );
+        const roleSel = el("select", {
+          className: "select",
+          onChange: (e) => { f.role = e.target.value; f.offset = 0; renderActiveTab(); },
+        },
+          el("option", { value: "all", selected: f.role === "all" }, "Mọi vai trò"),
+          el("option", { value: "administrator", selected: f.role === "administrator" }, "Quản trị viên"),
+          el("option", { value: "data_curator", selected: f.role === "data_curator" }, "Kiểm duyệt dữ liệu"),
+          el("option", { value: "traveler", selected: f.role === "traveler" }, "Người dùng")
+        );
+        const searchBtn = el("button", {
+          className: "btn btn-primary btn-sm",
+          style: { height: "36px" },
+          onClick: () => { f.q = searchInput.value; f.offset = 0; renderActiveTab(); },
+        }, "Lọc");
+
+        const tbody = el("tbody", {},
+          ...(data.items.length ? data.items.map((acc) => {
+            const isSelf = state.admin && state.admin.account_id === acc.account_id;
+            const canToggleStatus = acc.status !== "anonymized" && acc.status !== "purged";
+            const nextStatus = acc.status === "active" ? "suspended" : "active";
+            const toggleLabel = acc.status === "active" ? "Khóa" : acc.status === "unverified" ? "Kích hoạt" : "Mở khóa";
+
+            return el("tr", {},
+              el("td", {},
+                el("div", { className: "cell-main" }, acc.display_name || "(Chưa đặt tên)", isSelf ? " · Bạn" : ""),
+                el("div", { className: "cell-sub" }, acc.email),
+                acc.google_linked ? el("div", { style: { marginTop: "4px" } }, chip("Liên kết Google", "chip-info")) : null
+              ),
+              el("td", {}, statusChip(acc.status)),
+              el("td", {}, el("div", { className: "badge-row" }, ...acc.roles.map(roleChip))),
+              el("td", {},
+                el("div", {}, `${acc.active_session_count} phiên đang mở`),
+                el("div", { className: "cell-sub" }, `${acc.trip_count} chuyến đi`)
+              ),
+              el("td", {}, fmtDateTime(acc.created_at)),
+              el("td", {},
+                el("div", { className: "actions" },
+                  el("button", {
+                    className: "btn btn-secondary btn-sm",
+                    onClick: () => openRoleModal(acc),
+                  }, "Phân quyền"),
+                  canToggleStatus ? el("button", {
+                    className: `btn btn-sm ${nextStatus === "suspended" ? "btn-danger" : "btn-secondary"}`,
+                    disabled: isSelf && nextStatus === "suspended",
+                    onClick: () => confirmAccountStatus(acc, nextStatus, toggleLabel),
+                  }, toggleLabel) : null,
+                  el("button", {
+                    className: "btn btn-secondary btn-sm",
+                    disabled: acc.active_session_count === 0,
+                    onClick: () => confirmRevokeSessions(acc),
+                  }, "Thu hồi phiên")
+                )
+              )
+            );
+          }) : [el("tr", {}, el("td", { colSpan: "6" }, el("div", { className: "empty-state" }, "Không tìm thấy tài khoản phù hợp.")))])
+        );
+
+        const card = el("div", { className: "card" },
+          el("div", { className: "toolbar" },
+            searchInput, statusSel, roleSel, searchBtn,
+            el("div", { className: "toolbar-spacer" }),
+            el("span", { className: "count-pill" }, `${data.total} tài khoản`)
+          ),
+          el("div", { className: "table-wrap" },
+            el("table", {},
+              el("thead", {}, el("tr", {},
+                el("th", {}, "Người dùng"),
+                el("th", {}, "Trạng thái"),
+                el("th", {}, "Vai trò"),
+                el("th", {}, "Sử dụng"),
+                el("th", {}, "Ngày tạo"),
+                el("th", {}, "Thao tác")
+              )),
+              tbody
+            )
+          ),
+          renderPager(data.total, data.limit, data.offset, (next) => { f.offset = next; renderActiveTab(); })
+        );
+        root.replaceChildren(card);
+      }
+
+      function openRoleModal(acc) {
+        const selected = new Set(acc.roles);
+        selected.add("traveler");
+        const defs = [
+          { id: "traveler", title: "Người dùng (traveler)", desc: "Vai trò cơ bản để sử dụng ứng dụng di động.", locked: true },
+          { id: "data_curator", title: "Kiểm duyệt dữ liệu (data_curator)", desc: "Quyền tra cứu, đối chiếu và kiểm định chất lượng dữ liệu địa điểm." },
+          { id: "administrator", title: "Quản trị viên (administrator)", desc: "Toàn quyền truy cập cổng quản trị, quản lý tài khoản và chuyến đi." },
+        ];
+        const body = el("div", {},
+          el("p", { style: { marginTop: 0, color: "var(--ink-secondary)" } },
+            `Cập nhật phân quyền cho `, el("strong", {}, acc.email)
+          ),
+          ...defs.map((d) => {
+            const cb = el("input", {
+              type: "checkbox",
+              checked: selected.has(d.id),
+              disabled: d.locked,
+              onChange: (e) => {
+                if (e.target.checked) selected.add(d.id);
+                else selected.delete(d.id);
+              },
+            });
+            return el("label", { className: "check-card" },
+              cb,
+              el("div", {},
+                el("div", { className: "cell-main" }, d.title),
+                el("div", { className: "cell-sub" }, d.desc)
+              )
+            );
+          })
+        );
+        const saveBtn = el("button", {
+          className: "btn btn-primary",
+          onClick: async () => {
+            saveBtn.disabled = true;
+            try {
+              await api(`/v1/admin/accounts/${acc.account_id}/roles`, {
+                method: "PUT",
+                body: JSON.stringify({ roles: Array.from(selected) }),
+              });
+              closeModal();
+              toast(`Đã cập nhật vai trò cho ${acc.email}.`);
+              await renderActiveTab();
+            } catch (err) {
+              toast(err.message, "error");
+              saveBtn.disabled = false;
+            }
+          },
+        }, "Lưu phân quyền");
+        openModal("Phân quyền tài khoản", body, [
+          el("button", { className: "btn btn-secondary", onClick: closeModal }, "Hủy"),
+          saveBtn,
+        ]);
+      }
+
+      function confirmAccountStatus(acc, nextStatus, label) {
+        const desc = nextStatus === "suspended"
+          ? `Khóa tài khoản ${acc.email}? Toàn bộ phiên đăng nhập hiện tại của tài khoản này sẽ bị đăng xuất ngay lập tức.`
+          : `Kích hoạt lại tài khoản ${acc.email} về trạng thái hoạt động bình thường?`;
+        const okBtn = el("button", {
+          className: `btn ${nextStatus === "suspended" ? "btn-danger-solid" : "btn-primary"}`,
+          onClick: async () => {
+            okBtn.disabled = true;
+            try {
+              await api(`/v1/admin/accounts/${acc.account_id}/status`, {
+                method: "PATCH",
+                body: JSON.stringify({ status: nextStatus }),
+              });
+              closeModal();
+              toast(`Đã ${label.toLowerCase()} tài khoản ${acc.email}.`);
+              await renderActiveTab();
+            } catch (err) {
+              toast(err.message, "error");
+              okBtn.disabled = false;
+            }
+          },
+        }, label);
+        openModal(`${label} tài khoản`, el("p", { style: { margin: 0 } }, desc), [
+          el("button", { className: "btn btn-secondary", onClick: closeModal }, "Hủy"),
+          okBtn,
+        ]);
+      }
+
+      function confirmRevokeSessions(acc) {
+        const okBtn = el("button", {
+          className: "btn btn-danger-solid",
+          onClick: async () => {
+            okBtn.disabled = true;
+            try {
+              const res = await api(`/v1/admin/accounts/${acc.account_id}/revoke-sessions`, { method: "POST" });
+              closeModal();
+              toast(`Đã thu hồi ${res.revoked_count} phiên đăng nhập của ${acc.email}.`);
+              await renderActiveTab();
+            } catch (err) {
+              toast(err.message, "error");
+              okBtn.disabled = false;
+            }
+          },
+        }, "Thu hồi tất cả phiên");
+        openModal("Thu hồi phiên đăng nhập", el("p", { style: { margin: 0 } },
+          `Đăng xuất cưỡng bức tất cả ${acc.active_session_count} thiết bị đang đăng nhập của ${acc.email}?`
+        ), [
+          el("button", { className: "btn btn-secondary", onClick: closeModal }, "Hủy"),
+          okBtn,
+        ]);
+      }
+
+      /* ================= TRIPS TAB ================= */
+      async function renderTrips(root) {
+        const f = state.filters.trips;
+        const params = new URLSearchParams({
+          q: f.q, scope: f.scope, lifecycle_state: f.lifecycle_state,
+          limit: String(f.limit), offset: String(f.offset),
+        });
+        const data = await api(`/v1/admin/trips?${params}`);
+
+        const searchInput = el("input", {
+          className: "input",
+          type: "search",
+          placeholder: "Tìm tên chuyến hoặc email chủ sở hữu...",
+          value: f.q,
+          onKeydown: (e) => {
+            if (e.key === "Enter") { f.q = e.target.value; f.offset = 0; renderActiveTab(); }
+          },
+        });
+        const scopeSel = el("select", {
+          className: "select",
+          onChange: (e) => { f.scope = e.target.value; f.offset = 0; renderActiveTab(); },
+        },
+          el("option", { value: "all", selected: f.scope === "all" }, "Cá nhân & Nhóm"),
+          el("option", { value: "personal", selected: f.scope === "personal" }, "Chỉ chuyến cá nhân"),
+          el("option", { value: "group", selected: f.scope === "group" }, "Chỉ chuyến đi nhóm")
+        );
+        const stateSel = el("select", {
+          className: "select",
+          onChange: (e) => { f.lifecycle_state = e.target.value; f.offset = 0; renderActiveTab(); },
+        },
+          el("option", { value: "non_purged", selected: f.lifecycle_state === "non_purged" }, "Đang hiển thị (trừ xóa hẳn)"),
+          el("option", { value: "available", selected: f.lifecycle_state === "available" }, "Đang hoạt động"),
+          el("option", { value: "archived", selected: f.lifecycle_state === "archived" }, "Đã lưu trữ"),
+          el("option", { value: "deleted", selected: f.lifecycle_state === "deleted" }, "Đã xóa mềm"),
+          el("option", { value: "purged", selected: f.lifecycle_state === "purged" }, "Đã xóa vĩnh viễn"),
+          el("option", { value: "all", selected: f.lifecycle_state === "all" }, "Tất cả trạng thái")
+        );
+        const searchBtn = el("button", {
+          className: "btn btn-primary btn-sm",
+          style: { height: "36px" },
+          onClick: () => { f.q = searchInput.value; f.offset = 0; renderActiveTab(); },
+        }, "Lọc");
+
+        const tbody = el("tbody", {},
+          ...(data.items.length ? data.items.map((t) => {
+            const actionBtns = [
+              el("button", { className: "btn btn-secondary btn-sm", onClick: () => openTripDetail(t.trip_id) }, "Chi tiết"),
+            ];
+            if (t.lifecycle_state === "available") {
+              actionBtns.push(el("button", { className: "btn btn-secondary btn-sm", onClick: () => confirmTripAction(t, "archive", "Lưu trữ") }, "Lưu trữ"));
+            }
+            if (t.lifecycle_state === "archived" || t.lifecycle_state === "deleted") {
+              actionBtns.push(el("button", { className: "btn btn-secondary btn-sm", onClick: () => confirmTripAction(t, "restore", "Khôi phục") }, "Khôi phục"));
+            }
+            if (t.lifecycle_state !== "purged") {
+              actionBtns.push(el("button", { className: "btn btn-danger btn-sm", onClick: () => confirmTripAction(t, "purge", "Xóa hẳn") }, "Xóa hẳn"));
+            }
+
+            return el("tr", {},
+              el("td", {},
+                el("div", { className: "cell-main" }, t.title),
+                el("div", { className: "badge-row", style: { marginTop: "4px" } },
+                  t.is_group
+                    ? chip(`Nhóm · ${t.member_count} TV · ${t.message_count} tin`, "chip-brand")
+                    : chip("Cá nhân")
+                )
+              ),
+              el("td", {},
+                el("div", { className: "cell-main" }, t.owner_name || "(Chưa đặt tên)"),
+                el("div", { className: "cell-sub" }, t.owner_email)
+              ),
+              el("td", {},
+                el("div", {}, `${fmtDate(t.start_date)} → ${fmtDate(t.end_date)}`),
+                el("div", { className: "cell-sub" }, `${t.traveler_count} người`)
+              ),
+              el("td", {},
+                el("div", {}, t.indicative_budget ? `NS: ${fmtVnd(t.indicative_budget)}` : "NS: Chưa đặt"),
+                el("div", { className: "cell-sub" }, `Đã chi: ${fmtVnd(t.expense_total_vnd)}`)
+              ),
+              el("td", {},
+                el("div", {}, `${t.planning_request_count} lượt lập lịch`),
+                el("div", { className: "cell-sub" }, t.active_version_ordinal ? `Đang chốt v${t.active_version_ordinal}` : "Chưa chốt lịch")
+              ),
+              el("td", {}, statusChip(t.lifecycle_state)),
+              el("td", {}, el("div", { className: "actions" }, ...actionBtns))
+            );
+          }) : [el("tr", {}, el("td", { colSpan: "7" }, el("div", { className: "empty-state" }, "Không có chuyến đi nào khớp bộ lọc.")))])
+        );
+
+        const card = el("div", { className: "card" },
+          el("div", { className: "toolbar" },
+            searchInput, scopeSel, stateSel, searchBtn,
+            el("div", { className: "toolbar-spacer" }),
+            el("span", { className: "count-pill" }, `${data.total} chuyến đi`)
+          ),
+          el("div", { className: "table-wrap" },
+            el("table", {},
+              el("thead", {}, el("tr", {},
+                el("th", {}, "Chuyến đi"),
+                el("th", {}, "Chủ sở hữu"),
+                el("th", {}, "Thời gian"),
+                el("th", {}, "Ngân sách & Chi tiêu"),
+                el("th", {}, "Lập lịch AI"),
+                el("th", {}, "Trạng thái"),
+                el("th", {}, "Thao tác")
+              )),
+              tbody
+            )
+          ),
+          renderPager(data.total, data.limit, data.offset, (next) => { f.offset = next; renderActiveTab(); })
+        );
+        root.replaceChildren(card);
+      }
+
+      async function openTripDetail(tripId) {
+        try {
+          const d = await api(`/v1/admin/trips/${tripId}`);
+          const sections = [
+            el("div", { className: "kpi-grid", style: { marginBottom: "14px" } },
+              el("div", { className: "kpi-card" },
+                el("div", { className: "kpi-label" }, "Chủ sở hữu"),
+                el("div", { className: "cell-main", style: { marginTop: "4px" } }, d.owner_name || d.owner_email),
+                el("div", { className: "cell-sub" }, d.owner_email)
+              ),
+              el("div", { className: "kpi-card" },
+                el("div", { className: "kpi-label" }, "Thời gian & Giờ đi"),
+                el("div", { className: "cell-main", style: { marginTop: "4px" } }, `${fmtDate(d.start_date)} → ${fmtDate(d.end_date)}`),
+                el("div", { className: "cell-sub" }, `${d.day_start.slice(0, 5)}–${d.day_end.slice(0, 5)} · ${d.traveler_count} người`)
+              ),
+              el("div", { className: "kpi-card" },
+                el("div", { className: "kpi-label" }, "Chi phí"),
+                el("div", { className: "cell-main", style: { marginTop: "4px" } }, fmtVnd(d.expense_total_vnd)),
+                el("div", { className: "cell-sub" }, d.indicative_budget ? `Ngân sách: ${fmtVnd(d.indicative_budget)}` : "Không giới hạn ngân sách")
+              )
+            ),
+          ];
+
+          if (d.group_members && d.group_members.length) {
+            sections.push(
+              el("h4", { style: { margin: "12px 0 8px" } }, `Thành viên nhóm (${d.group_members.length})`),
+              el("div", { className: "badge-row", style: { marginBottom: "14px" } },
+                ...d.group_members.map((gm) =>
+                  chip(`${gm.display_name}${gm.is_owner ? " (Trưởng nhóm)" : ""}${!gm.active ? " · Đã rời" : ""}`, gm.active ? "chip-brand" : "")
+                )
+              )
+            );
+          }
+
+          sections.push(el("h4", { style: { margin: "12px 0 8px" } }, "Lịch trình theo ngày"));
+          if (d.days && d.days.length) {
+            for (const day of d.days) {
+              sections.push(
+                el("div", { className: "card", style: { marginBottom: "10px" } },
+                  el("div", { className: "card-header", style: { padding: "10px 14px" } },
+                    el("strong", {}, `Ngày ${day.position + 1} · ${fmtDate(day.date)}`),
+                    el("span", { className: "cell-sub" }, `${day.activities.length} hoạt động`)
+                  ),
+                  el("div", { className: "card-body", style: { padding: "10px 14px" } },
+                    ...(day.activities.length
+                      ? day.activities.map((a) =>
+                          el("div", { className: "feed-item" },
+                            el("div", {},
+                              el("div", { className: "cell-main" }, a.title),
+                              el("div", { className: "cell-sub" },
+                                `${a.start_time ? a.start_time.slice(0, 5) : "--:--"}–${a.end_time ? a.end_time.slice(0, 5) : "--:--"}` +
+                                (a.estimated_cost ? ` · Dự kiến ${fmtVnd(a.estimated_cost)}` : "")
+                              )
+                            ),
+                            chip(a.kind)
+                          )
+                        )
+                      : [el("div", { className: "cell-sub" }, "Chưa có hoạt động trong ngày này.")])
+                  )
+                )
+              );
+            }
+          }
+
+          if (d.recent_expenses && d.recent_expenses.length) {
+            sections.push(
+              el("h4", { style: { margin: "14px 0 8px" } }, "Chi tiêu gần đây"),
+              ...d.recent_expenses.map((ex) =>
+                el("div", { className: "feed-item" },
+                  el("div", {},
+                    el("div", { className: "cell-main" }, ex.label),
+                    el("div", { className: "cell-sub" }, `${EXPENSE_CAT_LABELS[ex.category] || ex.category} · ${fmtDateTime(ex.spent_at)}`)
+                  ),
+                  el("strong", {}, fmtVnd(ex.amount_vnd))
+                )
+              )
+            );
+          }
+
+          openModal(`Chi tiết chuyến đi · ${d.title}`, el("div", {}, ...sections), [
+            el("button", { className: "btn btn-secondary", onClick: closeModal }, "Đóng"),
+          ], { wide: true });
+        } catch (err) {
+          toast(err.message, "error");
+        }
+      }
+
+      function confirmTripAction(trip, action, label) {
+        const msg = action === "purge"
+          ? `Xóa vĩnh viễn chuyến đi "${trip.title}" của ${trip.owner_email}? Hành động này sẽ ẩn chuyến đi khỏi toàn bộ ứng dụng và tách phòng nhóm liên quan.`
+          : action === "archive"
+          ? `Chuyển chuyến đi "${trip.title}" vào kho lưu trữ?`
+          : `Khôi phục chuyến đi "${trip.title}" về trạng thái hoạt động (dạng cá nhân)?`;
+        const okBtn = el("button", {
+          className: `btn ${action === "purge" ? "btn-danger-solid" : "btn-primary"}`,
+          onClick: async () => {
+            okBtn.disabled = true;
+            try {
+              await api(`/v1/admin/trips/${trip.trip_id}/lifecycle`, {
+                method: "POST",
+                body: JSON.stringify({ action }),
+              });
+              closeModal();
+              toast(`Đã ${label.toLowerCase()} chuyến đi "${trip.title}".`);
+              await renderActiveTab();
+            } catch (err) {
+              toast(err.message, "error");
+              okBtn.disabled = false;
+            }
+          },
+        }, label);
+        openModal(`${label} chuyến đi`, el("p", { style: { margin: 0 } }, msg), [
+          el("button", { className: "btn btn-secondary", onClick: closeModal }, "Hủy"),
+          okBtn,
+        ]);
+      }
+
+      /* ================= POIS TAB ================= */
+      async function renderPois(root) {
+        const f = state.filters.pois;
+        const params = new URLSearchParams({
+          q: f.q, zone: f.zone, category: f.category, status: f.status,
+          limit: String(f.limit), offset: String(f.offset),
+        });
+        const data = await api(`/v1/admin/pois?${params}`);
+        if (data.summary) {
+          state.poiZones = data.summary.by_zone || [];
+          state.poiCategories = data.summary.by_category || [];
+        }
+
+        const searchInput = el("input", {
+          className: "input",
+          type: "search",
+          placeholder: "Tìm tên địa điểm, POI ID hoặc lý do...",
+          value: f.q,
+          onKeydown: (e) => {
+            if (e.key === "Enter") { f.q = e.target.value; f.offset = 0; renderActiveTab(); }
+          },
+        });
+        const zoneSel = el("select", {
+          className: "select",
+          onChange: (e) => { f.zone = e.target.value; f.offset = 0; renderActiveTab(); },
+        },
+          el("option", { value: "", selected: !f.zone }, "Mọi khu vực (6 vùng)"),
+          ...state.poiZones.map((z) =>
+            el("option", { value: z.zone, selected: f.zone === z.zone }, `${z.label} (${z.active})`)
+          )
+        );
+        const catSel = el("select", {
+          className: "select",
+          onChange: (e) => { f.category = e.target.value; f.offset = 0; renderActiveTab(); },
+        },
+          el("option", { value: "", selected: !f.category }, "Mọi loại hình"),
+          ...state.poiCategories.map((c) =>
+            el("option", { value: c.category, selected: f.category === c.category }, `${c.label} (${c.count})`)
+          )
+        );
+        const statusSel = el("select", {
+          className: "select",
+          onChange: (e) => { f.status = e.target.value; f.offset = 0; renderActiveTab(); },
+        },
+          el("option", { value: "all", selected: f.status === "all" }, "Tất cả trạng thái"),
+          el("option", { value: "active", selected: f.status === "active" }, "Hoạt động"),
+          el("option", { value: "excluded", selected: f.status === "excluded" }, "Đã loại trừ")
+        );
+        const searchBtn = el("button", {
+          className: "btn btn-primary btn-sm",
+          style: { height: "36px" },
+          onClick: () => { f.q = searchInput.value; f.offset = 0; renderActiveTab(); },
+        }, "Lọc");
+
+        const tbody = el("tbody", {},
+          ...(data.items.length ? data.items.map((p) =>
+            el("tr", {},
+              el("td", {},
+                el("div", { className: "cell-main" }, p.name),
+                el("div", { className: "cell-mono" }, p.poi_id),
+                p.status_reason ? el("div", { className: "cell-sub", style: { color: "var(--danger)" } }, `Lý do loại: ${p.status_reason}`) : null
+              ),
+              el("td", {},
+                el("div", {}, p.zone_label),
+                el("div", { className: "cell-sub" }, p.category_label + (p.type ? ` · ${p.type}` : ""))
+              ),
+              el("td", {},
+                el("div", {}, p.opening_hours || "Chưa có giờ mở"),
+                el("div", { className: "cell-sub" }, p.visit_min ? `Thời lượng ~${p.visit_min} phút` : "—")
+              ),
+              el("td", {},
+                el("div", {}, p.price_tier ? `Mức giá: ${p.price_tier}` : "—"),
+                el("div", { className: "cell-sub" },
+                  (p.price_verified_by ? `Giá: ${p.price_verified_by}` : "") +
+                  (p.hours_verified_by ? `${p.price_verified_by ? " · " : ""}Giờ: ${p.hours_verified_by}` : "")
+                )
+              ),
+              el("td", {}, p.rating != null ? `${p.rating.toFixed(1)} ★` : "—"),
+              el("td", {},
+                el("div", { className: "badge-row" },
+                  statusChip(p.status),
+                  p.verified ? chip("Đã kiểm định", "chip-info") : null
+                )
+              )
+            )
+          ) : [el("tr", {}, el("td", { colSpan: "6" }, el("div", { className: "empty-state" }, "Không tìm thấy địa điểm khớp bộ lọc.")))])
+        );
+
+        const card = el("div", { className: "card" },
+          el("div", { className: "toolbar" },
+            searchInput, zoneSel, catSel, statusSel, searchBtn,
+            el("div", { className: "toolbar-spacer" }),
+            el("span", { className: "count-pill" }, `${data.total} địa điểm · ${data.snapshot}`)
+          ),
+          el("div", { className: "table-wrap" },
+            el("table", {},
+              el("thead", {}, el("tr", {},
+                el("th", {}, "Địa điểm"),
+                el("th", {}, "Khu vực & Loại"),
+                el("th", {}, "Giờ mở & Thời lượng"),
+                el("th", {}, "Giá & Provenance"),
+                el("th", {}, "Đánh giá"),
+                el("th", {}, "Trạng thái")
+              )),
+              tbody
+            )
+          ),
+          renderPager(data.total, data.limit, data.offset, (next) => { f.offset = next; renderActiveTab(); })
+        );
+        root.replaceChildren(card);
+      }
+
+      /* ================= PLANNING REQUESTS TAB ================= */
+      async function renderPlanning(root) {
+        const f = state.filters.planning;
+        const params = new URLSearchParams({
+          status: f.status, kind: f.kind, limit: String(f.limit), offset: String(f.offset),
+        });
+        const data = await api(`/v1/admin/planning-requests?${params}`);
+
+        const statusSel = el("select", {
+          className: "select",
+          onChange: (e) => { f.status = e.target.value; f.offset = 0; renderActiveTab(); },
+        },
+          el("option", { value: "all", selected: f.status === "all" }, "Mọi trạng thái"),
+          el("option", { value: "completed", selected: f.status === "completed" }, "Thành công"),
+          el("option", { value: "failed", selected: f.status === "failed" }, "Thất bại"),
+          el("option", { value: "running", selected: f.status === "running" }, "Đang xử lý")
+        );
+        const kindSel = el("select", {
+          className: "select",
+          onChange: (e) => { f.kind = e.target.value; f.offset = 0; renderActiveTab(); },
+        },
+          el("option", { value: "all", selected: f.kind === "all" }, "Lập mới & Tái lập lịch"),
+          el("option", { value: "plan", selected: f.kind === "plan" }, "Lập lịch mới (plan)"),
+          el("option", { value: "replan", selected: f.kind === "replan" }, "Tái lập lịch (replan)")
+        );
+
+        const tbody = el("tbody", {},
+          ...(data.items.length ? data.items.map((req) =>
+            el("tr", {},
+              el("td", {},
+                el("div", { className: "cell-main" }, req.trip_title),
+                el("div", { className: "cell-sub" }, req.owner_email)
+              ),
+              el("td", {}, chip(req.request_kind === "replan" ? "Tái lập lịch" : "Lập mới", req.request_kind === "replan" ? "chip-info" : "")),
+              el("td", {}, statusChip(req.status)),
+              el("td", {}, `${req.returned_count} / ${req.target_count} phương án`),
+              el("td", {}, req.duration_seconds != null ? `${req.duration_seconds}s` : "—"),
+              el("td", {},
+                el("div", { className: "cell-mono" }, req.data_version),
+                req.failure_code ? el("div", { className: "cell-sub", style: { color: "var(--danger)" } }, req.failure_code) :
+                req.shortage_reason ? el("div", { className: "cell-sub", style: { color: "var(--warn)" } }, req.shortage_reason) : null
+              ),
+              el("td", {}, fmtDateTime(req.created_at))
+            )
+          ) : [el("tr", {}, el("td", { colSpan: "7" }, el("div", { className: "empty-state" }, "Chưa có lượt lập lịch nào.")))])
+        );
+
+        const card = el("div", { className: "card" },
+          el("div", { className: "toolbar" },
+            statusSel, kindSel,
+            el("div", { className: "toolbar-spacer" }),
+            el("span", { className: "count-pill" }, `${data.total} lượt lập lịch`)
+          ),
+          el("div", { className: "table-wrap" },
+            el("table", {},
+              el("thead", {}, el("tr", {},
+                el("th", {}, "Chuyến đi"),
+                el("th", {}, "Loại"),
+                el("th", {}, "Kết quả"),
+                el("th", {}, "Số phương án"),
+                el("th", {}, "Thời gian chạy"),
+                el("th", {}, "Snapshot & Ghi chú"),
+                el("th", {}, "Thời điểm")
+              )),
+              tbody
+            )
+          ),
+          renderPager(data.total, data.limit, data.offset, (next) => { f.offset = next; renderActiveTab(); })
+        );
+        root.replaceChildren(card);
+      }
+
+      /* ================= EXPENSES TAB ================= */
+      async function renderExpenses(root) {
+        const f = state.filters.expenses;
+        const params = new URLSearchParams({
+          q: f.q, category: f.category, limit: String(f.limit), offset: String(f.offset),
+        });
+        const data = await api(`/v1/admin/expenses?${params}`);
+
+        const catGrid = el("div", { className: "cat-grid" },
+          ...(data.by_category || []).map((c) =>
+            el("div", { className: "cat-pill" },
+              el("div", { className: "kpi-label" }, EXPENSE_CAT_LABELS[c.category] || c.category),
+              el("div", { className: "cell-main", style: { fontSize: "16px", marginTop: "3px" } }, fmtVnd(c.total_vnd)),
+              el("div", { className: "cell-sub" }, `${c.count} khoản chi`)
+            )
+          )
+        );
+
+        const searchInput = el("input", {
+          className: "input",
+          type: "search",
+          placeholder: "Tìm khoản chi, tên chuyến hoặc email...",
+          value: f.q,
+          onKeydown: (e) => {
+            if (e.key === "Enter") { f.q = e.target.value; f.offset = 0; renderActiveTab(); }
+          },
+        });
+        const catSel = el("select", {
+          className: "select",
+          onChange: (e) => { f.category = e.target.value; f.offset = 0; renderActiveTab(); },
+        },
+          el("option", { value: "all", selected: f.category === "all" }, "Mọi hạng mục"),
+          ...Object.entries(EXPENSE_CAT_LABELS).map(([k, v]) =>
+            el("option", { value: k, selected: f.category === k }, v)
+          )
+        );
+        const searchBtn = el("button", {
+          className: "btn btn-primary btn-sm",
+          style: { height: "36px" },
+          onClick: () => { f.q = searchInput.value; f.offset = 0; renderActiveTab(); },
+        }, "Lọc");
+
+        const tbody = el("tbody", {},
+          ...(data.items.length ? data.items.map((ex) =>
+            el("tr", {},
+              el("td", {},
+                el("div", { className: "cell-main" }, ex.label),
+                ex.notes ? el("div", { className: "cell-sub" }, ex.notes) : null
+              ),
+              el("td", {}, chip(EXPENSE_CAT_LABELS[ex.category] || ex.category)),
+              el("td", {}, el("strong", {}, fmtVnd(ex.amount_vnd))),
+              el("td", {},
+                el("div", { className: "cell-main" }, ex.trip_title),
+                el("div", { className: "cell-sub" }, ex.owner_email)
+              ),
+              el("td", {}, fmtDateTime(ex.spent_at))
+            )
+          ) : [el("tr", {}, el("td", { colSpan: "5" }, el("div", { className: "empty-state" }, "Chưa có khoản chi tiêu cá nhân nào.")))])
+        );
+
+        const card = el("div", { className: "card" },
+          el("div", { className: "toolbar" },
+            searchInput, catSel, searchBtn,
+            el("div", { className: "toolbar-spacer" }),
+            el("span", { className: "count-pill" }, `${data.total} khoản chi`)
+          ),
+          el("div", { className: "table-wrap" },
+            el("table", {},
+              el("thead", {}, el("tr", {},
+                el("th", {}, "Khoản chi"),
+                el("th", {}, "Hạng mục"),
+                el("th", {}, "Số tiền"),
+                el("th", {}, "Chuyến đi & Chủ sở hữu"),
+                el("th", {}, "Thời gian chi")
+              )),
+              tbody
+            )
+          ),
+          renderPager(data.total, data.limit, data.offset, (next) => { f.offset = next; renderActiveTab(); })
+        );
+        root.replaceChildren(...(data.by_category && data.by_category.length ? [catGrid, card] : [card]));
+      }
+
+      /* ================= AUDIT LOGS TAB ================= */
+      async function renderAudit(root) {
+        const f = state.filters.audit;
+        const params = new URLSearchParams({
+          category: f.category, outcome: f.outcome, limit: String(f.limit), offset: String(f.offset),
+        });
+        const data = await api(`/v1/admin/audit-logs?${params}`);
+
+        const catSel = el("select", {
+          className: "select",
+          onChange: (e) => { f.category = e.target.value; f.offset = 0; renderActiveTab(); },
+        },
+          el("option", { value: "all", selected: f.category === "all" }, "Mọi loại sự kiện"),
+          el("option", { value: "login", selected: f.category === "login" }, "Đăng nhập (login)"),
+          el("option", { value: "registration", selected: f.category === "registration" }, "Đăng ký (registration)"),
+          el("option", { value: "admin_bootstrap", selected: f.category === "admin_bootstrap" }, "Cấp admin khởi tạo"),
+          el("option", { value: "admin_account_status", selected: f.category === "admin_account_status" }, "Admin đổi trạng thái TK"),
+          el("option", { value: "admin_account_roles", selected: f.category === "admin_account_roles" }, "Admin phân quyền TK"),
+          el("option", { value: "admin_revoke_sessions", selected: f.category === "admin_revoke_sessions" }, "Admin thu hồi phiên"),
+          el("option", { value: "admin_trip_archive", selected: f.category === "admin_trip_archive" }, "Admin lưu trữ chuyến"),
+          el("option", { value: "admin_trip_restore", selected: f.category === "admin_trip_restore" }, "Admin khôi phục chuyến"),
+          el("option", { value: "admin_trip_purge", selected: f.category === "admin_trip_purge" }, "Admin xóa hẳn chuyến")
+        );
+        const outcomeSel = el("select", {
+          className: "select",
+          onChange: (e) => { f.outcome = e.target.value; f.offset = 0; renderActiveTab(); },
+        },
+          el("option", { value: "all", selected: f.outcome === "all" }, "Mọi kết quả"),
+          el("option", { value: "success", selected: f.outcome === "success" }, "Thành công"),
+          el("option", { value: "denied", selected: f.outcome === "denied" }, "Từ chối"),
+          el("option", { value: "ineligible", selected: f.outcome === "ineligible" }, "Không đủ điều kiện")
+        );
+
+        const tbody = el("tbody", {},
+          ...(data.items.length ? data.items.map((ev) => {
+            const metaEntries = Object.entries(ev.metadata || {});
+            const metaSummary = metaEntries.length
+              ? metaEntries.map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : String(v)}`).join(" · ")
+              : "—";
+            return el("tr", {},
+              el("td", {}, fmtDateTime(ev.occurred_at)),
+              el("td", {}, el("div", { className: "cell-main" }, ev.email)),
+              el("td", {}, el("span", { className: "cell-mono" }, ev.category)),
+              el("td", {}, statusChip(ev.outcome)),
+              el("td", {}, el("div", { className: "cell-sub", style: { color: "var(--ink-secondary)" } }, metaSummary))
+            );
+          }) : [el("tr", {}, el("td", { colSpan: "5" }, el("div", { className: "empty-state" }, "Chưa có nhật ký khớp bộ lọc.")))])
+        );
+
+        const card = el("div", { className: "card" },
+          el("div", { className: "toolbar" },
+            catSel, outcomeSel,
+            el("div", { className: "toolbar-spacer" }),
+            el("span", { className: "count-pill" }, `${data.total} sự kiện`)
+          ),
+          el("div", { className: "table-wrap" },
+            el("table", {},
+              el("thead", {}, el("tr", {},
+                el("th", {}, "Thời điểm"),
+                el("th", {}, "Tài khoản thực hiện"),
+                el("th", {}, "Loại sự kiện"),
+                el("th", {}, "Kết quả"),
+                el("th", {}, "Chi tiết")
+              )),
+              tbody
+            )
+          ),
+          renderPager(data.total, data.limit, data.offset, (next) => { f.offset = next; renderActiveTab(); })
+        );
+        root.replaceChildren(card);
+      }
+
+      async function renderActiveTab() {
+        const root = $("tabContainer");
+        $("pageTitle").textContent = PAGE_TITLES[state.activeTab] || "Quản trị hệ thống";
+        document.querySelectorAll(".nav-item").forEach((btn) => {
+          btn.classList.toggle("active", btn.dataset.tab === state.activeTab);
+        });
+        root.replaceChildren(el("div", { className: "card" }, el("div", { className: "empty-state" }, "Đang tải dữ liệu trực tiếp...")));
+        try {
+          if (state.activeTab === "overview") await renderOverview(root);
+          else if (state.activeTab === "accounts") await renderAccounts(root);
+          else if (state.activeTab === "trips") await renderTrips(root);
+          else if (state.activeTab === "pois") await renderPois(root);
+          else if (state.activeTab === "planning") await renderPlanning(root);
+          else if (state.activeTab === "expenses") await renderExpenses(root);
+          else if (state.activeTab === "audit") await renderAudit(root);
+          updateSyncTime();
+        } catch (err) {
+          if (err.status === 401 || err.status === 403) {
+            saveTokens(null);
+            showLoginView();
+            showLoginError(err.message);
+            return;
+          }
+          root.replaceChildren(
+            el("div", { className: "card" },
+              el("div", { className: "empty-state" },
+                el("p", { style: { color: "var(--danger)", fontWeight: 600 } }, err.message),
+                el("button", { className: "btn btn-secondary btn-sm", onClick: renderActiveTab }, "Thử lại")
+              )
+            )
+          );
+        }
+      }
+
+      function closeSidebar() {
+        $("sidebar").classList.remove("open");
+        $("sidebarScrim").classList.remove("open");
+      }
+
+      function switchTab(tab) {
+        state.activeTab = tab;
+        closeSidebar();
+        renderActiveTab();
+      }
+
+      /* ---- Event Wiring ---- */
+      $("loginForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        showLoginError("");
+        const btn = $("loginSubmit");
+        btn.disabled = true;
+        btn.textContent = "Đang đăng nhập...";
+        try {
+          const res = await fetch("/v1/auth/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              email: $("loginEmail").value.trim(),
+              password: $("loginPassword").value,
+              device_label: "Davel-Trace Web Admin",
+              client_kind: "web_admin",
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(extractErrorMessage(data, res.status));
+          }
+          saveTokens(data);
+          await verifyAdminSession();
+        } catch (err) {
+          showLoginError(err.message);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "Đăng nhập";
+        }
+      });
+
+      $("googleLoginBtn").addEventListener("click", openGoogleLogin);
+
+      $("logoutBtn").addEventListener("click", async () => {
+        try {
+          if (state.tokens && state.tokens.access_token) {
+            await fetch("/v1/account/logout", {
+              method: "POST",
+              headers: { Authorization: `Bearer ${state.tokens.access_token}` },
+            });
+          }
+        } catch {
+          // ignore
+        }
+        saveTokens(null);
+        state.admin = null;
+        showLoginView();
+      });
+
+      $("refreshBtn").addEventListener("click", () => renderActiveTab());
+      $("menuToggle").addEventListener("click", () => {
+        $("sidebar").classList.toggle("open");
+        $("sidebarScrim").classList.toggle("open");
+      });
+      $("sidebarScrim").addEventListener("click", closeSidebar);
+
+      document.querySelectorAll(".nav-item").forEach((btn) => {
+        btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+      });
+
+      checkCapabilities();
+      verifyAdminSession();
+    })();
+  </script>
+</body>
+</html>
